@@ -2,7 +2,7 @@ name: ci
 
 # **Small on purpose.** The organization's repositories share one pool of 60 job slots, and the PI
 # wants CI use kept down (2026-12-08). So:
-#   - a push runs ONE job: build and test on Linux;
+#   - a push runs ONE job: build and test on Linux, with a short simulated session of wl-xcon's `main`;
 #   - a newer push to the same ref cancels the older run;
 #   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per
 #     branch, just before its merge is asked for. It is never cancelled by a push.
@@ -32,6 +32,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: westerberg-lab-be/wl-xcon
+          ref: main
+          path: wl-xcon
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -40,6 +45,8 @@ jobs:
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: pytest -q
+        env:
+          WLXE_REQUIRE_XCON: "1"
 
   full:
     # Both compilers; the sanitizers on one of them; both ends of the Python range.
@@ -78,6 +85,11 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: westerberg-lab-be/wl-xcon
+          ref: main
+          path: wl-xcon
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -85,6 +97,12 @@ jobs:
       - run: cmake -S . -B build -G Ninja
       - run: cmake --build build
       - run: pytest -q -m long
+        env:
+          WLXE_REQUIRE_XCON: "1"
+      # The path's threads, watched for races.
+      - run: cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON
+      - run: cmake --build build-threads --target xeyes_tests
+      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*'
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each
@@ -94,8 +112,17 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: westerberg-lab-be/wl-xcon
+          ref: main
+          path: wl-xcon
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja  # the suite runs the C++ programs
+      - run: cmake --build build
       - run: python tools/mutation_gate.py --all
+        env:
+          WLXE_REQUIRE_XCON: "1"

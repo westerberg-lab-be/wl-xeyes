@@ -5,13 +5,13 @@
 #include <cstdio>
 #include <exception>
 #include <fstream>
-#include <functional>
 #include <map>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "setting_names.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/validity.hpp"
 
@@ -28,60 +28,10 @@ constexpr const char* kUsage =
     "--alone      each picture as the first ever seen: nothing carried over from the one before\n"
     "--time       instead, go through the pictures this many times and print the nanoseconds each took\n";
 
-/// Every setting by name, as numbers.
-using Fields = std::map<std::string, std::vector<std::function<double(const double*)>>>;
-
 struct All {
   xeyes::Settings find;
   xeyes::Limits judge;
 };
-
-/// Reads a setting when given nothing, and writes it when given a number.
-template <class T>
-std::function<double(const double*)> field(T& at) {
-  return [&at](const double* to) {
-    if (to) {
-      at = static_cast<T>(*to);
-      if (static_cast<double>(at) != *to) throw std::invalid_argument("not a whole number");
-    }
-    return static_cast<double>(at);
-  };
-}
-
-Fields fields(All& all) {
-  auto& [s, l] = all;
-  Fields out{
-      {"shrink", {field(s.shrink)}},
-      {"p4_search_mm", {field(s.p4_search_mm)}},
-      {"p4_patch_mm", {field(s.p4_patch_mm)}},
-      {"p1_reach_mm", {field(s.p1_reach_mm)}},
-      {"p4_model", {}},
-      {"fit_steps", {field(s.fit_steps)}},
-      {"pupil_rays", {field(s.pupil_rays)}},
-      {"p1_patch_mm", {field(s.p1_patch_mm)}},
-      {"full_dn", {field(s.full_dn)}},
-      {"p1_full_mm", {field(s.p1_full_mm[0]), field(s.p1_full_mm[1])}},
-      {"spot_sigma_mm", {field(s.spot_sigma_mm)}},
-      {"pupil_mm", {field(s.pupil_mm[0]), field(s.pupil_mm[1])}},
-      {"edge_miss_mm", {field(s.edge_miss_mm)}},
-      {"edge_part", {field(s.edge_part)}},
-      {"p4_min_snr", {field(l.p4_min_snr)}},
-      {"p4_widest_mm", {field(l.p4_widest_mm)}},
-      {"p4_worst_misfit", {field(l.p4_worst_misfit)}},
-      {"p4_edge_mm", {field(l.p4_edge_mm)}},
-      {"p4_from_p1_mm", {field(l.p4_from_p1_mm)}},
-      {"p1_widest_mm", {field(l.p1_widest_mm)}},
-      {"p1_worst_misfit", {field(l.p1_worst_misfit)}},
-      {"speed_mm_per_ms", {field(l.speed_mm_per_ms)}},
-      {"lid_drop", {field(l.lid_drop)}},
-      {"lid_drop_ms", {field(l.lid_drop_ms)}},
-      {"covered", {field(l.covered)}},
-      {"blink_ends_ms", {field(l.blink_ends_ms)}},
-      {"blink_longest_ms", {field(l.blink_longest_ms)}},
-  };
-  for (double& one : s.p4_model) out["p4_model"].push_back(field(one));
-  return out;
-}
 
 double number(const std::string& text) {
   std::size_t read = 0;
@@ -93,7 +43,7 @@ double number(const std::string& text) {
 void load(const std::string& path, All& all) {
   std::ifstream in(path);
   if (!in) throw std::invalid_argument("cannot read " + path);
-  const Fields known = fields(all);
+  const auto known = xeyes::setting_names(all.find, all.judge);
   std::string line;
   for (int at = 1; std::getline(in, line); ++at) {
     line = line.substr(0, line.find('#'));
@@ -123,7 +73,7 @@ void load(const std::string& path, All& all) {
 }
 
 void print_settings(All& all) {
-  for (const auto& [name, parts] : fields(all)) {
+  for (const auto& [name, parts] : xeyes::setting_names(all.find, all.judge)) {
     std::printf("%s = %s", name.c_str(), parts.size() > 1 ? "[" : "");
     for (std::size_t k = 0; k < parts.size(); ++k) std::printf("%s%.17g", k ? ", " : "", parts[k](nullptr));
     std::printf("%s\n", parts.size() > 1 ? "]" : "");

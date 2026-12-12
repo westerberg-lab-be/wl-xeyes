@@ -6,7 +6,6 @@ before a push, not a style rule. It reads the working tree, tracked or about to 
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -46,11 +45,7 @@ def test_the_python_and_cpp_versions_are_one():
     assert declared and declared[1] == wl_xeyes.__version__
 
 
-def test_the_license_is_wl_xcons():
-    xcon = next((p for p in (ROOT / "wl-xcon", ROOT.parent / "wl-xcon") if (p / "LICENSE").is_file()), None)
-    if xcon is None:
-        assert os.environ.get("WLXE_REQUIRE_XCON") != "1", "WLXE_REQUIRE_XCON=1 and no wl-xcon checkout"
-        pytest.skip("no wl-xcon checkout beside or inside this repository")
+def test_the_license_is_wl_xcons(xcon):
     assert (ROOT / "LICENSE").read_bytes() == (xcon / "LICENSE").read_bytes()
 
 
