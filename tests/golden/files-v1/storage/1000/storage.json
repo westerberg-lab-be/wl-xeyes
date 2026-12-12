@@ -1,12 +1,13 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "d34493f57e3cda88",
+ "recording": "52331bc3ac26ae3d",
+ "session": "example-1000",
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
- "opened_lab_ns": 1797098457396356000,
+ "opened_lab_ns": 1797103927891989000,
  "byte_order": "little",
  "patches": {
   "file": "patches.bin",
@@ -142,7 +143,7 @@
   ]
  },
  "closed": {
-  "lab_ns": 1797098459395356000,
+  "lab_ns": 1797103929890989000,
   "patches.bin": {
    "bytes": 1169656,
    "crc32": "0x2dcdcc74"

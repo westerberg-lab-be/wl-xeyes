@@ -67,6 +67,10 @@ class Judge:
         self._limits, self._ms = limits, 1000 / rate_hz
         self._forget()
 
+    def change(self, limits: Limits) -> None:
+        """Other limits from the next picture on. What it knows of the lids and of the last good places stays."""
+        self._limits = limits
+
     def _forget(self) -> None:
         self._pulse: int | None = None
         second = max(1, math.ceil(USUAL_MS / self._ms))

@@ -323,6 +323,23 @@ def test_a_lid_that_stays_down_is_the_eyes_new_rest(lower_in_view):
 # ------------------------------------------------------------------------------------- after the fact
 
 
+def test_other_limits_keep_what_is_known_of_the_eye():
+    """Changed in the middle of a blink, it goes on being that blink; and what moved too fast is still held to its last place."""
+    judge = Judge(Limits(), 1000)
+    for pulse in range(50):
+        judge.judge(WELL, UM, pulse)
+    shut = replace(WELL, lid_upper_mm=-1.0, lid_lower_mm=-1.0)
+    assert judge.judge(shut, UM, 50).fine_mark is Mark.BLINK
+    judge.change(Limits(p4_min_snr=1e6))
+    half = replace(WELL, lid_upper_mm=2.3, lid_lower_mm=-2.0)  # open for an eye not seen before, and not yet for this one
+    assert {judge.judge(half, UM, 51 + k).fine_mark for k in range(30)} == {Mark.BLINK}
+    marks = [judge.judge(WELL, UM, 81 + k).fine_mark for k in range(20)]
+    assert marks[0] is Mark.BLINK and marks[-1] is Mark.P4_LOST, "the blink ends, and the new limit holds"
+    judge.change(Limits())
+    jumped = replace(WELL, p1=(WELL.p1[0] + 60, WELL.p1[1]))
+    assert judge.judge(jumped, UM, 101).coarse_mark is Mark.NOT_BELIEVABLE
+
+
 @rates
 def test_pads_are_the_files_only(rate):
     """50 ms before and 80 ms after, as a column of its own; the live mark never reaches back."""

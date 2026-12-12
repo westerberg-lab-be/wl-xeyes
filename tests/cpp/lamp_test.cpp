@@ -1,0 +1,94 @@
+// The lamp points into an animal's eyes, and the slides move in front of its head: what may be asked of either.
+#include "xeyes/lamp.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <limits>
+#include <string>
+#include <type_traits>
+
+#include "xeyes/motors.hpp"
+
+namespace xeyes {
+namespace {
+
+static_assert(!std::is_default_constructible_v<LampLevel>);
+static_assert(!std::is_constructible_v<LampLevel, int>, "a level comes from the list, and from nowhere else");
+static_assert(!std::is_convertible_v<int, LampLevel>);
+
+struct CountingLamp final : Lamp {
+  int asked = 0;
+  std::string ask(LampLevel level) override {
+    ++asked;
+    level_ = level.w_per_m2();
+    return {};
+  }
+};
+
+TEST(Lamp, a_level_off_the_list_does_not_exist) {
+  EXPECT_EQ(*std::max_element(kLampLevels.begin(), kLampLevels.end()), 88);
+  CountingLamp lamp;
+  int taken = 0;
+  for (std::int64_t level = -1'000; level <= 100'000; ++level) {
+    const bool listed = std::find(kLampLevels.begin(), kLampLevels.end(), level) != kLampLevels.end();
+    ASSERT_EQ(LampLevel::of(level).has_value(), listed) << level;
+    const std::string why = set_lamp(lamp, level, false);
+    ASSERT_EQ(why.empty(), listed) << level;
+    taken += listed;
+    ASSERT_EQ(lamp.asked, taken) << level;
+    if (listed) {
+      ASSERT_EQ(lamp.level(), level) << "as it was asked, not rounded";
+    }
+  }
+  // Numbers that a narrower kind of number would turn into one from the list.
+  for (const std::int64_t level : {(std::int64_t{1} << 32) + 40, (std::int64_t{1} << 8) + 40, (std::int64_t{1} << 16) + 40, -(std::int64_t{1} << 32) + 40,
+                                   std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::min()}) {
+    EXPECT_FALSE(LampLevel::of(level)) << level;
+    EXPECT_NE(set_lamp(lamp, level, false), "");
+  }
+  EXPECT_EQ(lamp.asked, taken);
+  EXPECT_NE(set_lamp(lamp, 89, false).find("0, 10, 20"), std::string::npos) << "says which there are";
+}
+
+TEST(Lamp, stays_as_it_is_while_a_session_is_recorded) {
+  CountingLamp lamp;
+  ASSERT_EQ(set_lamp(lamp, 40, false), "");
+  EXPECT_NE(set_lamp(lamp, 20, true), "");
+  EXPECT_EQ(lamp.level(), 40);
+  EXPECT_EQ(lamp.asked, 1);
+}
+
+TEST(Lamp, one_that_is_not_there_takes_no_level) {
+  NoLamp none;
+  EXPECT_EQ(set_lamp(none, 0, false), "no lamp");
+  EXPECT_EQ(set_lamp(none, 40, false), "no lamp");
+  EXPECT_FALSE(none.level());
+}
+
+struct CountingMotors final : Motors {
+  int moved = 0;
+  std::string move(const Move&) override {
+    ++moved;
+    return {};
+  }
+};
+
+TEST(Motors, move_for_a_person_at_the_rig_and_never_in_a_session) {
+  CountingMotors motors;
+  const Move some{Slide::sideways, 200};
+  EXPECT_NE(ask_to_move(motors, some, true, true), "");
+  EXPECT_NE(ask_to_move(motors, some, false, false), "");
+  EXPECT_NE(ask_to_move(motors, {Slide::sideways, 0}, false, true), "");
+  EXPECT_NE(ask_to_move(motors, {Slide::sideways, kFarthestMoveUm + 1}, false, true), "");
+  EXPECT_NE(ask_to_move(motors, {Slide::sideways, std::numeric_limits<std::int32_t>::min()}, false, true), "");
+  EXPECT_EQ(motors.moved, 0);
+  EXPECT_EQ(ask_to_move(motors, {Slide::focus_left, -kFarthestMoveUm}, false, true), "");
+  EXPECT_EQ(motors.moved, 1);
+  NoMotors none;
+  EXPECT_EQ(ask_to_move(none, some, false, true), "no motors");
+  EXPECT_NE(ask_to_move(none, some, false, false), "no motors") << "the person first";
+}
+
+}  // namespace
+}  // namespace xeyes

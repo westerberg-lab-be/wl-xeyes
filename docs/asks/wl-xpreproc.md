@@ -63,6 +63,11 @@ What differs from, or goes past, what you have seen:
    two steps, for a reader of your own. The golden sessions hold both: no rig for 0.1 s, trust from 0.5 s, and a clock that is set at 1.79 s.
 9. **This PC's own times are beside the rig's** (`mid_pc_ns`, `sent_pc_ns`), and every exchange of times with the rig is in **`exchanges.bin`**,
    so a wrong clock can be repaired afterward. With `live.json`'s other files it belongs under DONE.
+10. **`session` in `live.json` and `storage.json` is the session's id as wl-xcon gives it**, as you asked on 2026-12-12; `files.open(…, session="…")` refuses
+   another's. Null only where a recording was started by hand without one. `settings.jsonl`'s lines also have the `number` that the rows' `settings`
+   say from that pulse on.
+11. **Each recording of a session will have a folder of its own**, `xeyes/1/`, `xeyes/2/`, and the same numbers under the storage root, always, also when
+   there is one (agreed 2026-12-12). The plan's Task 11 builds it; until then the files lie in `xeyes/` itself.
 
 **Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
 ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.

@@ -41,6 +41,10 @@ class Judge {
   /// This picture's sample. A pulse count that does not rise starts over, as after a restart.
   live::EyeSample judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept;
 
+  /// Other limits from the next picture on. What it knows of the lids and of the last good places stays. They must be
+  /// limits a `Judge` was made with, or could have been: nothing is checked here.
+  void change(const Limits& limits) noexcept { limits_ = limits; }
+
  private:
   struct Last {
     bool known = false;

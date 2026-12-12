@@ -4,17 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <condition_variable>
-#include <deque>
 #include <cstring>
-#include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "folder.hpp"
+#include "hand_rig.hpp"
 #include "plain_eye.hpp"
 #include "rows.hpp"
 #include "socket_pair.hpp"
@@ -25,113 +22,6 @@ namespace {
 using namespace std::chrono_literals;
 using live::Mark;
 using live::Sample;
-
-constexpr std::int64_t kMs = 1'000'000;
-constexpr std::uint32_t kRun = 11;
-
-CameraFacts at_rate(double rate_hz = 1000) { return {"test", kWide, kHigh, 9, kUm, rate_hz, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25}; }
-
-/// A camera whose images are given by hand, at any time, from the test.
-class HandCamera final : public Camera {
- public:
-  explicit HandCamera(double rate_hz = 1000) : Camera(at_rate(rate_hz)) {}
-
-  void give(std::uint64_t pulse, std::int64_t arrived_ns, const Picture& picture,
-            live::Barcode barcode = live::Barcode::unknown) {
-    ImageHeader header;
-    header.pulse = header.frame = pulse;
-    header.arrived_ns = arrived_ns;
-    header.barcode = barcode;
-    header.eye = Eye::left;  // whatever a camera says: whose image it is, is for the tracker to know
-    header.width = kWide;
-    header.height = kHigh;
-    put(Given{header, picture, ""});
-  }
-  void end(std::string_view why) { put(Given{{}, {}, why}); }
-
- private:
-  struct Given {
-    ImageHeader header;
-    Picture picture;
-    std::string_view why;
-  };
-  void put(Given given) {
-    const std::lock_guard hold(mutex_);
-    waiting_.push_back(std::move(given));
-    there_.notify_one();
-  }
-  void do_open() override {}
-  void do_arm() override {}
-  void do_stop() noexcept override {}
-  Next do_next(std::chrono::nanoseconds wait) noexcept override {
-    std::unique_lock hold(mutex_);
-    if (!there_.wait_for(hold, wait, [&] { return !waiting_.empty(); })) return Waited{};
-    now_ = std::move(waiting_.front());
-    waiting_.pop_front();
-    if (now_.why == "lost") return Lost{now_.why};
-    if (!now_.why.empty()) return Ended{now_.why};
-    return Image{now_.picture, now_.header};
-  }
-
-  std::mutex mutex_;
-  std::condition_variable there_;
-  std::deque<Given> waiting_;
-  Given now_;
-};
-
-/// A tracker on two cameras of the test's own, its samples read back.
-struct Rig {
-  SocketPair cable;
-  HandCamera* left = nullptr;
-  HandCamera* right = nullptr;
-  std::unique_ptr<Tracker> tracker;
-
-  explicit Rig(Tracker::Options options) {
-    auto l = std::make_unique<HandCamera>(), r = std::make_unique<HandCamera>();
-    left = l.get(), right = r.get();
-    tracker = std::make_unique<Tracker>(TrackedEye{std::move(l), {}, {}}, TrackedEye{std::move(r), {}, {}},
-                                        std::make_unique<Sender>(cable.give(), live::Message{}), kRun, std::move(options));
-    tracker->start();
-  }
-  void both(std::uint64_t pulse, std::int64_t arrived_ns, const Picture& picture) {
-    left->give(pulse, arrived_ns, picture);
-    right->give(pulse, arrived_ns, picture);
-  }
-  void end() {
-    left->end("end of file");
-    right->end("end of file");
-    for (int tenth = 0; tenth < 300 && !tracker->wait(100ms); ++tenth) {
-    }
-    ASSERT_TRUE(tracker->wait(0ms)) << "it never ended";
-  }
-  std::uint64_t images(Eye eye) const { return tracker->counts().eyes[eye == Eye::right ? 1 : 0].images; }
-  std::optional<live::Message> message() { return cable.take(10); }
-};
-
-/// Waits for something another thread does; not for ever.
-bool comes(const std::function<bool()>& there) {
-  for (int ms = 0; ms < 10'000; ++ms) {
-    if (there()) return true;
-    std::this_thread::sleep_for(1ms);
-  }
-  return false;
-}
-
-/// Opens once, for good.
-class Gate {
- public:
-  void open() { open_.store(true), open_.notify_all(); }
-  void pass() const { open_.wait(false); }
-
- private:
-  std::atomic<bool> open_{false};
-};
-
-/// Opens a gate when the test ends, made after the tracker: a test that failed would else hold its finder for ever.
-struct AtTheEnd {
-  Gate& gate;
-  ~AtTheEnd() { gate.open(); }
-};
 
 TEST(Tracker, the_newest_image_first) {
   // The clock stands still, so no eye is late for the time this takes. Both finders are held at image 0, and again at the

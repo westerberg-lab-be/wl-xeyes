@@ -58,7 +58,7 @@ Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 /
   };
   room(openings_, kUsualMs, 0);
   room(uppers_, kUsualMs, 0);
-  room(recent_, limits.lid_drop_ms, 2);
+  room(recent_, kUsualMs, 2);  // whatever `lid_drop_ms` becomes
   sorted_.resize(openings_.value.size());
 }
 

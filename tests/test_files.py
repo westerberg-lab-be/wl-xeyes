@@ -423,6 +423,24 @@ def bytes_of(column) -> int:
     return int(column["type"][1:]) // 8 * math.prod(column.get("shape", [1]))
 
 
+def test_the_files_say_whose_they_are(tmp_path):
+    """So that a folder copied to the wrong place is caught. Null where nobody said it."""
+    for name, eye in EYES:
+        rawvideo.write(tmp_path / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, k, k, 5 * k * MS, 950_000, 64, 64, 1 + 5 * k * MS, bytes(4096)) for k in range(20)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=200.0))
+    for name, more, session, animal in (("told", ("--session", "2026-12-12-a1", "--animal", "a1"), "2026-12-12-a1", "a1"), ("untold", (), None, None)):
+        record(tmp_path, name, *more)
+        folder, storage = tmp_path / name / "xeyes", tmp_path / "storage" / name / "storage.json"
+        live = json.loads((folder / "live.json").read_text())
+        assert (live["session"], live["animal"]) == (session, animal)
+        assert json.loads(storage.read_text())["session"] == session
+    files.open(tmp_path / "told" / "xeyes", session="2026-12-12-a1")
+    for name in ("told", "untold"):
+        with pytest.raises(ValueError, match="a2"):
+            files.open(tmp_path / name / "xeyes", session="2026-12-12-a2")
+
+
 def test_the_json_describes_every_byte(ran):
     folder, _, _ = ran
     session = opened(folder)

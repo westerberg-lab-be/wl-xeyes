@@ -80,6 +80,18 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   with how often the count had started over (`restarts`), and an image with its camera's frame number or time. **Not with the
   run number:** that changes in mid-count too, when the rig's clock turns out to be another.
 
+- **P30. A pupil's edge is met less exactly beside its middle.** There it runs steeply through the columns a lid is looked for in, so the dark seems to end
+  early, and P1 beside a small pupil's side was taken for a glint on a lid and lost (a 3 mm pupil, looking 10° aside: 143 of 1080 simulated images, 23 since). *We:* what counts as
+  "a lid cut the pupil short" grows toward the side, in both finders.
+
+## In the console
+- **P31. A test of suggested settings that needs no suggestion.** The starting settings already measured most simulated eyes, so the first ten passed with
+  nothing suggested. *We:* each of the ten has its P4 where the starting settings do not look, and the test prints how many were measured before.
+- **P32. Two changes at once undo each other's proof.** A look that began before a change would have suggested settings for what is gone, or covered the
+  offer to go back. *We:* a change ends the look under way, and one change at a time waits for its pulse.
+- **P33. ZeroMQ drops a message over its size limit by ending the connection, without a word.** *We:* the limit is 1 MiB, and anything over 64 KiB is
+  read and answered with its reason.
+
 ## In the files
 - **P28. A number without its mark gets used.** *We:* `fine_*` and `coarse_*` are numbers only where the mark is good, and what was
   refused is in columns of its own, named so. And no column has a name that numpy's arrays use: `rows.flags` would be
@@ -90,3 +102,6 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
   in `tools/` has a record under `docs/measurements/`.
+- **P34. Raising CMake's floor changes how everything is built.** From 3.28 on C++20 sources are searched for modules, and clang then needs
+  `clang-scan-deps`, which Ubuntu's `clang` does not bring: g++ built and clang++ did not. *We:* the search is off, and every change of the floor is
+  built in an Ubuntu container with both compilers before a push.

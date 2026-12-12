@@ -132,6 +132,43 @@ TEST(Finder, LearnsOneAnimalsModel) {
   EXPECT_FALSE(learn_p4_model(found, 30));
 }
 
+/// Two spots that nothing tells apart are refused, unless the last picture says which is P1: a new finder must know it too.
+TEST(Finder, FollowsAnotherFromItsLastPicture) {
+  Picture two = eye();
+  for (int y = 140; y < 175; ++y) std::fill_n(two.begin() + y * kWide + 205, 30, std::uint8_t{40});  // no P4
+  for (int y = 185; y < 211; ++y) std::copy_n(two.begin() + y * kWide + 182, 26, two.begin() + (y - 60) * kWide + 182);
+  Finder first(Settings{}, kWide, kHigh, kUm);
+  EXPECT_TRUE(std::isnan(first.find(two).p1[0]));
+  first.find(eye());
+  Settings other;
+  other.p4_search_mm = 0.4;
+  Finder next(other, kWide, kHigh, kUm);
+  next.follow(first);
+  EXPECT_NEAR(next.find(two).p1[1], 197.5, 0.2);
+}
+
+TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {
+  Judge judge(Limits{}, 1000);
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  Found shut = well;
+  shut.lid_upper_mm = shut.lid_lower_mm = -1;
+  std::uint64_t pulse = 0;
+  Found open = well;
+  open.lid_upper_mm = 3.6, open.lid_lower_mm = -4;
+  for (; pulse < 50; ++pulse) judge.judge(open, kUm, pulse);
+  EXPECT_EQ(judge.judge(shut, kUm, pulse++).fine_mark, live::Mark::blink);
+  Limits blind;
+  blind.p4_min_snr = 1e6;
+  judge.change(blind);
+  Found half = well;
+  half.lid_upper_mm = 2.3, half.lid_lower_mm = -2;
+  for (int k = 0; k < 30; ++k) EXPECT_EQ(judge.judge(half, kUm, pulse++).fine_mark, live::Mark::blink) << "still the same blink";
+  pulse += 100;
+  for (int k = 0; k < 20; ++k) judge.judge(open, kUm, pulse++);
+  EXPECT_EQ(judge.judge(open, kUm, pulse++).fine_mark, live::Mark::p4_lost);
+}
+
 TEST(Judge, RefusesLimitsThatCannotWork) {
   const auto refused = [](auto change, double rate = 1000) {
     Limits l;

@@ -171,7 +171,7 @@ REFITS = 3
 LID_STRIP_MM, LID_STRETCH_MM = 0.30, 0.24
 LID_FAR_MM = 7.0  # as far from the pupil's center as one is looked for
 LID_STEP = 0.35  # of the pupil's contrast
-LID_ON_PUPIL_MM = 0.10
+LID_ON_PUPIL_MM = 0.10  # cut short by this much, up and down, through the pupil's middle
 #: The iris's level is read from here to here beside the pupil, this far up and down.
 IRIS_MM = (0.12, 0.30, 0.15)
 #: A spot this near a lid's edge is taken for the lid's own reflection.
@@ -544,18 +544,20 @@ class _Look:
 
         above = top + start - (middle - half) if half > 0 else 0.0  # from the start to the pupil's edge
         below = middle + half - (top + start) if half > 0 else 0.0
+        # Toward the pupil's side its edge runs ever steeper through the columns, and ends each less exactly.
+        short_by = self.px(LID_ON_PUPIL_MM) * pupil.column(pupil.x)[1] / half if half > 0 else 0.0
         return (
-            mm(self._lid(v[start::-1], above, beside, levels), UP),
-            mm(self._lid(v[start:], below, beside, levels), DOWN),
+            mm(self._lid(v[start::-1], above, short_by, beside, levels), UP),
+            mm(self._lid(v[start:], below, short_by, beside, levels), DOWN),
         )
 
-    def _lid(self, v: np.ndarray, edge: float, beside: float, levels: _Levels) -> float:
+    def _lid(self, v: np.ndarray, edge: float, short_by: float, beside: float, levels: _Levels) -> float:
         """Where along `v` the lid is. Either the dark ends short of the pupil's edge, which is `edge`
-        away; or it is the sharpest step beyond that edge. `edge` 0 is a column beside the pupil."""
+        away, by more than `short_by`; or it is the sharpest step beyond that edge. `edge` 0 is a column beside the pupil."""
         begin = 0
         if edge > 0:
             ends = self._edge(v, levels)
-            if ends < edge - self.px(LID_ON_PUPIL_MM):
+            if ends < edge - short_by:
                 return ends
             begin = min(math.ceil(edge) + 2, len(v))
             # What lies between the pupil and the lid is iris. Where that is nothing, the step is from

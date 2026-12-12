@@ -4,6 +4,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <zmq.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cinttypes>
@@ -34,7 +36,7 @@ using xeyes::ByteWriter;
 constexpr const char* kUsage =
     "xeyes-measure rig   --at HOST:PORT\n"
     "    The rig's end, until SIGINT: answers time messages from this PC's monotonic clock, says when each sample\n"
-    "    came, and sends every other message back as it is.\n"
+    "    came, and sends every other message back as it is. At the same port of TCP, by ZeroMQ, sends all back.\n"
     "xeyes-measure clock --rig HOST:PORT --seconds N\n"
     "    Asks the time ten times a second. A row for each answer: the four times, then what the answers before it\n"
     "    said of the rig's clock at that moment (its time, the error, trusted 0 or 1).\n"
@@ -43,6 +45,8 @@ constexpr const char* kUsage =
     "    ns from the image in memory until there; ns from both eyes measured until there; the rig's clock's error.\n"
     "xeyes-measure udp   --rig HOST:PORT --messages N --bytes N\n"
     "    There and back, one at a time, 1000 a second. A row for each that came back: ns.\n"
+    "xeyes-measure zmq   --rig HOST:PORT --messages N --bytes N\n"
+    "    The same by ZeroMQ over TCP.\n"
     "\n"
     "Rows go to stdout, what was lost to stderr.\n";
 
@@ -58,6 +62,41 @@ bool there(int socket, std::int64_t longest_ns) {
   pollfd one{socket, POLLIN, 0};
   return poll(&one, 1, static_cast<int>(std::clamp<std::int64_t>(longest_ns / 1'000'000 + 1, 0, 1'000))) > 0;
 }
+
+/// Sends every message back as it came, by ZeroMQ. The thread ends with it.
+class Mirror {
+ public:
+  explicit Mirror(const std::string& at) {
+    socket_.set(zmq::sockopt::linger, 0);
+    socket_.bind("tcp://" + at);
+    thread_ = std::thread([this] {
+      zmq::message_t part;
+      while (!over_) {
+        zmq::pollitem_t in{socket_, 0, ZMQ_POLLIN, 0};
+        try {
+          if (zmq::poll(&in, 1, 100ms) == 0) continue;
+          bool more = true;
+          while (more) {
+            if (!socket_.recv(part)) break;
+            more = part.more();
+            socket_.send(part, more ? zmq::send_flags::sndmore : zmq::send_flags::none);
+          }
+        } catch (const zmq::error_t&) {  // a signal: look whether it is over
+        }
+      }
+    });
+  }
+  ~Mirror() {
+    over_ = true;
+    thread_.join();
+  }
+
+ private:
+  zmq::context_t context_{1};
+  zmq::socket_t socket_{context_, zmq::socket_type::router};
+  std::atomic<bool> over_{false};
+  std::thread thread_;
+};
 
 int rig(const std::string& at) {
   const std::size_t colon = at.rfind(':');
@@ -76,6 +115,7 @@ int rig(const std::string& at) {
   sockaddr_in own{};
   socklen_t own_size = sizeof own;
   getsockname(end.get(), reinterpret_cast<sockaddr*>(&own), &own_size);
+  const Mirror mirror(at.substr(0, colon) + ":" + std::to_string(ntohs(own.sin_port)));
   std::printf("listening at port %d\n", ntohs(own.sin_port));
   std::fflush(stdout);
 
@@ -235,9 +275,10 @@ int path(const std::string& rig, double seconds, const std::string& settings, co
   return 0;
 }
 
-int udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
+/// `send(bytes)` sends one; `receive(back, longest_ns)` gives the size of what came, or nothing.
+template <class Send, class Receive>
+int there_and_back(std::uint64_t messages, std::size_t size, Send send, Receive receive) {
   if (size < 8 || size > 1'400) throw std::invalid_argument("--bytes is not 8 to 1400");
-  const xeyes::Descriptor end(xeyes::connected_udp(rig));
   std::vector<std::byte> bytes(size), back(size + 1);
   std::uint64_t lost = 0;
   std::int64_t next = now();
@@ -245,14 +286,13 @@ int udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
     xeyes::real_clock().wait_until(next);
     ByteWriter(bytes.data()).put(k);
     const std::int64_t start = now();
-    [[maybe_unused]] const ssize_t sent = send(end.get(), bytes.data(), bytes.size(), 0);
+    send(bytes);
     std::optional<std::int64_t> took;
     while (!took && now() < start + 100'000'000) {
-      if (!there(end.get(), 10'000'000)) continue;
-      const ssize_t got = recv(end.get(), back.data(), back.size(), MSG_DONTWAIT);
+      const std::optional<std::size_t> got = receive(back);
       const std::int64_t came = now();
       std::uint64_t which = 0;
-      if (got == static_cast<ssize_t>(size)) ByteReader(back.data()).get(which);
+      if (got == size) ByteReader(back.data()).get(which);
       if (which == k) took = came - start;
     }
     if (took) {
@@ -265,6 +305,32 @@ int udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
   return 0;
 }
 
+int by_udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
+  const xeyes::Descriptor end(xeyes::connected_udp(rig));
+  return there_and_back(
+      messages, size, [&](std::span<const std::byte> bytes) { [[maybe_unused]] const ssize_t sent = send(end.get(), bytes.data(), bytes.size(), 0); },
+      [&](std::span<std::byte> back) -> std::optional<std::size_t> {
+        if (!there(end.get(), 10'000'000)) return std::nullopt;
+        const ssize_t got = recv(end.get(), back.data(), back.size(), MSG_DONTWAIT);
+        return got < 0 ? std::nullopt : std::optional(static_cast<std::size_t>(got));
+      });
+}
+
+int by_zeromq(const std::string& rig, std::uint64_t messages, std::size_t size) {
+  zmq::context_t context{1};
+  zmq::socket_t end{context, zmq::socket_type::dealer};
+  end.set(zmq::sockopt::linger, 0);
+  end.connect("tcp://" + rig);
+  return there_and_back(
+      messages, size, [&](std::span<const std::byte> bytes) { end.send(zmq::buffer(bytes.data(), bytes.size()), zmq::send_flags::dontwait); },
+      [&](std::span<std::byte> back) -> std::optional<std::size_t> {
+        zmq::pollitem_t in{end, 0, ZMQ_POLLIN, 0};
+        if (zmq::poll(&in, 1, 10ms) == 0) return std::nullopt;
+        const auto got = end.recv(zmq::buffer(back.data(), back.size()), zmq::recv_flags::dontwait);
+        return got ? std::optional(got->size) : std::nullopt;
+      });
+}
+
 int run(std::span<char*> args) {
   std::signal(SIGINT, [](int) { asked_to_stop = 1; });
   std::signal(SIGTERM, [](int) { asked_to_stop = 1; });
@@ -272,7 +338,8 @@ int run(std::span<char*> args) {
   const std::map<std::string, std::vector<std::string>> all{{"rig", {"--at"}},
                                                             {"clock", {"--rig", "--seconds"}},
                                                             {"path", {"--rig", "--seconds", "--settings", "--left", "--right"}},
-                                                            {"udp", {"--rig", "--messages", "--bytes"}}};
+                                                            {"udp", {"--rig", "--messages", "--bytes"}},
+                                                            {"zmq", {"--rig", "--messages", "--bytes"}}};
   std::map<std::string, std::string> given;
   for (std::size_t k = 2; k + 1 < args.size(); k += 2) given[args[k]] = args[k + 1];
   const auto wanted = all.find(what);
@@ -284,7 +351,8 @@ int run(std::span<char*> args) {
   }
   if (what == "rig") return rig(given["--at"]);
   if (what == "clock") return clock(given["--rig"], std::stod(given["--seconds"]));
-  if (what == "udp") return udp(given["--rig"], std::stoull(given["--messages"]), std::stoul(given["--bytes"]));
+  if (what == "udp") return by_udp(given["--rig"], std::stoull(given["--messages"]), std::stoul(given["--bytes"]));
+  if (what == "zmq") return by_zeromq(given["--rig"], std::stoull(given["--messages"]), std::stoul(given["--bytes"]));
   return path(given["--rig"], std::stod(given["--seconds"]), given["--settings"], {given["--left"], given["--right"]});
 }
 

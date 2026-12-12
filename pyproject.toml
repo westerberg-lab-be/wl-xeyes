@@ -19,7 +19,10 @@ dev = [
   "pytest>=8",   # the suite
   "coverage>=7.10", # tools/mutate.py's map: which tests reach each function
   "pyyaml>=6",   # tests/test_skeleton.py reads wl.yaml
-  "cmake>=3.24", # the C++ build, where the system has none
+  "pyzmq>=27",   # the tests' console: tests/consoles.py
+  "msgpack>=1.1", # the same, and the golden command pairs
+  "playwright>=1.50", # tests/test_mockups.py: the pages in a real browser
+  "cmake>=3.28", # the C++ build, where the system has none
   "ninja",       # the C++ build, where the system has none
 ]
 
@@ -31,5 +34,6 @@ version = { attr = "wl_xeyes.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tools"]
 markers = ["long: a long statistical run. Left out of `pytest -q`; the full check adds it with -m \"long or not long\""]
 addopts = "-m 'not long'"

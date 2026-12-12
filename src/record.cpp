@@ -84,6 +84,7 @@ struct NoteWord {
   double value = kNotFound;
   Eye eye = Eye::not_stated;
   std::optional<std::uint64_t> pulse;
+  std::optional<std::uint32_t> number;  // of the settings
   std::int64_t at_ns = 0;
 };
 
@@ -518,6 +519,7 @@ Json eye_of(const Setup::OneEye& eye) {
 }
 
 Json or_null(const auto& value) { return value ? Json(*value) : Json(nullptr); }
+Json text_or_null(const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); }
 
 std::string drawn_at_random() {
   std::random_device random;
@@ -643,6 +645,8 @@ struct Recorder::Work final : RowsTell {
         {"format", "xeyes-files"},
         {"version", 0},
         {"recording", id},
+        {"session", text_or_null(places.session_id)},
+        {"animal", text_or_null(places.animal)},
         {"program", program},
         {"opened_lab_ns", now.ns},
         {"rate_hz", rate_hz},
@@ -672,6 +676,7 @@ struct Recorder::Work final : RowsTell {
         {"closed", nullptr},
     };
     stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
+              {"session", text_or_null(places.session_id)},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", described<PatchRow>("patches.bin")}, {"closed", nullptr}};
     for (const auto& [path, json] : {std::pair{folder.first / "live.json", &about}, {folder.second / "storage.json", &stored}}) {
@@ -831,6 +836,7 @@ struct Recorder::Work final : RowsTell {
       line["was"] = json(note.why.text());
       line["is"] = json(note.is.text());
       line["who"] = note.who.text();
+      if (note.number) line["number"] = *note.number;
       put(settings, line);
       return;
     }
@@ -1028,13 +1034,13 @@ void Recorder::not_noted() noexcept { ++work_->unheard; }
 bool Recorder::event(const Note& given) noexcept {
   NoteWord note;
   note.value = given.value, note.eye = given.eye, note.pulse = given.pulse;
-  return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why));
+  return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why) && note.who.set(given.who));
 }
 
 bool Recorder::setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
-                       std::optional<std::uint64_t> pulse) noexcept {
+                       std::optional<std::uint64_t> pulse, std::optional<std::uint32_t> number) noexcept {
   NoteWord note;
-  note.kind = NoteWord::Kind::setting, note.eye = eye, note.pulse = pulse;
+  note.kind = NoteWord::Kind::setting, note.eye = eye, note.pulse = pulse, note.number = number;
   return work_->hand_over(note, note.name.set(name) && note.why.set(was) && note.is.set(is) && note.who.set(who));
 }
 

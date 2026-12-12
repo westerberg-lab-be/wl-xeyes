@@ -83,6 +83,8 @@ in a row cost nothing.
 - **How far to believe a time** is said by `error_ns` and flag bits 1 and 2 together, and only bit 1 is a promise:
   [time-messages.md](time-messages.md#what-a-sample-says) has every case. wl-xeyes never sets bits 1 and 2 at once, and the error is
   unknown exactly when bit 2 is set. Times never run backward within a run.
+- **`settings` changes between two pulses, for both eyes at once.** A message has one number, true of every sample in it: the first
+  with a new number carries no older sample, so one lost right before a change is not sent again.
 - **NaN means not measured, or not stated.** A NaN is always written `00 00 c0 7f`.
 
 ## What is refused

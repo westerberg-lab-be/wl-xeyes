@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "xeyes/camera.hpp"
@@ -18,6 +19,8 @@
 
 /// The path from two cameras to the cable: `xeyes-track` without its command line.
 namespace xeyes {
+
+inline constexpr std::size_t kMarks = 8;  ///< `live::Mark` has so many
 
 /// One eye: where its images come from, and how it is found and judged.
 struct TrackedEye {
@@ -36,6 +39,10 @@ struct TrackedEye {
 /// only while both hold. Otherwise it is the time of arrival, labeled so: bit 2, error unknown. It never runs
 /// backward within a run, and a clock that turns out to be another by more than half a second starts a new run.
 /// `docs/contracts/time-messages.md` has the rules.
+///
+/// **What can change while it runs:** the settings (`change`) and the recording (`record`), each at one pulse, the same
+/// for both eyes, the samples and the files. Nothing waits for it: the new things are built by the thread that asks,
+/// and each thread of the path goes over to them at that pulse.
 class Tracker {
  public:
   struct Options {
@@ -53,13 +60,26 @@ class Tracker {
     std::function<void(Eye, std::uint64_t pulse)> before_finding = nullptr;
     /// And once that image is found and judged. For measuring (`xeyes-measure`).
     std::function<void(const ImageHeader&)> after_finding = nullptr;
-    /// Where the session is written. It must outlive the tracker, and is closed after it. None: nothing is.
+    /// Called by a finding thread once an image's measurement is handed on, with the image: for whoever wants a picture
+    /// now and then (`Preview`). Both eyes' threads call it. It may not wait or allocate.
+    std::function<void(const ImageHeader&, std::span<const std::uint8_t> pixels, const Found&, const live::EyeSample&)> look = nullptr;
+    /// Where the session is written, from the first image on. It must outlive the tracker or `record`'s end of it, and is
+    /// closed after that. None: nothing is, until `record`.
     Recorder* recorder = nullptr;
   };
   struct EyeCounts {
     std::uint64_t images = 0;
     std::uint64_t late = 0;      ///< images that were in no sample: passed over, or measured too late
     std::uint64_t repeated = 0;  ///< images left out because their pulse was the last one's
+    std::array<std::uint64_t, kMarks> fine{}, coarse{};  ///< samples by the mark they said
+  };
+  /// The newest sample. Each number is true by itself; two may be of samples next to each other.
+  struct Now {
+    std::uint64_t pulse = 0;
+    std::int64_t sent_pc_ns = 0;  ///< on the program's clock; 0: none yet
+    std::uint32_t error_ns = live::kErrorUnknown;
+    std::uint32_t run = 0;
+    std::uint8_t flags = 0;
   };
   struct Counts {
     std::array<EyeCounts, 2> eyes;  ///< left, right
@@ -68,6 +88,8 @@ class Tracker {
     std::uint64_t new_times = 0;  ///< times the rig's clock turned out to be another: a new run as well
     std::uint64_t untrusted = 0;  ///< samples sent whose time is no promise
     std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong
+    std::uint64_t without_sample = 0;  ///< pulses that had none, as the samples' `gap` says
+    Now now;
   };
 
   /// `run` is the first run number; each time the pulse count starts over there is another. Throws
@@ -85,6 +107,26 @@ class Tracker {
   /// Waits, at most so long, for both cameras' last samples to be sent. Whether they have been.
   bool wait(std::chrono::nanoseconds longest) noexcept;
 
+  /// For both eyes. `number` is what the samples and the files call them.
+  struct Change {
+    std::array<Settings, 2> find;
+    std::array<Limits, 2> judge;
+    std::uint32_t number = 0;
+  };
+  // From one thread, the one that starts and stops it.
+  /// Other settings, for every image after the one of pulse `after`, or from the next image on if a later one has come
+  /// already. **Gives the first pulse they hold for.** The samples say so from that pulse on, both eyes at once; if the
+  /// pulse count starts over before it, from that start. Nothing, and nothing is changed, while the last change is not
+  /// `settled`. Throws `std::invalid_argument` for settings that cannot be used.
+  std::optional<std::uint64_t> change(const Change& to, std::optional<std::uint64_t> after = std::nullopt);
+  /// Records there from the next image on, or no more. Gives the first pulse that is (or is not). Nothing while the last
+  /// such change is not settled. The recorder before may be closed once this one is.
+  std::optional<std::uint64_t> record(Recorder* to) noexcept;
+  /// Whether every thread has gone over to the last change, of the settings or of the recording. A camera that gives
+  /// no images holds neither up for more than a few tenths of a second.
+  bool settled() noexcept;
+
+  // From any thread.
   Counts counts() const noexcept;
   /// Why that eye's images ended; nothing while they come.
   std::optional<std::string> over(Eye eye) const;

@@ -35,6 +35,8 @@ struct Places {
   std::string storage_name;  ///< what the files call the storage root. Its place on this PC is in no file
   std::string storage_root;  ///< that root here. It must be there: a drive that is not mounted is not made up
   std::string storage_path;  ///< this session's own folder under that root
+  std::string session_id = {};  ///< as whoever runs the session calls it: a folder copied to the wrong place then shows. Empty: not stated
+  std::string animal = {};      ///< likewise
 };
 
 /// How much video is kept. From full to condensed at any time; never back, for what was let go is gone.
@@ -155,12 +157,14 @@ class Recorder {
     double value = kNotFound;
     Eye eye = Eye::not_stated;
     std::optional<std::uint64_t> pulse = std::nullopt;  ///< left out: the newest row's
+    std::string_view who = {};             ///< a person, if one did it
   };
   /// Whether there was room for it: 64 bytes of name, 400 of words.
   bool event(const Note& note) noexcept;
-  /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for.
+  /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for,
+  /// `number` what the rows call the settings from there on.
   bool setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
-               std::optional<std::uint64_t> pulse = std::nullopt) noexcept;
+               std::optional<std::uint64_t> pulse = std::nullopt, std::optional<std::uint32_t> number = std::nullopt) noexcept;
   /// From now on condensed. False if there was no room to say so; ask again.
   bool condense(std::string_view who) noexcept;
   /// Never back: false, and an event says that it was asked.

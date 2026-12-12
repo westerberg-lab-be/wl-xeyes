@@ -1,5 +1,6 @@
-# wl-xeyes' C++ runtime. FIND_PACKAGE_ARGS below needs CMake 3.24; Ubuntu 24.04 ships 3.28.
-cmake_minimum_required(VERSION 3.24)
+# wl-xeyes' C++ runtime. Ubuntu 24.04 ships CMake 3.28, the first that can
+# leave a dependency out of `all` (EXCLUDE_FROM_ALL below).
+cmake_minimum_required(VERSION 3.28)
 project(wl_xeyes VERSION 0.0.1 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -7,6 +8,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)  # none here; from 3.28 on it is on, and clang then needs a tool Ubuntu has apart
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -40,14 +42,39 @@ FetchContent_Declare(
   URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(nlohmann_json)
+# The control messages and the pictures. Pinned by hash, unmodified, and a library of its own (shared) for its
+# Mozilla license's sake: docs/dependencies.md. It asks CMake for a version as old as itself, which CMake 4 no longer
+# gives without this word.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+foreach(off BUILD_STATIC BUILD_TESTS WITH_DOCS WITH_PERF_TOOL ENABLE_CPACK ENABLE_CURVE ENABLE_WS WITH_TLS ENABLE_DRAFTS
+        WITH_LIBBSD ENABLE_PRECOMPILED)
+  set(${off} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(BUILD_SHARED ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  libzmq
+  URL https://github.com/zeromq/libzmq/releases/download/v4.3.5/zeromq-4.3.5.tar.gz
+  URL_HASH SHA256=6653ef5910f17954861fe72332e68b03ca6e4d9c7160eb3a8de5a5a913bfab43
+  EXCLUDE_FROM_ALL SYSTEM)
+FetchContent_MakeAvailable(libzmq)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+# Its one header for C++. Its own CMake project is not entered, as above.
+FetchContent_Declare(
+  cppzmq
+  URL https://github.com/zeromq/cppzmq/archive/refs/tags/v4.11.0.tar.gz
+  URL_HASH SHA256=0fff4ff311a7c88fdb76fceefba0e180232d56984f577db371d505e4d4c91afd
+  SOURCE_SUBDIR cmake)
+FetchContent_MakeAvailable(cppzmq)
 
 add_library(xeyes
-  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/finder.cpp src/live.cpp
-  src/pair.cpp src/record.cpp src/record_files.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
+  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/finder.cpp
+  src/lamp.cpp src/live.cpp src/motors.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_files.cpp src/send.cpp
+  src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(xeyes PUBLIC Threads::Threads)
-target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include ${nlohmann_json_SOURCE_DIR}/include)
+target_link_libraries(xeyes PUBLIC Threads::Threads PRIVATE libzmq)
+target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include ${nlohmann_json_SOURCE_DIR}/include
+  ${cppzmq_SOURCE_DIR})
 # No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,
 # and from numpy's.
 target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
@@ -67,7 +94,8 @@ target_compile_options(xeyes_track PRIVATE -Wall -Wextra -Wpedantic -Werror)
 # What tools/measure_*.py run: both ends of the cable, the rig's and ours.
 add_executable(xeyes_measure src/xeyes_measure.cpp)
 set_target_properties(xeyes_measure PROPERTIES OUTPUT_NAME xeyes-measure)
-target_link_libraries(xeyes_measure PRIVATE xeyes)
+target_link_libraries(xeyes_measure PRIVATE xeyes libzmq)
+target_include_directories(xeyes_measure SYSTEM PRIVATE ${cppzmq_SOURCE_DIR})
 target_compile_options(xeyes_measure PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 include(CTest)
@@ -84,11 +112,14 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   add_executable(xeyes_tests
-    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/clock_test.cpp tests/cpp/finder_test.cpp
-    tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/record_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
-    tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
+    tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
+    tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/finder_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
+    tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/send_test.cpp
+    tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
-  target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
+  target_include_directories(xeyes_tests PRIVATE src)
+  target_include_directories(xeyes_tests SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include ${cppzmq_SOURCE_DIR})
+  target_link_libraries(xeyes_tests PRIVATE xeyes libzmq GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
   gtest_discover_tests(xeyes_tests)
 

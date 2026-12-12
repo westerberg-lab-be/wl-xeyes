@@ -22,7 +22,8 @@ status:
     those and has seen no real eye, a program that runs it on two simulated
     cameras, through which a simulated wl-xcon session has been played and which
     records what it measures, and the rules by which wl-xcon joins the two gaze
-    signals. Each sample can be put on the rig's clock with an error that holds,
+    signals. A console can run it and watch it, for now as mock-ups only.
+    Each sample can be put on the rig's clock with an error that holds,
     tried on simulated clocks only.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
@@ -42,10 +43,10 @@ third_party:
       The runtime's language. CI builds with Ubuntu 24.04's g++ on every push
       and with its clang++ as well in the full check.
   - name: cmake
-    constraint: ">=3.24"
+    constraint: ">=3.28"
     why: >-
-      Builds the C++ side. 3.24 is the first with FIND_PACKAGE_ARGS, which lets
-      an installed GoogleTest serve in place of the download.
+      Builds the C++ side. 3.28 is Ubuntu 24.04's, and the first that can leave
+      a fetched library's own programs out of the build.
   - name: googletest
     constraint: ">=1.18"
     why: The C++ tests. Fetched by hash when not installed; never shipped.
@@ -54,7 +55,17 @@ third_party:
     why: Reads the camera files in C++. Fetched by hash; its headers only.
   - name: nlohmann-json
     constraint: "==3.12.0"
-    why: Writes the recording's JSON files in C++. Fetched by hash; its headers only.
+    why: >-
+      Writes the recording's JSON files and the console's msgpack in C++. Fetched
+      by hash; its headers only.
+  - name: libzmq
+    constraint: "==4.3.5"
+    why: >-
+      Carries commands and small pictures to the console. Fetched by hash, used
+      unmodified and as a shared library of its own, for its Mozilla license.
+  - name: cppzmq
+    constraint: "==4.11.0"
+    why: libzmq's C++ header. Fetched by hash.
   - name: python
     constraint: ">=3.11"
     why: >-
@@ -66,6 +77,15 @@ third_party:
   - name: coverage
     constraint: ">=7.10"
     why: Tells the mutation tool which tests reach each function. Tests only.
+  - name: pyzmq
+    constraint: ">=27"
+    why: The tests' console. Tests only.
+  - name: msgpack
+    constraint: ">=1.1"
+    why: The tests' console, and the golden command pairs. Tests only.
+  - name: playwright
+    constraint: ">=1.50"
+    why: Opens the console mock-ups in a browser and measures them. Tests only.
 
 requires: []
 
@@ -102,6 +122,16 @@ publishes:
       settings. The files describe their own columns. Format version 0 until
       wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
       1000 and 500 images a second in tests/golden/files-v1/.
+  - name: eye-control
+    kind: document
+    at: docs/contracts/control.md
+    stability: provisional
+    what: >-
+      What a console sends the eye tracker and is answered: open and close a
+      recording, the speed, the lamp's level from a fixed list, settings that
+      change between trials only, suggested settings a person accepts, and how
+      it goes; and the few small pictures a second of each eye. ZeroMQ and
+      msgpack, version 1. Golden pairs in tests/golden/control-v1/.
   - name: eye-time-messages
     kind: document
     at: docs/contracts/time-messages.md

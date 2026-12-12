@@ -223,6 +223,17 @@ def test_a_spot_on_a_lid_is_not_p1(engine):
 
 
 @both
+def test_p1_beside_a_small_pupils_side_is_not_on_a_lid(engine):
+    """There the pupil's edge runs steeply through the columns a lid is looked for in, and the dark ends a little short of it."""
+    wide, state = camera(440, 400), State(9.7, -3.0, pupil_mm=3.05, lid_upper_mm=3.6, lid_lower_mm=-4.0, p4_snr=28)
+    for iris in (1, 2, 5, 18, 20):  # it takes an iris that is lighter just there
+        eye = replace(EYE, p1_from_pupil_mm=(-0.02, 0.70), iris_level_e=880, texture_seed=iris)
+        pictures, truth = _shots(wide, state, 3, np.random.default_rng(1), eye)
+        found, _ = look(pictures, engine, alone=True)
+        assert np.abs(_misses(found, truth, "p1")).max() < 0.1, iris
+
+
+@both
 @sizes
 def test_a_glint_is_not_p1(engine, full):
     """A lid glint of any size and brightness and a tear in every picture, each the first ever seen. At

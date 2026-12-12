@@ -36,6 +36,14 @@ file**: the reader is told. Where it is in the lab is not decided yet, and the r
 
 A folder that holds anything is refused, so a session is never opened again for writing, closed or not.
 
+**Whose files these are, they say themselves.** `session` in `live.json` and in `storage.json` is the session's id as wl-xcon gives
+it, and `animal` in `live.json` the animal's. So a folder copied to the wrong place is caught: `files.open(folder, session="…")`
+refuses the files of another session, and files that name none. Both are `null` for a recording started by hand without them; a
+console cannot open one without (`docs/contracts/control.md`).
+
+**Soon each recording gets a folder of its own**, always (agreed with wl-xpreproc, 2026-12-12; the plan's Task 11): `xeyes/1/`,
+`xeyes/2/`, with the same numbers under the storage root. Until then everything lies in `xeyes/` as drawn above.
+
 ## How to read a row: good, refused, and not there
 
 **Use a number only where its mark is good.** `fine_x`, `fine_y` are numbers exactly where `fine_mark` is 0, and `coarse_x`,
@@ -231,11 +239,17 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `video_stopped`, `patches_stopped` | `why`; `left_from`, `right_from` (pulses); `from_row` | Someone, or something, stopped them |
 | `cannot_write`, `writing_again` | `file`, `why` | A disk that is full, a folder that is gone |
 | `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
+| `opened_by`, `closed_by` | `who` | A person asked for it at the console |
+| `lamp_level` | `value`, W/m² at the eye | The lamp's level for the whole session. No such line: no lamp was asked |
+| `automatic` | `value` 1 or 0, `who` | Suggested settings are taken up between trials without asking, or no more |
+| `worse_since_change` | `why` | At least twice as many samples are lost since the settings changed. The ones before are offered |
 
-Anything else that is worth a line is added by name (`Recorder::event`), with `why`, `value` and `eye` as needed.
+Anything else that is worth a line is added by name (`Recorder::event`), with `why`, `value`, `eye` and `who` as needed.
 
-A setting's line: `{"lab_ns":…,"run":…,"pulse":5210,"setting":"p4_min_snr","eye":"left","was":8,"is":10,"who":"…"}`. `pulse` is the
-first one it holds for, or the newest when it was written down. The settings at the start are in `live.json`, under `eyes`.
+A setting's line: `{"lab_ns":…,"run":…,"pulse":5210,"setting":"p4_min_snr","eye":"left","was":8,"is":10,"who":"…",
+"number":15}`. `pulse` is the first one it holds for, in both eyes, and `number` what the rows' `settings` say from that pulse on; a
+change of several settings has a line for each, with the same two. `who` is a person or "automatic". If the pulse count starts over
+before that pulse, the change holds from the new count's start, and the rows' `settings` show it. The settings at the start are in `live.json`, under `eyes`.
 
 ## How it ends, and how it may not
 

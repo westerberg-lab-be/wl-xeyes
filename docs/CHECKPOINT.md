@@ -43,6 +43,13 @@ nothing has been measured.**
   `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
   simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
   before scoring is welfare item 3: wl-xcon builds it, and the PI reviews it before any animal.
+- **Task 10 is built: the console's side.** `xeyes-track --control HOST:PORT` answers commands (`docs/contracts/control.md`, golden pairs in
+  `tests/golden/control-v1/`) and sends small pictures. Settings change between trials only, at one pulse for both eyes. `suggest` gives
+  better settings with their reasons, and a person accepts them. **Two small welfare files, not yet reviewed:** the lamp's levels
+  (`include/xeyes/lamp.hpp`, `src/lamp.cpp`: 88 W/m² is the highest there is; no real lamp is driven) and the motors' confirmation
+  (`motors.hpp`, `motors.cpp`: no motors yet). The build now fetches ZeroMQ, a shared library of its own.
+- **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
+  counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
   `docs/decisions.md`. The four studies behind it: `docs/research/`.
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
@@ -57,14 +64,16 @@ nothing has been measured.**
 - **Races:** `cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON`, then `xeyes_tests`. The full check does it.
 - **`pytest -q` leaves out tests marked `long`**: the finder's and the joining's whole statistical runs. The full
   check adds them: `pytest -q -m "long or not long"`.
+- **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
+  `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Task 6 built (the last part of its file); wl-xcon's three parts and wl-stack's
+  answered, and wl-xpreproc is to be told what Task 6 built (the last part of its file); wl-xcon's four parts and wl-stack's
   have not been sent yet.
 
 ## What is next
 
-**Phase B: Task 8 (hours of writing, and compression) and Task 10 (control and pictures).** The builders' clean-room limits differ: read the
-plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
+**Phase B: Task 8 (hours of writing, and compression), then Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027) and joins
+Task 8 to the console (XY-026). The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 
@@ -79,5 +88,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run.
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
-4. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
+5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected.
+6. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

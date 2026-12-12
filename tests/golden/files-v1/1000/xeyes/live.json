@@ -1,12 +1,14 @@
 {
  "format": "xeyes-files",
  "version": 0,
- "recording": "d34493f57e3cda88",
+ "recording": "52331bc3ac26ae3d",
+ "session": "example-1000",
+ "animal": "simulated",
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
- "opened_lab_ns": 1797098457396356000,
+ "opened_lab_ns": 1797103927891989000,
  "rate_hz": 1000.0,
  "setup": 3,
  "settings_number": 14,
@@ -1181,14 +1183,14 @@
   }
  },
  "closed": {
-  "lab_ns": 1797098459395356000,
+  "lab_ns": 1797103929890989000,
   "live.bin": {
    "bytes": 864000,
-   "crc32": "0x898a3584"
+   "crc32": "0x1dbaacf8"
   },
   "events.jsonl": {
    "bytes": 680,
-   "crc32": "0x08926cbe"
+   "crc32": "0xabb2ec5e"
   },
   "settings.jsonl": {
    "bytes": 0,

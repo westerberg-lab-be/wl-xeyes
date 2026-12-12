@@ -1,6 +1,6 @@
-{"lab_ns":1797098457396356000,"run":0,"pulse":0,"event":"opened","video":"full"}
-{"lab_ns":1797098457397356000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
-{"lab_ns":1797098457397356000,"run":1,"pulse":5001,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5002,"right_from":5002}
-{"lab_ns":1797098457504356000,"run":1015568748,"pulse":5100,"event":"run","why":"the rig's clock turned out to be another"}
-{"lab_ns":1797098457896356000,"run":1015568748,"pulse":5500,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":501}
-{"lab_ns":1797098459395356000,"run":1015568748,"pulse":6999,"event":"closed"}
+{"lab_ns":1797103927891989000,"run":0,"pulse":0,"event":"opened","video":"full"}
+{"lab_ns":1797103927892989000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
+{"lab_ns":1797103927892989000,"run":1,"pulse":5001,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5002,"right_from":5002}
+{"lab_ns":1797103927997989000,"run":1015568748,"pulse":5100,"event":"run","why":"the rig's clock turned out to be another"}
+{"lab_ns":1797103928391989000,"run":1015568748,"pulse":5500,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":501}
+{"lab_ns":1797103929890989000,"run":1015568748,"pulse":6999,"event":"closed"}

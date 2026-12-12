@@ -41,12 +41,14 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
       - run: cmake -S . -B build -G Ninja
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: pytest -q
         env:
           WLXE_REQUIRE_XCON: "1"
+          WLXE_REQUIRE_BROWSER: "1"
 
   full:
     # Both compilers; the sanitizers on one of them; both ends of the Python range.
@@ -70,12 +72,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: pytest -q
         env:
           WLXE_REQUIRE_XCON: "1"
+          WLXE_REQUIRE_BROWSER: "1"
 
   long:
     # Part of the full check, never of a push: the whole statistical runs, once. They took 33 minutes
@@ -94,15 +98,17 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
       - run: cmake -S . -B build -G Ninja
       - run: cmake --build build
       - run: pytest -q -m long
         env:
           WLXE_REQUIRE_XCON: "1"
+          WLXE_REQUIRE_BROWSER: "1"
       # The path's threads, watched for races.
       - run: cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON
       - run: cmake --build build-threads --target xeyes_tests
-      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*'
+      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:AtOnePulse*:Changing*:Preview*'
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each
@@ -121,8 +127,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
       - run: cmake -S . -B build -G Ninja  # the suite runs the C++ programs
       - run: cmake --build build
       - run: python tools/mutation_gate.py --all
         env:
           WLXE_REQUIRE_XCON: "1"
+          WLXE_REQUIRE_BROWSER: "1"
