@@ -20,8 +20,8 @@ status:
     Scaffolded, with the live sample's format fixed in C++ and Python,
     simulated eye images with their truth in Python, a finder that works on
     those and has seen no real eye, a program that runs it on two simulated
-    cameras and through which a simulated wl-xcon session has been played, and
-    the rules by which wl-xcon joins the two gaze signals.
+    cameras, through which a simulated wl-xcon session has been played and which
+    records what it measures, and the rules by which wl-xcon joins the two gaze signals.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
@@ -50,6 +50,9 @@ third_party:
   - name: tomlplusplus
     constraint: "==3.5.1"
     why: Reads the camera files in C++. Fetched by hash; its headers only.
+  - name: nlohmann-json
+    constraint: "==3.12.0"
+    why: Writes the recording's JSON files in C++. Fetched by hash; its headers only.
   - name: python
     constraint: ">=3.11"
     why: >-
@@ -75,7 +78,6 @@ consumes:
       wl-xpreproc places the eye file on the session's clock. This package
       records the line and decodes it only to check it.
 
-# The `xeyes/` file format is the plan's Task 6, and is declared here by it.
 publishes:
   - name: eye-live-sample
     kind: document
@@ -87,6 +89,17 @@ publishes:
       middle of the exposure and its error. Format version 1, at most 728 bytes
       a message. Golden files in tests/golden/live-v1/. wl-xcon owns the format
       once it adopts it (docs/asks/wl-xcon.md); provisional until then.
+  - name: xeyes-files
+    kind: document
+    at: docs/contracts/xeyes-files.md
+    stability: provisional
+    what: >-
+      What a session leaves: one row for every image pulse with both eyes'
+      measurements, the reason for each refused number and the number itself; the
+      pixels around P1 and P4; the video, full or condensed; events and
+      settings. The files describe their own columns. Format version 0 until
+      wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
+      1000 and 500 images a second in tests/golden/files-v1/.
   - name: gaze-joining
     kind: document
     at: docs/contracts/joining.md

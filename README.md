@@ -11,7 +11,8 @@ the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 (`docs/contracts/live-sample.md`), and so is the raw video record. Python draws simulated eye images with
 known truth, and simulated cameras play them. The finder finds pupil, P1 and P4 in them, and says when not to
 be believed. The program, `xeyes-track`, runs it on two simulated cameras, pairs the eyes and sends the samples, and
-wl-xcon's simulated session has been played through it. How the two gaze signals join, and a quick rule for a saccade's
+wl-xcon's simulated session has been played through it. It can record what it measures, with the video
+(`docs/contracts/xeyes-files.md`). How the two gaze signals join, and a quick rule for a saccade's
 start, are fixed in `docs/contracts/joining.md`. **No camera is chosen, and the finder has seen no real eye:**
 every speed and precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware
@@ -27,7 +28,7 @@ a calibrated meter on yours.
 ## Working on it
 
 Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
-system has none. The first configure downloads GoogleTest and toml++, pinned by hash.
+system has none. The first configure downloads GoogleTest, toml++ and nlohmann/json, pinned by hash.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

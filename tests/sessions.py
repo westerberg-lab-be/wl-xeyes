@@ -1,0 +1,126 @@
+"""What the files' tests share: both eyes' videos with a blink, a lost P4, a dropped frame and a late one."""
+
+from __future__ import annotations
+
+import math
+import socket
+import subprocess
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+from pictures import ROOT, camera, program
+
+from wl_xeyes import live, rawvideo, simeyes, simmotion
+from wl_xeyes.live import Barcode
+from wl_xeyes.rawvideo import Eye, Record
+
+WIDE, HIGH = 420, 420  #: high enough to see the open upper lid
+CAMERA = camera(WIDE, HIGH)
+MS = 1_000_000
+START_NS = 5_000_000_000  #: the first image's arrival
+
+
+def camera_file(folder: Path, width: int = WIDE, height: int = HIGH, rate_hz: float = 1000.0) -> Path:
+    text = (ROOT / "cameras" / "example.toml").read_text(encoding="utf-8")
+    for name, value in (("width_px", width), ("height_px", height), ("rate_hz", rate_hz)):
+        text = "\n".join(f"{name} = {value}" if line.split(" ")[0] == name else line for line in text.split("\n"))
+    path = folder / f"camera-{width}-{height}-{rate_hz:.0f}.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def settings_file(folder: Path, camera_path: Path, text: str = "") -> Path:
+    path = folder / "settings.toml"
+    path.write_text(f'camera = "{camera_path.name}"\nsetup = 3\nnumber = 14\n{text}', encoding="utf-8")
+    return path
+
+
+def lid(ms: float, shuts_at: float) -> float:
+    """The upper lid's height: shut in 30 ms, shut for 20, open in 60. Quicker than a real one."""
+    half = 2.0
+    for start, length, a, b in ((shuts_at - 30, 30, simmotion.LID_UPPER_MM, -half), (shuts_at, 20, -half, -half),
+                                (shuts_at + 20, 60, -half, simmotion.LID_UPPER_MM)):
+        if start <= ms < start + length:
+            return a + (b - a) * (ms - start) / length
+    return simmotion.LID_UPPER_MM
+
+
+def draw(path: Path, eye: Eye, images: int, *, az: float = 0.0, blink_at: float = math.inf, p4_gone=(), dropped=(),
+         late=(), first_pulse: int = 100, rate_hz: float = 1000.0, seed: int = 1, line=lambda ms: ms // 5 % 2) -> None:
+    """A video of one eye: images counted from 0, `blink_at` in ms. A late image comes half a pulse after its time.
+    `line` is the barcode line's level at a time in ms."""
+    rng = np.random.default_rng([seed, eye])
+    period = 1000 / rate_hz
+
+    def records():
+        for k in range(images):
+            if k in dropped:
+                continue
+            upper = lid(k * period, blink_at)
+            state = simeyes.State(az, 0.0, simmotion.PUPIL_MM, upper, min(simmotion.LID_LOWER_MM, upper),
+                                  p4_snr=1.0 if k in p4_gone else simeyes.USUAL_SNR)
+            # A paced file says itself when an image arrived, by its camera's time: so late there is late here.
+            start = round(k * period * MS) + (round(period * MS / 2) if k in late else 0)
+            yield Record(eye, Barcode(int(line(k * period))), 7000 + k, first_pulse + k, 40_000 + start + int(eye), 950_000, WIDE,
+                         HIGH, START_NS + start,
+                         simeyes.render(CAMERA, simeyes.Eye(), state, rng)[0].tobytes())
+
+    rawvideo.write(path, records())
+
+
+def two_eyes(folder: Path, images: int) -> None:
+    """In each eye, at places of its own: a blink, P4 lost alone, an image dropped and one late."""
+    draw(folder / "left.ximg", Eye.LEFT, images, blink_at=70, p4_gone=range(170, 178), dropped={150}, late={160})
+    draw(folder / "right.ximg", Eye.RIGHT, images, az=2.0, blink_at=75, p4_gone=range(190, 196), dropped={152}, late={162})
+
+
+def record(folder: Path, name: str, *more, left=None, right=None, settings=None, clock="stepped", video="full",
+           says: int = 0) -> tuple[list[live.Message], str]:
+    """Runs `xeyes-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
+    (folder / "storage").mkdir(exist_ok=True)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listens:
+        listens.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 21)
+        listens.bind(("127.0.0.1", 0))
+        run = subprocess.run([
+            program("xeyes-track"), "--left", f"file:{left or folder / 'left.ximg'}",
+            "--right", f"file:{right or folder / 'right.ximg'}", "--settings", settings or folder / "settings.toml",
+            "--to", "127.0.0.1:{}".format(listens.getsockname()[1]), "--clock", clock,
+            "--record", folder / name / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", name,
+            "--video", video, *more,
+        ], capture_output=True, text=True, timeout=120)
+        assert run.returncode == says, run.stderr
+        listens.setblocking(False)
+        messages = []
+        while True:
+            try:
+                messages.append(live.unpack(listens.recv(65535)))
+            except BlockingIOError:
+                return messages, run.stderr
+
+
+def same(a, b) -> bool:
+    """Every field alike, a NaN like a NaN."""
+    return a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+
+def sample_of(row) -> live.Sample:
+    """What was sent, from the row alone."""
+    eyes = []
+    for side in ("left", "right"):
+        def of(name: str, side=side):
+            return row[f"{side}_{name}"].item()
+
+        def two(name: str, of=of):
+            return of(f"{name}_x"), of(f"{name}_y")
+
+        eyes.append(live.EyeSample(
+            live.Mark(of("fine_mark")), live.Mark(of("coarse_mark")), live.SaidBy(of("said_by")), of("lamp"), two("fine"),
+            two("coarse"), of("fine_confidence"), of("coarse_confidence"), of("pupil_mm"), of("lid_upper_mm"),
+            of("lid_lower_mm"), of("torsion_deg"), two("p1")))
+    return live.Sample(row["pulse"].item(), row["mid_ns"].item(), row["mid_error_ns"].item(), row["gap"].item(),
+                       Barcode(row["barcode"].item()), live.Flag(row["sample_flags"].item()), *eyes)
+
+
+def alone(message: live.Message, sample: live.Sample) -> bytes:
+    return live.pack(replace(message, samples=(sample,)))

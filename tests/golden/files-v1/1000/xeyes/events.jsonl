@@ -1,0 +1,5 @@
+{"lab_ns":1797094756114113000,"run":0,"pulse":0,"event":"opened","video":"full"}
+{"lab_ns":1797094760115113000,"run":1,"pulse":5000,"event":"run"}
+{"lab_ns":1797094760115113000,"run":1,"pulse":5001,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5002,"right_from":5002}
+{"lab_ns":1797094760614113000,"run":1,"pulse":5499,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":500}
+{"lab_ns":1797094762113113000,"run":1,"pulse":6999,"event":"closed"}

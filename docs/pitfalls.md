@@ -64,6 +64,19 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
   starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
 
+- **P22. After a silence, one camera's next image is far ahead of the other eye.** In step it is read at once, 2 s before
+  the other eye gets there, and a recorder that follows the newest pulse has by then written those rows as "no image". *We:* an
+  image far ahead waits until the rows get near it, or something else is there too.
+- **P23. A pulse does not name an image.** After a new run the same pulses come again. *We:* the files pair a pulse with its run,
+  and an image with its camera's frame number or time.
+
+## In the files
+- **P24. A number without its mark gets used.** *We:* `fine_*` and `coarse_*` are numbers only where the mark is good, and what was
+  refused is in columns of its own, named so. And no column has a name that numpy's arrays use: `rows.flags` would be
+  numpy's own, without an error.
+- **P25. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
+  says how many bytes are left over. After a full disk the same row is finished, not begun again, or every later one would be shifted.
+
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
   in `tools/` has a record under `docs/measurements/`.

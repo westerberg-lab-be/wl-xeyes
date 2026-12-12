@@ -11,6 +11,7 @@
 #include "xeyes/camera.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/live.hpp"
+#include "xeyes/record.hpp"
 #include "xeyes/send.hpp"
 #include "xeyes/validity.hpp"
 
@@ -26,7 +27,8 @@ struct TrackedEye {
 
 /// **Five threads** (the design, §4.2): each eye has one that receives and one that finds, and one pairs and
 /// sends. A finder takes the **newest** image; one it passes over is counted late, and its pulse has no
-/// measurement of that eye. Nothing allocates, locks or writes from the first image on.
+/// measurement of that eye. Nothing allocates, locks or writes from the first image on: files are the recorder's,
+/// which has threads of its own.
 ///
 /// Until the two PCs share a clock (the plan's Task 7), a sample's time is this PC's and is labeled as
 /// arrival time: flag bit 2 set, bit 1 not, its error unknown.
@@ -42,6 +44,8 @@ class Tracker {
     Clock& clock = real_clock();
     /// Called by a finding thread before each image, with whose it is. For tests: to hold a finder, or to count.
     std::function<void(Eye, std::uint64_t pulse)> before_finding = nullptr;
+    /// Where the session is written. It must outlive the tracker, and is closed after it. None: nothing is.
+    Recorder* recorder = nullptr;
   };
   struct EyeCounts {
     std::uint64_t images = 0;

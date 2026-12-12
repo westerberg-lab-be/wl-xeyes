@@ -32,14 +32,22 @@ FetchContent_Declare(
   URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
   SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(tomlplusplus)
+# Writes the .json and .jsonl files (and msgpack for control messages, the plan's Task 10). Pinned by hash, its
+# headers are all we use, and its own CMake project is not entered, as above.
+FetchContent_Declare(
+  nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/finder.cpp src/live.cpp
-  src/pair.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
+  src/pair.cpp src/record.cpp src/record_files.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
 target_link_libraries(xeyes PUBLIC Threads::Threads)
-target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
+target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include ${nlohmann_json_SOURCE_DIR}/include)
 # No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,
 # and from numpy's.
 target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
@@ -71,7 +79,7 @@ if(BUILD_TESTING)
 
   add_executable(xeyes_tests
     tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/finder_test.cpp
-    tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
+    tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/record_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
     tests/cpp/track_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
@@ -87,4 +95,9 @@ if(BUILD_TESTING)
   add_executable(xeyes_raw_echo tests/cpp/raw_echo.cpp)
   target_link_libraries(xeyes_raw_echo PRIVATE xeyes)
   target_compile_options(xeyes_raw_echo PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  # tests/test_files.py runs this: a recorder driven from outside, and the maker of the golden session.
+  add_executable(xeyes_record_tool tests/cpp/record_tool.cpp)
+  target_link_libraries(xeyes_record_tool PRIVATE xeyes)
+  target_compile_options(xeyes_record_tool PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

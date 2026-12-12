@@ -6,6 +6,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -13,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "folder.hpp"
 #include "plain_eye.hpp"
 #include "socket_pair.hpp"
 
@@ -255,6 +257,119 @@ TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
   rig.end();
   EXPECT_EQ(rig.tracker->counts().new_runs, 2U);
   EXPECT_EQ(rig.tracker->counts().send.refused, 0U);
+}
+
+/// A recorder for two cameras of the test's own, its video stopped at once: each image is 136 kB.
+struct Recorded {
+  Folder folder;
+  SteppedClock clock;
+  Recorder recorder{folder.places(), setup(), Keep::full, {}, clock};
+  static Setup setup() {
+    Setup out;
+    for (auto& eye : out.eyes) eye.camera = at_rate();
+    return out;
+  }
+  /// Each row's run and pulse, and whether either eye's image came.
+  struct Row {
+    std::uint32_t run;
+    std::uint64_t pulse;
+    bool left, right;
+    Sent sent;
+  };
+  std::vector<Row> rows() {
+    recorder.close();
+    while (!recorder.wait(1s)) {
+    }
+    EXPECT_TRUE(recorder.closed());
+    const std::string bytes = text(folder.session() / "live.bin");
+    std::vector<Row> out;
+    for (std::size_t at = 0; at + 408 <= bytes.size(); at += 408) {
+      Row row{};
+      std::memcpy(&row.pulse, bytes.data() + at, 8);
+      std::memcpy(&row.run, bytes.data() + at + 40, 4);
+      row.left = bytes[at + 56 + 166] != 0, row.right = bytes[at + 232 + 166] != 0;
+      row.sent = static_cast<Sent>(bytes[at + 50]);
+      out.push_back(row);
+    }
+    return out;
+  }
+};
+
+TEST(Tracker, the_rows_start_over_with_the_run_and_no_image_goes_untold) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture picture = eye();
+  std::int64_t at = 0;
+  for (const std::uint64_t pulse : {900, 901, 901, 3, 4, 2}) rig.both(pulse, at += kMs, picture);  // 901 twice
+  rig.end();
+  const auto rows = to.rows();
+  ASSERT_EQ(rows.size(), 5U);
+  const std::array<std::uint64_t, 5> pulses{900, 901, 3, 4, 2};
+  for (std::size_t k = 0; k < 5; ++k) {
+    EXPECT_EQ(rows[k].pulse, pulses[k]);
+    EXPECT_TRUE(rows[k].left && rows[k].right) << pulses[k];
+  }
+  EXPECT_EQ(rows[0].run, kRun);
+  EXPECT_EQ(rows[1].run, kRun);
+  EXPECT_EQ(rows[2].run, rows[3].run);
+  EXPECT_NE(rows[2].run, kRun);
+  EXPECT_NE(rows[4].run, rows[3].run);
+  const auto counts = to.recorder.counts();
+  for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images, 6U) << "the image that repeats a count is in the video";
+  EXPECT_EQ(counts.not_noted + counts.rows_lost, 0U);
+}
+
+TEST(Tracker, a_row_says_what_became_of_its_sample) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture picture = eye();
+  const int room = 8192;  // a few messages; how much a system gives unasked differs
+  ASSERT_EQ(setsockopt(rig.cable.give(), SOL_SOCKET, SO_SNDBUF, &room, sizeof room), 0);
+  const auto nonsense = static_cast<live::Barcode>(9);  // which no message may carry, and no image of a video
+  rig.left->give(1, kMs, picture, nonsense);
+  rig.right->give(1, kMs, picture, nonsense);
+  for (std::uint64_t pulse = 2; pulse < 60; ++pulse) rig.both(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+  rig.end();  // nobody read a single message: the socket filled up
+  std::array<std::uint64_t, 4> count{};
+  for (const auto& row : to.rows()) ++count.at(static_cast<std::size_t>(row.sent));
+  const auto counts = rig.tracker->counts().send;
+  EXPECT_EQ(count[static_cast<std::size_t>(Sent::none)], 0U);
+  EXPECT_EQ(count[static_cast<std::size_t>(Sent::sent)], counts.sent);
+  EXPECT_EQ(count[static_cast<std::size_t>(Sent::not_taken)], counts.full + counts.failed);
+  EXPECT_EQ(count[static_cast<std::size_t>(Sent::refused)], counts.refused);
+  EXPECT_EQ(counts.refused, 1U);
+  EXPECT_GT(counts.sent, 0U);
+  EXPECT_GT(counts.full, 0U);
+  for (const auto& eye : to.recorder.counts().eyes) EXPECT_EQ(eye.lost, 1U);
+}
+
+TEST(Tracker, images_that_belong_to_no_run_are_counted_in_the_events) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture picture = eye();
+  to.recorder.stop_video("a test");
+  // The left's count slips once, which starts a run; the right's does not fall, and is left out until it is believed.
+  for (std::uint64_t pulse = 900; pulse < 1000; ++pulse) {
+    rig.left->give(pulse == 902 ? 3 : pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+    rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+  }
+  rig.end();
+  std::size_t left = 0, right = 0, sent = 0;
+  for (const auto& row : to.rows()) left += row.left, right += row.right, sent += row.sent == Sent::sent;
+  const std::string events = text(to.folder.session() / "events.jsonl");
+  std::uint64_t left_out = 0;
+  for (std::size_t at = 0; (at = events.find("\"no_row\",\"eye\":\"right\",\"count\":", at)) != std::string::npos;) {
+    at = events.find("count", at) + 7;
+    left_out += std::stoull(events.substr(at));
+  }
+  EXPECT_EQ(left, 100U);
+  EXPECT_EQ(sent, rig.tracker->counts().send.sent) << "a sample waits for long here, and has its row all the same";
+  EXPECT_GT(right, 30U);
+  EXPECT_LT(right, 100U);
+  EXPECT_GE(left_out, 100 - right);
+  EXPECT_LE(left_out, 101 - right) << "the first believed again may have been told of before";
+  // One had its row and was then found when its run was no longer believed: nothing more than that goes unsaid.
+  EXPECT_LE(to.recorder.counts().not_noted, 1U);
 }
 
 /// Otherwise one wrong count from one camera would cost the other eye for the rest of the day.

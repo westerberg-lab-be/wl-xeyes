@@ -1,0 +1,170 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#include "xeyes/camera.hpp"
+#include "xeyes/finder.hpp"
+#include "xeyes/live.hpp"
+#include "xeyes/setup.hpp"
+
+/// The files a session leaves, by `docs/contracts/xeyes-files.md`: one row for every image pulse, what was
+/// refused and why, small patches around P1 and P4, and the video. `wl_xeyes/files.py` reads them.
+namespace xeyes {
+
+/// What stops a recording from being set up. Once it runs, nothing throws.
+struct RecordError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+/// Where the files go. **Two places**: what is listed as done when a session ends may not change afterward, and
+/// video does (it is compressed and moved). None has a default.
+struct Places {
+  std::string session;       ///< the session's `xeyes/` folder: made here, or there and empty
+  std::string storage_name;  ///< what the files call the storage root. Its place on this PC is in no file
+  std::string storage_root;  ///< that root here. It must be there: a drive that is not mounted is not made up
+  std::string storage_path;  ///< this session's own folder under that root
+};
+
+/// How much video is kept. From full to condensed at any time; never back, for what was let go is gone.
+enum class Keep : std::uint8_t { full, condensed };
+
+struct RecordLimits {
+  double minute_s = 60;        ///< a video file's longest
+  double start_s = 120;        ///< condensed: the first and the last of a session that are kept,
+  double end_s = 120;
+  double around_s = 0.5;       ///< and what is kept on each side of a blink or a lost stretch
+  double for_now_s = 10;       ///< condensed: the longest file that is kept only until it is older than `end_s`
+  double pad_before_ms = 50;   ///< the padded blink mark
+  double pad_after_ms = 80;
+  double fill_s = 10;          ///< the longest stretch without any image that gets its empty rows
+  double images_s = 1;         ///< the video held in memory for a slow drive, for each eye
+  double retry_s = 1;          ///< how long after a write that failed the next is tried
+  /// Called by each thread of the recorder as it starts. For its priority and cores, and for tests.
+  std::function<void()> at_thread_start = nullptr;
+};
+
+/// A moment on the lab's clock: ns since 1970, UTC. 0: not known.
+struct LabTime {
+  std::int64_t ns = 0;
+  std::uint32_t error_ns = live::kErrorUnknown;
+};
+/// The lab's time of a moment on the program's clock.
+using LabClock = std::function<LabTime(std::int64_t)>;
+/// By this PC's own calendar clock, whose error nobody states yet (the plan's Task 7). For a clock a test
+/// moves: as if it had started at the calendar's time of this call.
+LabClock lab_time(const Clock& clock);
+
+/// 24 x 24 pixels around each reflection that was found.
+inline constexpr int kPatch = 24;
+struct Patches {
+  struct One {
+    std::array<std::int16_t, 2> at{-1, -1};  ///< the image's column and row of its first pixel; -1 none
+    std::array<std::uint8_t, kPatch * kPatch> pixels{};
+  };
+  One p1, p4;
+};
+/// Cut from the image they were found in. Near the image's edge, the nearest patch that lies inside it.
+void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept;
+
+/// What became of a sample.
+enum class Sent : std::uint8_t { none = 0, sent = 1, not_taken = 2, refused = 3 };
+
+/// Writes one session. **Nothing here waits for a disk**: each call hands over to threads of the recorder's own,
+/// allocates nothing, and what there is no room for is counted, written down as an event, and shown. A disk that
+/// fills or a folder that vanishes ends the writing there, and nothing else.
+class Recorder {
+ public:
+  struct EyeCounts {
+    std::uint64_t images = 0;  ///< in the video now; condensed lets some go
+    std::uint64_t lost = 0;    ///< images that should be in it and are not
+  };
+  /// All but the first of each are 0 in a whole recording.
+  struct Counts {
+    std::uint64_t rows = 0;
+    std::uint64_t rows_lost = 0;
+    std::uint64_t patches = 0;
+    std::uint64_t patches_lost = 0;
+    std::array<EyeCounts, 2> eyes;
+    std::uint64_t notes_lost = 0;  ///< events and settings' changes
+    std::uint64_t not_noted = 0;   ///< images, measurements and samples that came to no row
+  };
+
+  /// Makes both folders and opens the files. Throws `RecordError` if it cannot, and **if a session is there
+  /// already, closed or not**: a file once left is never opened to write again.
+  /// `clock` is the program's, on which every `arrived_ns` is. `lab` left out is `lab_time(clock)`; it is called from
+  /// several threads.
+  Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits = {}, Clock& clock = real_clock(),
+           LabClock lab = nullptr);
+  /// Closes, and waits.
+  ~Recorder();
+  Recorder(const Recorder&) = delete;
+  Recorder& operator=(const Recorder&) = delete;
+
+  static constexpr std::uint64_t kNoPlace = std::numeric_limits<std::uint64_t>::max();
+
+  /// An image, for the video. From the thread that receives that eye's. Gives its place there, for `came`.
+  std::uint64_t image(Eye eye, const ImageHeader& header, std::span<const std::uint8_t> pixels) noexcept;
+
+  // From one thread, the one that pairs, in the order things happen.
+  /// That image belongs to this pulse of `run`; or, with `run` 0, to no run being paired.
+  void came(Eye eye, const ImageHeader& header, std::uint64_t place, std::uint32_t run) noexcept;
+  /// What was found in it, in time or not, before its sample if in time. `run` as for `came`.
+  void measured(Eye eye, const ImageHeader& header, std::uint32_t run, const Found& found, const live::EyeSample& judged,
+                const Patches& patches) noexcept;
+  /// A sample as it was sent. `at_ns` is the moment of its `mid_ns` on the program's clock.
+  void sample(const live::Sample& sample, std::uint32_t run, std::uint32_t settings, std::int64_t sent_ns,
+              std::int64_t at_ns, Sent sent) noexcept;
+  /// Something was not handed over for want of room on the way here.
+  void not_noted() noexcept;
+
+  // From any thread.
+  struct Note {
+    std::string_view event;                ///< a name: letters, digits and underscores
+    std::string_view why = {};             ///< in words
+    double value = kNotFound;
+    Eye eye = Eye::not_stated;
+    std::optional<std::uint64_t> pulse = std::nullopt;  ///< left out: the newest row's
+  };
+  /// Whether there was room for it: 64 bytes of name, 400 of words.
+  bool event(const Note& note) noexcept;
+  /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for.
+  bool setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
+               std::optional<std::uint64_t> pulse = std::nullopt) noexcept;
+  /// From now on condensed. False if there was no room to say so; ask again.
+  bool condense(std::string_view who) noexcept;
+  /// Never back: false, and an event says that it was asked.
+  bool keep_all(std::string_view who) noexcept;
+  /// No more video, or no more patches: measurements go on. The files say from which pulse, and why.
+  bool stop_video(std::string_view why) noexcept;
+  bool stop_patches(std::string_view why) noexcept;
+
+  /// Asks for the end: everything handed over is written, then the files are closed.
+  void close() noexcept;
+  /// Waits, at most so long, for that. Whether the recording has ended.
+  bool wait(std::chrono::nanoseconds longest) noexcept;
+  /// Whether it ended with every file closed in order. What was lost before is in `counts`.
+  bool closed() const noexcept;
+
+  Counts counts() const noexcept;
+  /// What cannot be written now and why, for a person; empty when all is well.
+  std::string trouble() const;
+  /// In step only: whether a simulation that runs faster than the disk should wait a little.
+  bool behind() const noexcept;
+
+ private:
+  struct Work;
+  std::unique_ptr<Work> work_;
+};
+
+}  // namespace xeyes

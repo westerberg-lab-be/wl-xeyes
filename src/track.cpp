@@ -19,9 +19,10 @@ constexpr std::size_t kOnTheWay = 64;                // the most images between 
 
 /// An image that came: what `pair` must know before it is measured, or if it never is.
 struct Came {
-  std::uint64_t pulse = 0;
+  ImageHeader header;
   std::int64_t at_ns = 0;
   std::uint32_t start = 0;  // how many times that camera's pulse count had started over
+  std::uint64_t place = Recorder::kNoPlace;  // in the video
 };
 
 /// One eye's measurement.
@@ -32,6 +33,10 @@ struct Measured {
   std::uint32_t start = 0;
   live::Barcode barcode = live::Barcode::unknown;
   live::EyeSample sample;
+  // For the files only: what the numbers above were made of.
+  ImageHeader header;
+  Found found;
+  Patches patches;
 };
 
 /// Another run's number, never 0. The same one every time after the same one.
@@ -96,6 +101,7 @@ struct Tracker::Path {
 
   Side& side(Eye eye) noexcept { return sides[eye == Eye::right ? 1 : 0]; }
   bool in_step() const noexcept { return options.in_step; }
+  Recorder* recorder() const noexcept { return options.recorder; }
 
   void receive(Side& side) noexcept;
   void find(Side& side) noexcept;
@@ -131,6 +137,10 @@ void Tracker::Path::receive(Side& side) noexcept {
       side.for_receiver.wait();
       continue;
     }
+    if (in_step() && recorder() && recorder()->behind()) {  // a simulation can be faster than any disk
+      side.for_receiver.wait(1'000'000);
+      continue;
+    }
     const std::int64_t asked = options.clock.now();
     const Next next = side.camera->next(kPatience);
     if (std::holds_alternative<Waited>(next)) {
@@ -147,7 +157,9 @@ void Tracker::Path::receive(Side& side) noexcept {
       side.lost = lost != nullptr;
       break;
     }
-    const ImageHeader& header = image->header;
+    ImageHeader header = image->header;
+    header.eye = side.eye;
+    const std::uint64_t place = recorder() ? recorder()->image(side.eye, header, image->pixels) : Recorder::kNoPlace;
     if (last == header.pulse) {  // a counter that stands still tells no two images apart
       side.repeated.fetch_add(1, std::memory_order_relaxed);
       side.images.fetch_add(1, std::memory_order_release);
@@ -160,10 +172,10 @@ void Tracker::Path::receive(Side& side) noexcept {
     Copy& copy = side.newest.filling();
     std::copy(image->pixels.begin(), image->pixels.end(), copy.pixels.begin());
     copy.header = header;
-    copy.header.eye = side.eye;
     copy.start = starts;
     // Full, the pairing thread has stood still for 64 images: that this one came is then not known there.
-    side.came.put({header.pulse, in_step() ? header.arrived_ns : options.clock.now(), starts});
+    const bool told = side.came.put({header, in_step() ? header.arrived_ns : options.clock.now(), starts, place});
+    if (!told && recorder()) recorder()->not_noted();
     if (side.newest.give()) side.passed_over.fetch_add(1, std::memory_order_relaxed);
     side.images.fetch_add(1, std::memory_order_release);  // last, so one that is counted is on its way
     ++given;
@@ -192,10 +204,18 @@ void Tracker::Path::find(Side& side) noexcept {
     out.mid_ns = header.arrived_ns;  // not yet the middle: labeled so (`send`)
     out.start = copy->start;
     out.barcode = header.barcode;
-    out.sample = side.judge.judge(side.finder.find(copy->pixels), side.um_per_px, header.pulse);
+    out.found = side.finder.find(copy->pixels);
+    out.sample = side.judge.judge(out.found, side.um_per_px, header.pulse);
+    if (recorder()) {
+      out.header = header;
+      cut(out.patches, copy->pixels, header.width, header.height, out.found);
+    }
     // In step, finding takes no time.
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
-    if (!side.measured.put(out)) side.too_late.fetch_add(1, std::memory_order_relaxed);
+    if (!side.measured.put(out)) {
+      side.too_late.fetch_add(1, std::memory_order_relaxed);
+      if (recorder()) recorder()->not_noted();
+    }
     for_pair.call();
   }
   side.found_all.store(true, std::memory_order_release);
@@ -254,8 +274,9 @@ void Tracker::Path::pair() noexcept {
 void Tracker::Path::take(Side& side, const Came& came) noexcept {
   const std::uint32_t of = came.start + side.ahead;
   if (of > start) start_over(of);
+  if (recorder()) recorder()->came(side.eye, came.header, came.place, of == start ? run : 0);
   if (of != start) return;
-  pairs.arrived(side.eye, came.pulse);
+  pairs.arrived(side.eye, came.header.pulse);
   if (in_step()) now_ns = std::max(now_ns, came.at_ns);
 }
 
@@ -269,8 +290,11 @@ void Tracker::Path::take(Side& side, const Measured& measured) noexcept {
     side.ahead = start - measured.start;
   } else {
     side.too_late.fetch_add(1, std::memory_order_relaxed);
+    if (recorder()) recorder()->measured(side.eye, measured.header, 0, measured.found, measured.sample, measured.patches);
     return;
   }
+  // Before its sample, so that the row knows what the sample was made of; and too late for one, all the same.
+  if (recorder()) recorder()->measured(side.eye, measured.header, run, measured.found, measured.sample, measured.patches);
   const std::array<std::uint64_t, 2> before{pairs.late(Eye::left), pairs.late(Eye::right)};
   send(pairs.offer(side.eye, measured.pulse, measured.mid_ns, measured.sample, measured.ready_ns, measured.barcode));
   for (std::size_t eye = 0; eye < 2; ++eye) {
@@ -293,7 +317,13 @@ void Tracker::Path::start_over(std::uint32_t to) noexcept {
 void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   if (!sample) return;
   sample->flags |= live::kArrivalTime;
-  sender->send(*sample, in_step() ? std::max(now_ns, sample->mid_ns) : options.clock.now());
+  const std::int64_t at = in_step() ? std::max(now_ns, sample->mid_ns) : options.clock.now();
+  const std::uint64_t refused = sender->counts().refused;
+  const bool went = sender->send(*sample, at);
+  if (!recorder()) return;
+  const Sent sent = went ? Sent::sent : sender->counts().refused > refused ? Sent::refused : Sent::not_taken;
+  // Until Task 7 both of a sample's times are this PC's, so the moment of its middle is the same number.
+  recorder()->sample(*sample, run, sender->header().settings, at, sample->mid_ns, sent);
 }
 
 Tracker::Tracker(TrackedEye left, TrackedEye right, std::unique_ptr<Sender> sender, std::uint32_t run, Options options)

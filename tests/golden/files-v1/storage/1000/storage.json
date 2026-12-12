@@ -1,0 +1,161 @@
+{
+ "format": "xeyes-storage",
+ "version": 0,
+ "recording": "b36d56ee522ea59b",
+ "program": {
+  "name": "wl-xeyes",
+  "version": "0.0.1"
+ },
+ "opened_lab_ns": 1797094756114113000,
+ "byte_order": "little",
+ "patches": {
+  "file": "patches.bin",
+  "bytes": 2344,
+  "columns": [
+   {
+    "name": "row",
+    "type": "u64",
+    "offset": 0,
+    "unit": null,
+    "clock": null,
+    "means": "which row of live.bin, from 0"
+   },
+   {
+    "name": "pulse",
+    "type": "u64",
+    "offset": 8,
+    "unit": null,
+    "clock": null,
+    "means": "that row's pulse"
+   },
+   {
+    "name": "run",
+    "type": "u32",
+    "offset": 16,
+    "unit": null,
+    "clock": null,
+    "means": "that row's run"
+   },
+   {
+    "name": "reserved",
+    "type": "u8",
+    "shape": [
+     4
+    ],
+    "offset": 20,
+    "unit": null,
+    "clock": null,
+    "means": "0"
+   },
+   {
+    "name": "left_p1_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 24,
+    "unit": "px",
+    "clock": null,
+    "means": "column and row in the image of the patch's first pixel; -1 no patch"
+   },
+   {
+    "name": "left_p4_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 28,
+    "unit": "px",
+    "clock": null,
+    "means": "the same, around P4"
+   },
+   {
+    "name": "right_p1_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 32,
+    "unit": "px",
+    "clock": null,
+    "means": "column and row in the image of the patch's first pixel; -1 no patch"
+   },
+   {
+    "name": "right_p4_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 36,
+    "unit": "px",
+    "clock": null,
+    "means": "the same, around P4"
+   },
+   {
+    "name": "left_p1",
+    "type": "u8",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 40,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P1 as found"
+   },
+   {
+    "name": "left_p4",
+    "type": "u8",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 616,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P4 as found"
+   },
+   {
+    "name": "right_p1",
+    "type": "u8",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 1192,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P1 as found"
+   },
+   {
+    "name": "right_p4",
+    "type": "u8",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 1768,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P4 as found"
+   }
+  ]
+ },
+ "closed": {
+  "lab_ns": 1797094762113113000,
+  "patches.bin": {
+   "bytes": 1167312,
+   "crc32": "0x0166ec14"
+  },
+  "patches": 498,
+  "patches_lost": 0,
+  "images": {
+   "left": 2,
+   "right": 2
+  },
+  "images_lost": {
+   "left": 0,
+   "right": 0
+  }
+ }
+}

@@ -31,3 +31,33 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
 
 ## The golden session it needs
 At 1000/s and at 500/s. In each eye: one blink, one loss of P4 alone, one dropped frame, one late sample.
+
+## Built since: what to look at, not yet sent
+
+The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0**; it becomes 1, and is
+frozen, when you agree. Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
+`what.json` there says where. Their rows are whole. Video is cut to the first images and patches to the first half second, which
+the sessions' own events say, so that they fit a repository.
+
+**To agree:** the row (408 bytes), the folder's name `xeyes`, and version 1.
+
+What differs from, or goes past, what you have seen:
+1. **Two places**, as agreed: `xeyes/` holds `live.json`, `live.bin`, `events.jsonl`, `settings.jsonl`. Video and patches are under
+   a named storage root. `live.json` gives its name and the path under it (`storage`). The two share a random `recording` id,
+   for each session's storage to be recognized.
+2. **`live.json` is written twice**, at opening with `closed: null` and at closing with each file's size and checksum. Nothing in
+   `xeyes/` changes after that. **We write no DONE**; say who writes it and when, once your reader is there.
+3. **Checksums are CRC-32**, not the BLAKE3 that your DONE holds: they are taken while images are being saved, and CRC-32 needs no
+   further library. Whoever writes DONE computes its own.
+4. **Two marks an eye and signal, not one.** `*_fine_mark` is what was sent live. `*_judged_fine_mark` is what the image said, also
+   when it came too late to be sent: 5 and 0 is a good number that was late. A refused or late number is in `*_refused_fine_*` and never in
+   `*_fine_*`. Whether you take up late ones is yours to choose.
+5. **`*_blink_padded`** is a column of its own, with 50 and 80 ms as you had them, measured from our earlier start of a blink.
+   **Use it or your own pads, not both.** The marks have none.
+6. **Pulses start over with a new `run`**, and a silence of both cameras of more than 10 s has no rows, only an event (`absent`).
+   Everywhere else every pulse has its row. So place rows by `run` and `pulse`, not by counting them.
+7. `barcode` in `live.json` says which bit, whether inverted, and when in the exposure it is read; null until a camera is chosen.
+8. `mid_ns` is the time of arrival until our Task 7, and `sample_flags` bit 2 says so.
+
+**Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
+ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.

@@ -42,6 +42,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 | The builder of the plan's Task 9, joining and the fast rule | 2026-12-12 | The design; Tasks 1 and 2's code; wl-xcon's `saccade.py` whole, and parts of `gaze.py` and `task.py`; Kimmel et al. 2012 and Drewes et al. 2014, as a reading tool reported them; the abstracts of Wildenmann and Schaeffel 2013 and Schweitzer and Rolfs 2020. None of the three files above, and no OpenIris page or repository | Wrote the rules, their contract and their trials |
 | The builder of the plan's Task 3, the finder and the validity rules | 2026-12-12 | The design; Tasks 1 and 2's code; the spike's §3-§8 without §7b.1, §7b.2 and §7b.8 item 6; its `dpi_core.cpp` and `build.sh`. None of the three files above; no OpenIris page or repository; nothing on the web. **To note:** the spike's §7b.5 item 5 and §8 items 1 and 7, which were allowed, quote settings found in the published recording (pupil thresholds, a blur and an erosion radius). None was used, and nothing here thresholds, blurs or erodes | Wrote the finder, its C++ twin, the rules and their tests |
 | The builder of the plan's Task 5, the program and the bridge | 2026-12-12 | The design; Tasks 1 to 4's code and reports; **wl-xcon's `eye.py`**, at its `main` and at its calibration block; its `simeye.py`, `simulate.py`, `calibration.py`, `gaze.py`, `run.py`, `task.py`, `visual_search.py` and some tests, in whole or part. Neither of the other two files above; no OpenIris page or repository; nothing on the web | Wrote the pairing, the sending, the program and the simulated session. Wrote the bridge from `eye.py` alone. Changed nothing in the finder, the validity rules or the simulated eyes, and builds none of Tasks 2, 3 and 12 |
+| The builder of the plan's Task 6, the recorded files | 2026-12-12 | The design; the plan; Tasks 1 to 5's code and reports; wl-xpreproc's answers (`docs/asks/wl-xpreproc.md`) and, in its repository, how it marks a session done and where it keeps one. None of the three files above, and no OpenIris page or repository | Wrote the files' format, what writes and reads them, and their golden sessions |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -84,6 +85,10 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | The threads and what passes between them: the newest image in three copies, a queue from one thread to one other, a pipe to wake by | Ours, from the design's §4.2; all three are general practice | The plan's Task 5, 2026-12-12 |
 | A pulse count that falls starts a new run; an eye whose count did not fall is believed again after 64 images | Ours | The plan's Task 5, 2026-12-12 |
 | The bridge's JSON message and its request (`wl_xeyes/bridge.py`), a test tool | wl-xcon's `eye.py`, and nothing else | The plan's Task 5, 2026-12-12 |
+| The recorded row, its columns and how a refused number is kept (`docs/contracts/xeyes-files.md`) | Ours, from the design's §4.4 and §5 and from what wl-xpreproc asked for. **Nothing here comes from OpenIris's files** | The plan's Task 6, 2026-12-12 |
+| Condensed video: what is not near a loss is written in short files that are let go 2 minutes later | Ours, for the design's §5 | The plan's Task 6, 2026-12-12 |
+| The files' checksum: CRC-32, read 8 bytes at a time | The checksum of zip and zlib; reading by table is general practice, written from memory | The plan's Task 6, 2026-12-12 |
+| Events from any thread: a queue in which each place says whose turn it is | Vyukov's bounded queue, general practice, from memory | The plan's Task 6, 2026-12-12 |
 
 ## Exposures
 None.

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#include "xeyes/record.hpp"
+
+namespace xeyes {
+
+/// A folder of its own for each test, gone afterward.
+struct Folder {
+  std::filesystem::path at = std::filesystem::temp_directory_path() / ("xeyes-record-" + std::to_string(getpid()) + "-" +
+                                             ::testing::UnitTest::GetInstance()->current_test_info()->name());
+  Folder() {
+    std::filesystem::remove_all(at);
+    std::filesystem::create_directories(at / "storage");
+  }
+  ~Folder() {
+    std::error_code ignored;
+    std::filesystem::remove_all(at, ignored);
+  }
+  Places places() const { return {(at / "session/xeyes").string(), "eyes", (at / "storage").string(), "one"}; }
+  std::filesystem::path session() const { return at / "session/xeyes"; }
+  std::filesystem::path storage() const { return at / "storage/one"; }
+};
+
+inline std::string text(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+}  // namespace xeyes

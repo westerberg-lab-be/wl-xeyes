@@ -1,0 +1,223 @@
+# The files a session leaves (format version 0)
+
+What wl-xeyes writes while it runs: one row for every image pulse, why each refused number was refused, small patches of
+the images, and the video. For wl-xpreproc, and for anybody who reads a session years later.
+
+**`version` is 0 until wl-xpreproc has agreed** (`docs/asks/wl-xpreproc.md`); until then anything here may change.
+
+- Written by `Recorder` (`include/xeyes/record.hpp`), read by `wl_xeyes.files`. `files.open(folder, storage).check()` says
+  in words everything that is missing, cut or damaged; an empty list is a whole session.
+- **The files describe themselves.** A reader can be built from the JSON alone, and ours is. The tables below are for
+  people; `tests/test_files.py` holds them to the files.
+- Examples: `tests/golden/files-v1/`, the same 2 simulated seconds at 1000 and at 500 images a second. `what.json` there
+  says where each blink, loss, dropped and late image is.
+- All numbers are little-endian. `f32` is IEEE 754 single precision. There is nothing between columns or rows.
+- Ours, from the design's §4.4 and §5. Nothing here comes from OpenIris's files.
+
+## Two places
+
+```
+<session>/xeyes/                  in the session's own folder
+    live.json                     what the columns are, the cameras, the settings, how it ended
+    live.bin                      one row a pulse
+    events.jsonl                  what happened, one line each
+    settings.jsonl                every change of a setting, one line each
+<storage root>/<path>/            outside the session's folder: too large for what archives it
+    storage.json                  the same `recording` id, and what a patch record is
+    patches.bin                   the pixels around P1 and P4
+    video/left-0001.ximg          one minute of one eye
+    video/left-0001.json          what is in it
+    improved/<n>/                 later: the same measurements made again from the video. Not written yet
+```
+
+`live.json` names the storage root and gives the path under it (`storage`). **Where that root is on a given machine is in no
+file**: the reader is told. Where it is in the lab is not decided yet, and the recorder has no default for it.
+
+A folder that holds anything is refused, so a session is never opened again for writing, closed or not.
+
+## How to read a row: good, refused, and not there
+
+**Use a number only where its mark is good.** `fine_x`, `fine_y` are numbers exactly where `fine_mark` is 0, and `coarse_x`,
+`coarse_y` exactly where `coarse_mark` is 0; elsewhere they are NaN. Everything that was refused is in columns of its own:
+
+| Columns | What they hold |
+|---|---|
+| `fine_*`, `coarse_*`, `p1_*`, `pupil_mm`, `lid_*_mm`, the marks `fine_mark`, `coarse_mark` | What was sent live, bit for bit |
+| `refused_fine_*`, `refused_coarse_*` | The number found, only where the live mark is **not** good; NaN if nothing was found |
+| `judged_fine_mark`, `judged_coarse_mark` | What the image itself says. Differs from the live mark for an image that came too late: live mark 5, judged mark 0 is a **good number that was late**. 5 here: the image came and was never looked at |
+| `found_*` | What the finder found, believed or not. Never use one without a mark |
+
+Marks: 0 good, 1 blink, 2 P1 lost, 3 P4 lost, 4 pupil lost, 5 late, 6 not believable, 7 no image. **Fine** is P1 − P4 and
+**coarse** is pupil − P1, in the camera's pixels, x to the image's right and y **down**; an image is not mirrored, so looking to
+the subject's right moves everything to the image's left. `docs/contracts/live-sample.md` has the rules of both.
+
+**Blinks.** The marks have no pads. `blink_padded` is a separate column: 1 from 50 ms before to 80 ms after an image judged
+a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
+starts down, earlier than the loss of the pupil that those two numbers were measured from.
+
+## `live.bin`, 408 bytes a row
+
+Pulses rise by 1 from row to row within a run, so a pulse with no image has its row all the same (`came` 0, marks 7). Two
+things only break the rise, and each has its line in `events.jsonl`: a new `run`, when the pulse count started over, and
+`absent`, when neither camera gave an image for more than 10 s.
+
+| Offset | Type | Column | Unit | Clock | Meaning |
+|---|---|---|---|---|---|
+| 0 | u64 | `pulse` |  |  | the pulse count: one a row, rising by 1 within a run |
+| 8 | i64 | `mid_ns` | ns | rig | middle of the exposure, as sent; its arrival where sample_flags has bit 2; 0 without a sample |
+| 16 | i64 | `sent_ns` | ns | rig | when the sample was sent; 0 without one |
+| 24 | i64 | `lab_ns` | ns | lab | the moment of mid_ns on the lab's clock; 0 not known |
+| 32 | u32 | `mid_error_ns` | ns |  | error of mid_ns, plus or minus; 4294967295 unknown |
+| 36 | u32 | `lab_error_ns` | ns |  | error of lab_ns, plus or minus; 4294967295 unknown |
+| 40 | u32 | `run` |  |  | the run number the samples carried. A new one: the pulse count started over |
+| 44 | u32 | `settings` |  |  | the settings number in use; 0 not stated |
+| 48 | u16 | `gap` |  |  | pulses before this one with no sample, as sent |
+| 50 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
+| 51 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
+| 52 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
+| 53 | u8 × 3 | `reserved` |  |  | 0 |
+
+Then each eye, 176 bytes, the left from byte 56 and the right from byte 232. The names below carry `left_` or `right_` in the file:
+
+| Offset | Type | Column | Unit | Clock | Meaning |
+|---|---|---|---|---|---|
+| 0 | u64 | `frame` |  |  | the camera's frame number, if an image came |
+| 8 | i64 | `camera_ns` | ns | camera | start of the exposure |
+| 16 | i64 | `arrived_ns` | ns | pc | when the image arrived; 0 not known |
+| 24 | u32 | `exposure_ns` | ns |  | how long the exposure was |
+| 28 | f32 | `fine_x` | px |  | P1 - P4 as sent: a number only where fine_mark is good |
+| 32 | f32 | `fine_y` | px |  | P1 - P4 as sent, down |
+| 36 | f32 | `coarse_x` | px |  | pupil - P1 as sent: a number only where coarse_mark is good |
+| 40 | f32 | `coarse_y` | px |  | pupil - P1 as sent, down |
+| 44 | f32 | `fine_confidence` |  |  | 0 to 1, as sent |
+| 48 | f32 | `coarse_confidence` |  |  | 0 to 1, as sent |
+| 52 | f32 | `pupil_mm` | mm |  | the pupil's long axis, as sent |
+| 56 | f32 | `lid_upper_mm` | mm |  | upper lid from the pupil's center, up positive, as sent |
+| 60 | f32 | `lid_lower_mm` | mm |  | lower lid from the pupil's center, up positive, as sent |
+| 64 | f32 | `torsion_deg` | deg |  | not measured yet: NaN |
+| 68 | f32 | `p1_x` | px |  | P1 as sent |
+| 72 | f32 | `p1_y` | px |  | P1 as sent, down |
+| 76 | f32 | `refused_fine_x` | px |  | P1 - P4 as found, only where fine_mark is NOT good: judged_fine_mark says why |
+| 80 | f32 | `refused_fine_y` | px |  | the same, down |
+| 84 | f32 | `refused_coarse_x` | px |  | pupil - P1 as found, only where coarse_mark is NOT good |
+| 88 | f32 | `refused_coarse_y` | px |  | the same, down |
+| 92 | f32 | `found_p1_x` | px |  | P1 as found, believed or not |
+| 96 | f32 | `found_p1_y` | px |  | P1 as found, believed or not, down |
+| 100 | f32 | `found_p1_height` | gray level |  | its brightest above its background |
+| 104 | f32 | `found_p1_sigma_px` | px |  | its width, SD |
+| 108 | f32 | `found_p1_misfit` |  |  | what the fit left, in noises |
+| 112 | f32 | `found_p4_x` | px |  | P4 as found, believed or not |
+| 116 | f32 | `found_p4_y` | px |  | P4 as found, believed or not, down |
+| 120 | f32 | `found_p4_height` | gray level |  | its brightest above its background |
+| 124 | f32 | `found_p4_sigma_px` | px |  | its width, SD |
+| 128 | f32 | `found_p4_misfit` |  |  | what the fit left, in noises |
+| 132 | f32 | `found_pupil_x` | px |  | the pupil's center as found, believed or not |
+| 136 | f32 | `found_pupil_y` | px |  | the pupil's center as found, believed or not, down |
+| 140 | f32 | `found_long_px` | px |  | the pupil's long axis, its full width |
+| 144 | f32 | `found_short_px` | px |  | the pupil's short axis, its full width |
+| 148 | f32 | `found_angle_rad` | rad |  | the long axis from the image's x, toward down |
+| 152 | f32 | `found_noise_dn` | gray level |  | the image's noise in the dark pupil, SD |
+| 156 | f32 | `found_lid_upper_mm` | mm |  | upper lid from the pupil's center, as found |
+| 160 | f32 | `found_lid_lower_mm` | mm |  | lower lid from the pupil's center, as found |
+| 164 | u16 | `found_rays` |  |  | how many points of the pupil's edge were used |
+| 166 | u8 | `came` |  |  | 1 if this eye's image of this pulse came |
+| 167 | u8 | `fine_mark` |  |  | the live mark of fine, as sent; see marks |
+| 168 | u8 | `coarse_mark` |  |  | the live mark of coarse, as sent; see marks |
+| 169 | u8 | `judged_fine_mark` |  |  | what the image itself says of fine, though it came late; late: nobody looked |
+| 170 | u8 | `judged_coarse_mark` |  |  | what the image itself says of coarse, though it came late |
+| 171 | u8 | `said_by` |  |  | 1 measured, 2 inferred |
+| 172 | u8 | `lamp` |  |  | lamp number |
+| 173 | u8 | `barcode` |  |  | the barcode line as this camera read it: 0 low, 1 high, 2 unknown |
+| 174 | u8 | `blink_padded` |  |  | 1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it |
+| 175 | u8 × 1 | `reserved` |  |  | 0 |
+
+**Which time to use.** `mid_ns` and `sent_ns` are what the sample said. **Until the two PCs' clocks are joined (the plan's
+Task 7), `mid_ns` is the time of arrival on this PC, with the error unknown**, and bit 2 of `sample_flags` says so. `lab_ns`
+is this PC's calendar clock at the same moment, whose own error is not known either. To place a session among other recordings
+there are two ways: the barcode line, `barcode` in every row, and `lab_ns`. `live.json`'s `barcode` says which of the
+camera's bits the line is, whether it is inverted, and when in the exposure it is read; null where nobody has said.
+
+In a row with no sample (`sent` 0), `mid_ns` and `sent_ns` are 0 and `lab_ns` is the first image's arrival, if one came.
+
+## `patches.bin`, 2344 bytes a record
+
+One record for each row in which P1 or P4 was found in either eye, believed or not, in the order of the rows. `row` says which.
+A P4 that was believed, fitted again from its patch, lands where the row says it was, within 0.002 pixel.
+
+| Offset | Type | Column | Unit | Clock | Meaning |
+|---|---|---|---|---|---|
+| 0 | u64 | `row` |  |  | which row of live.bin, from 0 |
+| 8 | u64 | `pulse` |  |  | that row's pulse |
+| 16 | u32 | `run` |  |  | that row's run |
+| 20 | u8 × 4 | `reserved` |  |  | 0 |
+| 24 | i16 × 2 | `left_p1_at` | px |  | column and row in the image of the patch's first pixel; -1 no patch |
+| 28 | i16 × 2 | `left_p4_at` | px |  | the same, around P4 |
+| 32 | i16 × 2 | `right_p1_at` | px |  | column and row in the image of the patch's first pixel; -1 no patch |
+| 36 | i16 × 2 | `right_p4_at` | px |  | the same, around P4 |
+| 40 | u8 × 24 × 24 | `left_p1` | gray level |  | 24 rows of 24 pixels around P1 as found |
+| 616 | u8 × 24 × 24 | `left_p4` | gray level |  | 24 rows of 24 pixels around P4 as found |
+| 1192 | u8 × 24 × 24 | `right_p1` | gray level |  | 24 rows of 24 pixels around P1 as found |
+| 1768 | u8 × 24 × 24 | `right_p4` | gray level |  | 24 rows of 24 pixels around P4 as found |
+
+## `video/`
+
+One file for each minute and eye, as records of `docs/contracts/raw-video.md`, every image whole and as it came. A new file
+also begins with a new run. Beside it, its description: `images`, `bytes`, `crc32`, `run`, and of the first and last image the
+frame number, pulse, the camera's time, the time of arrival on this PC and the lab's time with its error. `kept` is
+`"for now"` for a file that may still be let go (below).
+
+**Full** keeps every image. **Condensed** keeps both eyes' first and last 2 minutes, and 0.5 s to both sides of every pulse at which
+either eye had a live mark that is not good or no sample was sent. `video` in `live.json` has the numbers. The rest is written too,
+in files of up to 10 s, and removed 2 minutes later: until a session ends, nobody knows which 2 minutes are its last. Numbers
+missing from the files are those. Full may become condensed during a session; what is already written stays. Back is refused.
+**Only the video is condensed.** Rows and patches are kept for every image.
+
+An image that belongs to no row (one eye's count slipped, or it came more than 256 pulses after the other eye's) is in the video
+all the same, and `no_row` in the events counts it.
+
+## `events.jsonl` and `settings.jsonl`
+
+One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader passes over what it does not know. Today:
+
+| `event` | Further fields | When |
+|---|---|---|
+| `opened`, `closed` | `video`: full or condensed | Start and end |
+| `run` | | A run's first pulse |
+| `absent` | `first`, `last` | Pulses that have no row |
+| `no_row` | `eye`, `count`, `first`, `last` | Images that have none, at most one line a second |
+| `condensed`, `refused` | `who`, `why` | Full became condensed; the way back was asked for |
+| `video_stopped`, `patches_stopped` | `why`; `left_from`, `right_from` (pulses); `from_row` | Someone, or something, stopped them |
+| `cannot_write`, `writing_again` | `file`, `why` | A disk that is full, a folder that is gone |
+| `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
+
+Anything else that is worth a line is added by name (`Recorder::event`), with `why`, `value` and `eye` as needed.
+
+A setting's line: `{"lab_ns":…,"run":…,"pulse":5210,"setting":"p4_min_snr","eye":"left","was":8,"is":10,"who":"…"}`. `pulse` is the
+first one it holds for, or the newest when it was written down. The settings at the start are in `live.json`, under `eyes`.
+
+## How it ends, and how it may not
+
+`live.json` and `storage.json` are written when the session opens, with `"closed": null`, and again when it ends, with the size
+and CRC-32 (zlib's) of every file beside them. A video file's are in its own description. So:
+
+- **`closed` is null:** the program was killed, or could not write everything. Every whole row, record, image and line still
+  reads. Rows are held back until no blink can still reach them, about 0.3 s at 1000/s, so a killed program's `live.bin` ends that
+  much before its video.
+- **What could not be written** is counted in `rows_lost` and its like, in the events, and by the program on stderr. The program never
+  waits for a disk: what does not fit in memory while the disk stands still is dropped and counted, and writing goes on when it can.
+- The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xeyes/`.
+
+We write no `DONE` marker: wl-xpreproc's is not ready for `xeyes` yet.
+
+## Size
+
+Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits, nothing compressed.
+
+| One hour | at 500/s | at 1000/s |
+|---|---|---|
+| `live.bin` | 0.73 GB | 1.47 GB |
+| `patches.bin`, something found in every image | 4.2 GB | 8.4 GB |
+| Full video, both eyes | 1.79 TB | 3.57 TB |
+
+Condensed video depends on the animal: 4 minutes of every session, and 1 s and more for each blink or loss. At 1000/s a minute of
+both eyes is 59.5 GB.

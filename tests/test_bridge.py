@@ -170,5 +170,7 @@ def test_the_bridge_is_a_test_tool():
     assert len(files) > 10
     for file in files:
         text = file.read_text(encoding="utf-8").lower()
-        for word in ("bridge", REQUEST.decode().lower(), "json"):
+        # The recorder writes its files as JSON, and is the only one to have a use for it.
+        words = ("bridge", REQUEST.decode().lower()) + (() if file.name.startswith("record") else ("json",))
+        for word in words:
             assert word not in text, f"{file} names {word}"

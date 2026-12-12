@@ -433,6 +433,10 @@ column, its type, offset, unit and clock, the camera facts, settings and version
 `setting(...)`, `event(...)`, `close()`, each handing over to a writer thread and never waiting; a full queue is counted and
 logged. `files.open(folder) -> Session` with `rows` (a numpy record array), `settings`, `events`, `patches(row)`,
 `video(eye) -> Iterator[Record]`, `check() -> list[str]`.
+(*As built:* `Recorder(places, setup, keep, limits)`, for there are two places: the session's `xeyes/` folder, and the storage
+root's name, where it is, and a path under it, with no default. The path says in order what it knows of each pulse: `image`,
+`came`, `measured`, `sample`. `condense`, `stop_video` and `stop_patches` are new, and `wait`, `counts`, `trouble` and `behind`.
+`Tracker` has it as `Options::recorder`, `xeyes-track` as `--record`. `files.open(folder, storage)` is told where the root is.)
 
 **Tests**
 - `test_every_image_has_its_row`: 10 s at 1000/s with drops, late eyes and one dead camera for 2 s: 10,000 rows, pulses 0-9999, each missing image marked so.

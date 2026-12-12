@@ -26,6 +26,16 @@ T stated(const std::string& path, const toml::table& table, std::string_view nam
   return static_cast<T>(*value);
 }
 
+/// What the file says under that name, of that kind; nothing if it is left out.
+template <class T>
+std::optional<T> said(const std::string& path, const toml::table& table, std::string_view name, const char* kind) {
+  const toml::node* node = table.get(name);
+  if (!node) return std::nullopt;
+  const std::optional<T> value = node->value_exact<T>();
+  if (!value) fail(path, std::string(name) + " is not " + kind);
+  return value;
+}
+
 /// Every setting `table` names, into one eye. A name it does not know is a misspelling.
 void read_into(Setup::OneEye& eye, const std::string& path, const toml::table& table, const std::string& where,
                const std::set<std::string_view>& others) {
@@ -60,13 +70,16 @@ Setup load_setup(const std::string& path) {
   Setup out;
   out.setup = stated<std::uint16_t>(path, file, "setup");
   out.number = stated<std::uint32_t>(path, file, "number");
+  out.barcode = {said<std::int64_t>(path, file, "barcode_bit", "a whole number"),
+                 said<bool>(path, file, "barcode_inverted", "true or false"),
+                 said<std::string>(path, file, "barcode_read_at", "text")};
   for (const auto& [at, side] : {std::pair<std::size_t, std::string>{0, "left"}, {1, "right"}}) {
     const toml::node* node = file.get(side);
     if (node && !node->is_table()) fail(path, side + " is not a table");
     const toml::table none;
     const toml::table& own = node ? *node->as_table() : none;
     Setup::OneEye& eye = out.eyes[at];
-    read_into(eye, path, file, "", {"setup", "number", "camera", "left", "right"});
+    read_into(eye, path, file, "", {"setup", "number", "camera", "left", "right", "barcode_bit", "barcode_inverted", "barcode_read_at"});
     read_into(eye, path, own, side + ".", {"camera"});
 
     const toml::node* camera = own.contains("camera") ? own.get("camera") : file.get("camera");

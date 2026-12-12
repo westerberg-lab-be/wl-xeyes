@@ -27,7 +27,13 @@ nothing has been measured.**
   (`include/xeyes/track.hpp`: five threads; `pair.hpp`, `send.hpp`, `setup.hpp`). wl-xcon's simulated session has run
   through it: its simulated animal's gaze is drawn as pictures, found, sent, and read by wl-xcon through a bridge
   (`wl_xeyes/xconsim.py`, `bridge.py`, test tools both), with the outcomes wl-xcon's own simulation gives. A sample's time is
-  still this PC's time of arrival, and says so (Task 7). Nothing is written to disk yet (Task 6).
+  still this PC's time of arrival, and says so (Task 7).
+- **Task 6 is built: the files a session leaves.** `docs/contracts/xeyes-files.md`, written by `include/xeyes/record.hpp` on
+  threads of its own and read by `wl_xeyes/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
+  session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
+  500/s: `tests/golden/files-v1/`. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
+  in a DONE until its reader is merged. How fast a rig's disk must be is Task 8's to measure. A restarted program cannot go on in the
+  same folder yet (Task 11).
 - **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
   `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
   simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
@@ -37,21 +43,22 @@ nothing has been measured.**
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
 - **pytest needs the C++ built first**, in `build/` or where `XEYES_BUILD` says: it runs C++'s reading of
   each message and each video beside Python's (`xeyes_live_echo`, `xeyes_raw_echo`), and the finder's tests
-  run `xeyes-find`, and the sessions run `xeyes-track`.
+  run `xeyes-find`, the sessions run `xeyes-track`, and the files' tests that and `xeyes_record_tool`.
 - **The sessions also need a checkout of wl-xcon**, inside or beside this repository or where `WLXE_XCON` points; without one
   they are skipped, and with `WLXE_REQUIRE_XCON=1` (CI) that fails. It is read, never changed.
 - **To play a session by hand:** `python tools/try_session.py --xcon PATH`, 20 trials. To run the
   program alone on two videos: `build/xeyes-track --left file:L --right file:R --settings FILE --to HOST:PORT`, or
-  `sim:` to go round and round; a settings file needs one line, `camera = "PATH"` (`include/xeyes/setup.hpp`).
+  `sim:` to go round and round, and `--record DIR/xeyes --storage NAME=ROOT --under PATH` to keep it; a settings file needs one line, `camera = "PATH"` (`include/xeyes/setup.hpp`).
 - **Races:** `cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON`, then `xeyes_tests`. The full check does it.
 - **`pytest -q` leaves out tests marked `long`**: the finder's and the joining's whole statistical runs. The full
   check adds them: `pytest -q -m "long or not long"`.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered; wl-xcon's two parts have not been sent yet.
+  answered, and wl-xpreproc is to be told what Task 6 built (the last part of its file); wl-xcon's two parts have not been
+  sent yet.
 
 ## What is next
 
-**Phase B: Task 6 (the files) and Task 7 (the two PCs' clocks).** The builders' clean-room limits differ: read the
+**Phase B: Task 7 (the two PCs' clocks), then Task 8 (hours of writing, and compression).** The builders' clean-room limits differ: read the
 plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
@@ -65,6 +72,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    cause. A scratch run of the same trace gives 89% and 90% with camera and lamp side by side, both 25° below.
 2. **Which lab PCs may the 8-hour writing test and the two-PC delay test use, and when?** The plan's
    last section has the choices. It holds up nothing before Tasks 7 and 8.
-3. **Where full video lives** (`docs/asks/wl-xpreproc.md`), before Task 6.
+3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
+   default for it, so it holds up the first real session and nothing before.
 4. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

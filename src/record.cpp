@@ -1,0 +1,1055 @@
+#include "xeyes/record.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <random>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "path.hpp"
+#include "record_files.hpp"
+#include "record_row.hpp"
+#include "setting_names.hpp"
+#include "xeyes/version.hpp"
+
+namespace xeyes {
+namespace {
+
+namespace fs = std::filesystem;
+using live::Mark;
+
+constexpr std::size_t kWords = 8192;             // on the way to the rows: over a second of them at 1000/s
+constexpr std::size_t kNotes = 256;
+constexpr std::size_t kRowsRoom = 16 << 20;      // bytes of rows a slow disk may owe: 40 s of them at 1000/s
+constexpr std::size_t kLinesRoom = 1 << 20;
+constexpr std::size_t kPatchesRoom = 32 << 20;   // about 14 s
+constexpr std::size_t kLatest = 256;             // how many rows later a measurement still finds its own
+constexpr std::int64_t kTellNs = 1'000'000'000;  // the same trouble is written down at most this often
+constexpr auto kNap = std::chrono::milliseconds(2);
+
+// On the way --------------------------------------------------------------------------------------------
+
+struct CameWord {
+  Eye eye;
+  ImageHeader header;
+  std::uint64_t place;
+  std::uint32_t run;
+};
+struct MeasuredWord {
+  Eye eye;
+  ImageHeader header;
+  std::uint32_t run;
+  Found found;
+  live::EyeSample judged;
+  Patches patches;
+};
+struct SampleWord {
+  live::Sample sample;
+  std::uint32_t run, settings;
+  std::int64_t sent_ns, at_ns;
+  Sent sent;
+};
+using Word = std::variant<CameWord, MeasuredWord, SampleWord>;
+
+/// Text in memory of its own. What does not fit is refused, never cut.
+template <std::size_t kSize>
+struct Text {
+  std::array<char, kSize> is;
+  std::uint16_t size = 0;
+  bool set(std::string_view text) noexcept {
+    if (text.size() > kSize) return false;
+    std::copy(text.begin(), text.end(), is.begin());
+    size = static_cast<std::uint16_t>(text.size());
+    return true;
+  }
+  std::string_view text() const noexcept { return {is.data(), size}; }
+};
+
+struct NoteWord {
+  enum class Kind : std::uint8_t { event, setting, condense, stop_video, stop_patches } kind = Kind::event;
+  Text<64> name;
+  Text<400> why;  // in a setting: what it was
+  Text<200> is;
+  Text<64> who;
+  double value = kNotFound;
+  Eye eye = Eye::not_stated;
+  std::optional<std::uint64_t> pulse;
+  std::int64_t at_ns = 0;
+};
+
+/// From any thread to one. Nobody waits: a giver takes a place by counting, and full, it is told so.
+/// (Vyukov's bounded queue, from general practice.)
+class Notes {
+ public:
+  Notes() : cells_(kNotes) {
+    for (std::size_t k = 0; k < kNotes; ++k) cells_[k].turn.store(k, std::memory_order_relaxed);
+  }
+  bool put(const NoteWord& note) noexcept {
+    std::size_t at = end_.load(std::memory_order_relaxed);
+    for (;;) {
+      Cell& cell = cells_[at % kNotes];
+      const auto ahead = static_cast<std::ptrdiff_t>(cell.turn.load(std::memory_order_acquire)) - static_cast<std::ptrdiff_t>(at);
+      if (ahead < 0) return false;
+      if (ahead > 0) {
+        at = end_.load(std::memory_order_relaxed);
+      } else if (end_.compare_exchange_weak(at, at + 1, std::memory_order_relaxed)) {
+        cell.note = note;
+        cell.turn.store(at + 1, std::memory_order_release);
+        return true;
+      }
+    }
+  }
+  bool take(NoteWord& note) noexcept {
+    Cell& cell = cells_[begin_ % kNotes];
+    if (cell.turn.load(std::memory_order_acquire) != begin_ + 1) return false;
+    note = cell.note;
+    cell.turn.store(begin_ + kNotes, std::memory_order_release);
+    ++begin_;
+    return true;
+  }
+
+ private:
+  struct Cell {
+    std::atomic<std::size_t> turn;
+    NoteWord note;
+  };
+  std::vector<Cell> cells_;
+  alignas(64) std::atomic<std::size_t> end_{0};
+  alignas(64) std::size_t begin_ = 0;
+};
+
+// Rows --------------------------------------------------------------------------------------------------
+
+float f32(double value) { return static_cast<float>(value); }
+std::array<float, 2> f32(const std::array<double, 2>& at) { return {f32(at[0]), f32(at[1])}; }
+
+FoundRow as_row(const Found& f) {
+  FoundRow out;
+  out.p1 = f32(f.p1), out.p4 = f32(f.p4), out.pupil = f32(f.pupil), out.axes_px = f32(f.axes_px);
+  out.p1_height = f32(f.p1_height), out.p1_sigma_px = f32(f.p1_sigma_px), out.p1_misfit = f32(f.p1_misfit);
+  out.p4_height = f32(f.p4_height), out.p4_sigma_px = f32(f.p4_sigma_px), out.p4_misfit = f32(f.p4_misfit);
+  out.angle_rad = f32(f.angle_rad), out.noise_dn = f32(f.noise_dn);
+  out.lid_upper_mm = f32(f.lid_upper_mm), out.lid_lower_mm = f32(f.lid_lower_mm);
+  out.rays = static_cast<std::uint16_t>(std::clamp(f.rays_used, 0, 0xFFFF));
+  return out;
+}
+
+std::size_t index(Eye eye) noexcept { return eye == Eye::right ? 1 : 0; }
+const char* name_of(Eye eye) noexcept { return eye == Eye::right ? "right" : "left"; }
+
+bool all_good(const live::EyeSample& e) noexcept { return e.fine_mark == Mark::good && e.coarse_mark == Mark::good; }
+
+/// A row that is not written yet: its eyes may still be measured, and the next blink may still reach it.
+struct Open {
+  Row row;
+  std::array<Patches, 2> patches;
+  std::array<std::array<double, 4>, 2> refused;  // P1 - P4 and pupil - P1 as found, whatever was sent
+};
+
+/// What the rows have to tell.
+class RowsTell {
+ public:
+  virtual ~RowsTell() = default;
+  virtual void write(Open& open) = 0;
+  /// At that place in the session an eye has no good signal.
+  virtual void lost(std::int64_t at) = 0;
+  /// Everything up to that place has been told.
+  virtual void upto(std::int64_t at) = 0;
+  virtual void new_run(std::uint32_t run, std::uint64_t pulse) = 0;
+  /// These pulses of `run` get no row.
+  virtual void absent(std::uint32_t run, std::uint64_t first, std::uint64_t last) = 0;
+};
+
+/// Joins what comes into one row a pulse, pulses rising by 1, and holds each for as long as it may change.
+class Rows {
+ public:
+  Rows(double rate_hz, const RecordLimits& limits, LabClock lab, RowsTell& tell)
+      : before_(pulses(limits.pad_before_ms / 1000, rate_hz)),
+        after_(pulses(limits.pad_after_ms / 1000, rate_hz)),
+        fill_(pulses(limits.fill_s, rate_hz)),
+        lab_(std::move(lab)),
+        tell_(tell) {}
+
+  static std::uint64_t pulses(double seconds, double rate_hz) {
+    return static_cast<std::uint64_t>(std::max(0.0, std::ceil(seconds * rate_hz - 1e-9)));
+  }
+  std::uint64_t held() const noexcept { return before_ + kLatest; }
+
+  /// Whether there is a row for it; if so `at` is its place in the session.
+  bool came(Eye eye, const ImageHeader& header, std::uint32_t run, std::int64_t& at) {
+    Open* open = row_of(run, header.pulse);
+    if (!open) return false;
+    take(open->row, eye, header);
+    at = place(header.pulse);
+    return true;
+  }
+
+  bool measured(const MeasuredWord& m) {
+    Open* open = row_of(m.run, m.header.pulse);
+    if (!open) return false;
+    const std::size_t k = index(m.eye);
+    take(open->row, m.eye, m.header);
+    EyeRow& eye = open->row.eyes[k];
+    eye.found = as_row(m.found);
+    eye.judged_fine = m.judged.fine_mark, eye.judged_coarse = m.judged.coarse_mark;
+    if (!no_patches_) open->patches[k] = m.patches;
+    measured_to_ = std::max(measured_to_, m.header.pulse + 1);
+    const Found& f = m.found;
+    open->refused[k] = {f.p1[0] - f.p4[0], f.p1[1] - f.p4[1], f.pupil[0] - f.p1[0], f.pupil[1] - f.p1[1]};
+    if (m.judged.fine_mark == Mark::blink) {
+      const std::uint64_t from = m.header.pulse > before_ ? m.header.pulse - before_ : 0, to = m.header.pulse + after_;
+      for (Open& one : rows_) {
+        if (one.row.pulse >= from && one.row.pulse <= to) one.row.eyes[k].blink_padded = true;
+      }
+      padded_to_[k] = std::max(padded_to_[k], to + 1);
+    }
+    return true;
+  }
+
+  bool sample(const SampleWord& s) {
+    Open* open = row_of(s.run, s.sample.pulse);
+    if (!open) return false;
+    Row& row = open->row;
+    row.mid_ns = s.sample.mid_ns, row.mid_error_ns = s.sample.error_ns, row.sent_ns = s.sent_ns;
+    row.lab = lab_(s.at_ns);
+    row.settings = settings_ = s.settings;
+    row.gap = s.sample.gap, row.flags = s.sample.flags, row.barcode = s.sample.barcode, row.sent = s.sent;
+    row.eyes[0].sent = s.sample.left, row.eyes[1].sent = s.sample.right;
+    const std::uint64_t pulse = s.sample.pulse;
+    for (; told_ < pulse; ++told_) tell_.lost(place(told_));  // no sample: both passed over, or none came
+    if (!all_good(s.sample.left) || !all_good(s.sample.right)) tell_.lost(place(pulse));
+    told_ = std::max(told_, pulse + 1);
+    tell_.upto(place(pulse));
+    return true;
+  }
+
+  void settings(std::uint32_t number) noexcept { settings_ = number; }
+
+  /// No patches of what is measured from now on.
+  void no_patches() noexcept { no_patches_ = true; }
+  /// How many rows after the last one written the newest measurement's is, and one more.
+  std::uint64_t measured_and_open() const noexcept { return measured_to_ > first_ ? measured_to_ - first_ : 0; }
+
+  /// Whether the rows have not got near that pulse yet.
+  bool far_ahead(std::uint32_t run, std::uint64_t pulse) const noexcept {
+    return started_ && run == run_ && pulse >= next() + kLatest;
+  }
+
+  /// Writes every row there is. Nothing comes after.
+  void finish() {
+    while (!rows_.empty()) write_first();
+  }
+  /// The session's length, in pulses.
+  std::int64_t end() const noexcept { return started_ ? place(next()) : 0; }
+  std::uint32_t run() const noexcept { return run_; }
+  std::uint64_t newest() const noexcept { return started_ && next() > 0 ? next() - 1 : 0; }
+
+ private:
+  std::int64_t place(std::uint64_t pulse) const noexcept { return static_cast<std::int64_t>(pulse) + ahead_; }
+  std::uint64_t next() const noexcept { return first_ + rows_.size(); }
+
+  Open* row_of(std::uint32_t run, std::uint64_t pulse) {
+    if (run == 0) return nullptr;
+    if (!started_ || run != run_) {
+      const std::int64_t at = end();
+      finish();
+      started_ = true, wrote_ = false, run_ = run, first_ = told_ = pulse;
+      ahead_ = at - static_cast<std::int64_t>(pulse);
+      padded_to_ = {};
+      measured_to_ = 0;
+      tell_.new_run(run, pulse);
+    }
+    if (pulse < first_) {
+      // One eye's first image may be told of after the other's, which came later.
+      if (wrote_ || first_ - pulse > kLatest) return nullptr;
+      if (told_ == first_) told_ = pulse;
+      while (first_ > pulse) rows_.push_front(empty(--first_));
+    }
+    if (pulse >= next() && pulse - next() > fill_) {
+      finish();
+      tell_.absent(run_, first_, pulse - 1);
+      tell_.lost(place(told_));
+      tell_.lost(place(pulse) - 1);
+      first_ = told_ = pulse;
+    }
+    while (pulse >= next()) rows_.push_back(empty(next()));
+    while (rows_.size() > held() && rows_.front().row.pulse < pulse) write_first();
+    return &rows_[pulse - first_];
+  }
+
+  Open empty(std::uint64_t pulse) const {
+    Open out{};
+    out.row.pulse = pulse, out.row.run = run_;
+    for (std::size_t k = 0; k < 2; ++k) {
+      out.row.eyes[k].blink_padded = pulse < padded_to_[k];
+      out.refused[k].fill(kNotFound);
+    }
+    return out;
+  }
+
+  static void take(Row& row, Eye side, const ImageHeader& header) {
+    EyeRow& eye = row.eyes[index(side)];
+    if (eye.came) return;
+    eye.came = true, eye.header = header;
+    eye.judged_fine = eye.judged_coarse = Mark::late;                                         // nobody has looked yet
+    if (row.sent == Sent::none) eye.sent.fine_mark = eye.sent.coarse_mark = Mark::late;  // a sample has the last word
+  }
+
+  void write_first() {
+    Open& open = rows_.front();
+    Row& row = open.row;
+    if (row.sent == Sent::none) {
+      row.settings = settings_;
+      without_sample(row);
+    }
+    for (std::size_t k = 0; k < 2; ++k) {
+      EyeRow& eye = row.eyes[k];
+      const auto& r = open.refused[k];
+      if (eye.sent.fine_mark != Mark::good) eye.refused_fine = {f32(r[0]), f32(r[1])};
+      if (eye.sent.coarse_mark != Mark::good) eye.refused_coarse = {f32(r[2]), f32(r[3])};
+    }
+    if (told_ <= row.pulse) {
+      tell_.lost(place(row.pulse));
+      told_ = row.pulse + 1;
+      tell_.upto(place(row.pulse));
+    }
+    tell_.write(open);
+    wrote_ = true;
+    rows_.pop_front();
+    ++first_;
+  }
+
+  /// No sample carried this pulse: what its images say, if any came, of when it was and of the line.
+  void without_sample(Row& row) {
+    std::int64_t first = 0;
+    for (const EyeRow& eye : row.eyes) {
+      if (!eye.came) continue;
+      const ImageHeader& h = eye.header;
+      if (h.arrived_ns != 0 && (first == 0 || h.arrived_ns < first)) first = h.arrived_ns;
+      if (row.barcode == live::Barcode::unknown) row.barcode = h.barcode;
+      else if (h.barcode != live::Barcode::unknown && h.barcode != row.barcode) row.barcode = live::Barcode::unknown;
+    }
+    if (first != 0) {
+      row.lab = lab_(first);
+      row.flags = live::kArrivalTime;
+    }
+  }
+
+  const std::uint64_t before_, after_, fill_;
+  const LabClock lab_;
+  RowsTell& tell_;
+  std::deque<Open> rows_;
+  bool started_ = false, wrote_ = false, no_patches_ = false;
+  std::uint32_t run_ = 0, settings_ = 0;
+  std::uint64_t first_ = 0;  // the first open row's pulse
+  std::uint64_t told_ = 0;   // the first pulse of this run whose loss, if it is one, is still to be told
+  std::uint64_t measured_to_ = 0;  // after the newest pulse of this run that was measured
+  std::int64_t ahead_ = 0;   // a pulse's place in the session, less the pulse
+  std::array<std::uint64_t, 2> padded_to_{};
+};
+
+// Which images are kept -----------------------------------------------------------------------------------
+
+/// Full: every one. Condensed: the first part, the last, and what lies near a blink or a lost stretch. The rest
+/// is written too, but only for now, since nobody knows yet when the session ends.
+class Keeper {
+ public:
+  Keeper(double rate_hz, const RecordLimits& limits, bool condensed, std::array<Video*, 2> videos)
+      : start_(static_cast<std::int64_t>(Rows::pulses(limits.start_s, rate_hz))),
+        around_(static_cast<std::int64_t>(Rows::pulses(limits.around_s, rate_hz))),
+        condensed_(condensed),
+        videos_(videos) {}
+
+  void image(Eye eye, std::uint64_t place, std::int64_t at, std::uint32_t run, bool placed) {
+    if (place == Recorder::kNoPlace) return;
+    const std::size_t k = index(eye);
+    newest_[k] = {true, false, run, at, placed};
+    if (!condensed_ || stopped_) return videos_[k]->decide(place, {!stopped_, false, run, at, placed});
+    waiting_[k].push_back({place, newest_[k]});
+  }
+  /// An image of no row: it goes where the images beside it go.
+  void stray(Eye eye, std::uint64_t place) {
+    const Fate& near = newest_[index(eye)];
+    image(eye, place, near.at, near.run, false);
+  }
+  void lost(std::int64_t at) { lost_.insert(std::upper_bound(lost_.begin(), lost_.end(), at), at); }
+  void upto(std::int64_t at) {
+    decide(at - around_);
+    // Nothing behind this can matter to an image still to come.
+    while (!lost_.empty() && lost_.front() < at - 4 * around_ - static_cast<std::int64_t>(kLatest)) lost_.pop_front();
+  }
+  bool condensed() const noexcept { return condensed_; }
+  void condense() noexcept { condensed_ = true; }
+  /// The video ends here, and so its last part is the one before this.
+  void stop() {
+    if (stopped_) return;
+    decide(std::numeric_limits<std::int64_t>::max());
+    stopped_ = true;
+    stopped_at_ = std::max(newest_[0].at, newest_[1].at) + 1;
+  }
+  void end(std::int64_t at) {
+    decide(std::numeric_limits<std::int64_t>::max());
+    if (stopped_) at = stopped_at_;
+    for (std::size_t k = 0; k < 2; ++k) videos_[k]->end({!stopped_, false, newest_[k].run, newest_[k].at, false}, at);
+  }
+
+ private:
+  struct Waiting {
+    std::uint64_t place;
+    Fate fate;
+  };
+  void decide(std::int64_t to) {
+    for (std::size_t k = 0; k < 2; ++k) {
+      while (!waiting_[k].empty() && waiting_[k].front().fate.at <= to) {
+        Waiting& one = waiting_[k].front();
+        const std::int64_t at = one.fate.at;
+        const auto near = std::lower_bound(lost_.begin(), lost_.end(), at - around_);
+        one.fate.for_now = at >= start_ && (near == lost_.end() || *near > at + around_);
+        videos_[k]->decide(one.place, one.fate);
+        waiting_[k].pop_front();
+      }
+    }
+  }
+
+  const std::int64_t start_, around_;
+  bool condensed_, stopped_ = false;
+  std::int64_t stopped_at_ = 0;
+  std::array<Video*, 2> videos_;
+  std::array<Fate, 2> newest_{};
+  std::array<std::deque<Waiting>, 2> waiting_;
+  std::deque<std::int64_t> lost_;  // places in the session, rising
+};
+
+// What live.json says --------------------------------------------------------------------------------------
+
+/// Lists the columns of a row, with where each lies in it.
+class Describe {
+ public:
+  void operator()(std::string_view eye, const Column& column, const auto& value) {
+    Json one{{"name", std::string(eye) + std::string(column.name)}};
+    add(one, value);
+    one["offset"] = offset_;
+    one["unit"] = column.unit.empty() ? Json(nullptr) : Json(column.unit);
+    one["clock"] = column.clock.empty() ? Json(nullptr) : Json(column.clock);
+    one["means"] = column.means;
+    columns_.push_back(std::move(one));
+    offset_ += sizeof(value);
+  }
+  Json done() { return std::move(columns_); }
+
+ private:
+  template <class T>
+  static std::string type() {
+    if constexpr (std::is_enum_v<T>) {
+      return type<std::underlying_type_t<T>>();
+    } else {
+      return (std::is_floating_point_v<T> ? "f" : std::is_signed_v<T> ? "i" : "u") + std::to_string(8 * sizeof(T));
+    }
+  }
+  template <class T>
+  static void add(Json& one, const T&) {
+    one["type"] = type<T>();
+  }
+  template <class T, std::size_t N>
+  static void add(Json& one, const std::array<T, N>&) {
+    one["type"] = type<T>();
+    one["shape"] = N == kPatch * kPatch ? Json::array({kPatch, kPatch}) : Json::array({N});
+  }
+  std::size_t offset_ = 0;
+  Json columns_ = Json::array();
+};
+
+template <class R>
+Json described(const std::string& file) {
+  Describe describe;
+  columns(describe, R{});
+  return {{"file", file}, {"bytes", bytes_of_row<R>()}, {"columns", describe.done()}};
+}
+
+Json camera_of(const CameraFacts& c) {
+  return {{"name", c.name}, {"width_px", c.width}, {"height_px", c.height}, {"pixel_um", c.pixel_um},
+          {"um_per_px", c.um_per_px}, {"rate_hz", c.rate_hz}, {"exposure_ms", c.exposure_ms}, {"bits", c.bits},
+          {"read_noise_e", c.read_noise_e}, {"well_e", c.well_e}, {"dn_per_e", c.dn_per_e}, {"qe_850", c.qe_850},
+          {"camera_below_deg", c.camera_below_deg}, {"lamp_below_deg", c.lamp_below_deg}};
+}
+
+Json eye_of(const Setup::OneEye& eye) {
+  Settings find = eye.find;
+  Limits judge = eye.judge;
+  Json settings = Json::object();
+  for (const auto& [name, numbers] : setting_names(find, judge)) {
+    if (numbers.size() == 1) {
+      settings[name] = numbers[0](nullptr);
+    } else {
+      for (const Number& number : numbers) settings[name].push_back(number(nullptr));
+    }
+  }
+  return {{"camera", camera_of(eye.camera)}, {"settings", settings}};
+}
+
+Json or_null(const auto& value) { return value ? Json(*value) : Json(nullptr); }
+
+std::string drawn_at_random() {
+  std::random_device random;
+  std::array<char, 17> text;
+  std::snprintf(text.data(), text.size(), "%08x%08x", random(), random());
+  return text.data();
+}
+
+/// Both folders, made or found empty; or why not, with nothing made.
+std::pair<fs::path, fs::path> folders(const Places& p) {
+  const auto no = [](const std::string& why) { throw RecordError(why); };
+  if (p.session.empty()) no("no folder for the session's rows");
+  if (p.storage_name.empty() || p.storage_root.empty() || p.storage_path.empty()) {
+    no("no place for video and patches: the storage root's name, where it is, and this session's folder under it");
+  }
+  const fs::path under(p.storage_path), root(p.storage_root), session(p.session);
+  if (under.is_absolute() || std::find(under.begin(), under.end(), "..") != under.end()) {
+    no(p.storage_path + ": not a folder under the storage root");
+  }
+  if (!fs::is_directory(root)) no(p.storage_root + ": the storage root is not there");
+  const fs::path storage = root / under;
+  // What archives a session copies every file in its whole folder, and video is not for that.
+  const fs::path whole = fs::weakly_canonical(fs::absolute(session)).parent_path(), far = fs::weakly_canonical(storage);
+  if (std::mismatch(whole.begin(), whole.end(), far.begin(), far.end()).first == whole.end()) {
+    no(p.storage_path + ": video and patches may not lie in the session's own folder");
+  }
+  for (const fs::path& folder : {session, storage}) {
+    if (fs::exists(folder) && !(fs::is_directory(folder) && fs::is_empty(folder))) {
+      no(folder.string() + ": something is there already, and a session's files are never written twice");
+    }
+  }
+  fs::create_directories(session);
+  fs::create_directories(storage / "video");
+  return {session, storage};
+}
+
+std::pair<fs::path, fs::path> made(const Places& places) {
+  try {
+    return folders(places);
+  } catch (const fs::filesystem_error& e) {
+    throw RecordError(e.what());
+  }
+}
+
+}  // namespace
+
+LabClock lab_time(const Clock& clock) {
+  const auto ahead = [&clock] {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() - clock.now();
+  };
+  if (&clock == &real_clock()) return [ahead](std::int64_t ns) { return LabTime{ns + ahead()}; };
+  return [fixed = ahead()](std::int64_t ns) { return LabTime{ns + fixed}; };
+}
+
+void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept {
+  out.p1.at = out.p4.at = {-1, -1};
+  if (width < kPatch || height < kPatch || pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
+  for (const auto& [patch, at] : {std::pair{&out.p1, &found.p1}, {&out.p4, &found.p4}}) {
+    const auto [x, y] = *at;
+    if (!(x >= 0 && x < width && y >= 0 && y < height)) continue;
+    // Its pixel 12 is the nearest to the place found.
+    const int left = std::clamp(static_cast<int>(std::lround(x)) - kPatch / 2, 0, width - kPatch);
+    const int top = std::clamp(static_cast<int>(std::lround(y)) - kPatch / 2, 0, height - kPatch);
+    patch->at = {static_cast<std::int16_t>(left), static_cast<std::int16_t>(top)};
+    for (int row = 0; row < kPatch; ++row) {
+      std::memcpy(patch->pixels.data() + row * kPatch, pixels.data() + static_cast<std::ptrdiff_t>(top + row) * width + left, kPatch);
+    }
+  }
+}
+
+// The recorder ----------------------------------------------------------------------------------------------
+
+struct Recorder::Work final : RowsTell {
+  Work(const Places& places, const Setup& setup, Keep keep, RecordLimits given, Clock& its_clock, LabClock its_lab)
+      : limits(std::move(given)),
+        clock(its_clock),
+        lab(its_lab ? std::move(its_lab) : lab_time(its_clock)),
+        rate_hz(setup.eyes[0].camera.rate_hz),
+        folder(made(places)),
+        id(drawn_at_random()),
+        live_bin(folder.first, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
+        events(folder.first, "events.jsonl", 0, kLinesRoom, limits.retry_s),
+        settings(folder.first, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
+        patches(folder.second, "patches.bin", bytes_of_row<PatchRow>(), kPatchesRoom, limits.retry_s),
+        left(plan(Eye::left, setup)),
+        right(plan(Eye::right, setup)),
+        rows(rate_hz, limits, lab, *this),
+        keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}) {
+    describe(places, setup, keep);
+    rows.settings(setup.number);
+    session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings}, limits.at_thread_start);
+    storage_files.emplace(std::vector<Log*>{&patches}, limits.at_thread_start);
+    thread = std::thread([this] { run(); });
+  }
+
+  Video::Plan plan(Eye eye, const Setup& setup) const {
+    const CameraFacts& camera = setup.eyes[index(eye)].camera;
+    const auto pulses = [&](double s) { return std::max<std::int64_t>(1, static_cast<std::int64_t>(Rows::pulses(s, rate_hz))); };
+    Video::Plan out;
+    out.folder = folder.second / "video";
+    out.eye = eye;
+    out.pixels = static_cast<std::size_t>(camera.width * camera.height);
+    // An image may have to wait for the row that says whether it is near a loss; beyond that, for the drive.
+    const std::size_t waits = static_cast<std::size_t>(pulses(limits.around_s)) + static_cast<std::size_t>(pulses(limits.pad_before_ms / 1000)) + kLatest + 64;
+    out.places = std::max(static_cast<std::size_t>(pulses(limits.images_s)), waits * 8 / 7 + 8);
+    out.minute = pulses(limits.minute_s);
+    out.for_now = pulses(limits.for_now_s);
+    out.last_part = pulses(limits.end_s);
+    out.retry_s = limits.retry_s;
+    out.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", id}};
+    out.lab = lab;
+    out.at_thread_start = limits.at_thread_start;
+    return out;
+  }
+
+  void describe(const Places& places, const Setup& setup, Keep keep) {
+    const LabTime now = lab(clock.now());
+    const Json where{{"root", places.storage_name}, {"path", places.storage_path}};
+    const Json program{{"name", "wl-xeyes"}, {"version", version()}};
+    about = {
+        {"format", "xeyes-files"},
+        {"version", 0},
+        {"recording", id},
+        {"program", program},
+        {"opened_lab_ns", now.ns},
+        {"rate_hz", rate_hz},
+        {"setup", setup.setup},
+        {"settings_number", setup.number},
+        {"byte_order", "little"},
+        {"rows", described<Row>("live.bin")},
+        {"marks", {"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"}},
+        {"clocks",
+         {{"rig", "the clock of the PC that runs the task, as the samples carry it. Until sample_flags has bit 1, this PC's own"},
+          {"pc", "this PC's, which only counts up: for differences"},
+          {"lab", "ns since 1970-01-01 UTC"},
+          {"camera", "each camera's own: only differences within one eye mean anything"}}},
+        {"barcode",
+         {{"line_bit", or_null(setup.barcode.line_bit)},
+          {"inverted", or_null(setup.barcode.inverted)},
+          {"read_at", or_null(setup.barcode.read_at)}}},
+        {"blink_pad", {{"before_ms", limits.pad_before_ms}, {"after_ms", limits.pad_after_ms}}},
+        {"longest_filled_s", limits.fill_s},
+        {"storage", where},
+        {"video",
+         {{"kept", keep == Keep::full ? "full" : "condensed"},
+          {"condensed", {{"start_s", limits.start_s}, {"end_s", limits.end_s}, {"around_s", limits.around_s}}},
+          {"minute_s", limits.minute_s}}},
+        {"eyes", {{"left", eye_of(setup.eyes[0])}, {"right", eye_of(setup.eyes[1])}}},
+        {"closed", nullptr},
+    };
+    stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
+              {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
+              {"patches", described<PatchRow>("patches.bin")}, {"closed", nullptr}};
+    for (const auto& [path, json] : {std::pair{folder.first / "live.json", &about}, {folder.second / "storage.json", &stored}}) {
+      if (const int error = write_json(path, *json)) throw RecordError(path.filename().string() + ": " + reason(error));
+    }
+  }
+
+  ~Work() override {
+    closing.store(true, std::memory_order_release);
+    if (thread.joinable()) thread.join();
+  }
+
+  /// A word for the events or the settings, from any thread. Too long for its place, it is refused whole.
+  bool hand_over(NoteWord& note, bool fits) noexcept {
+    note.at_ns = clock.now();
+    if (fits && !closing.load(std::memory_order_relaxed) && notes.put(note)) return true;
+    ++notes_refused;
+    return false;
+  }
+
+  // The recorder's own thread -------------------------------------------------------------------------------
+
+  void run() noexcept {
+    if (limits.at_thread_start) limits.at_thread_start();
+    tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"}});
+    for (;;) {
+      const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
+      const bool took = take_words();
+      const bool busy = take_notes() || took;
+      const std::int64_t now = real_clock().now();
+      tell_errors();
+      if (now - told_ns >= kTellNs) told_ns = now, tell_losses();
+      if (last && !busy) break;
+      if (!busy) std::this_thread::sleep_for(kNap);
+    }
+    finish();
+    ended.store(true, std::memory_order_release);
+    for_owner.call();
+  }
+
+  bool take_words() {
+    std::size_t left_over = words.size();
+    const bool any = left_over > 0;
+    for (; left_over > 0; --left_over) {
+      std::visit([this](const auto& word) { take(word); }, words.front());
+      words.pop();
+    }
+    return any;
+  }
+
+  /// The first image after a camera's silence can be told of long before the other eye's images of that silence:
+  /// in step, as soon as it is read. It waits here until the rows get near, or something else is there too.
+  struct Ahead {
+    std::optional<CameWord> came;
+    std::optional<MeasuredWord> measured;
+  };
+  void take(const CameWord& w) {
+    if (ahead[index(w.eye)].came) let_in();
+    if (rows.far_ahead(w.run, w.header.pulse)) {
+      if (!ahead[1 - index(w.eye)].came) {
+        ahead[index(w.eye)].came = w;
+        return;
+      }
+      let_in();
+    }
+    place(w);
+    let_in_if_near();
+  }
+  void take(const MeasuredWord& w) {
+    Ahead& mine = ahead[index(w.eye)];
+    // Its image may have come while it still belonged to no run; then this is the first that is heard of it.
+    if (!mine.came && rows.far_ahead(w.run, w.header.pulse)) take(CameWord{w.eye, w.header, Recorder::kNoPlace, w.run});
+    if (mine.came && mine.came->run == w.run && mine.came->header.pulse == w.header.pulse) mine.measured = w;
+    else place(w);
+  }
+  void take(const SampleWord& w) {
+    if (rows.far_ahead(w.run, w.sample.pulse)) let_in();
+    if (!rows.sample(w)) ++without_row;
+    let_in_if_near();
+  }
+  void let_in_if_near() {
+    for (const Ahead& one : ahead) {
+      if (one.came && !rows.far_ahead(one.came->run, one.came->header.pulse)) return let_in();
+    }
+  }
+  void let_in() {
+    const bool right_first = ahead[0].came && ahead[1].came && ahead[1].came->header.pulse < ahead[0].came->header.pulse;
+    for (const std::size_t k : {right_first ? 1 : 0, right_first ? 0 : 1}) {
+      Ahead one = std::move(ahead[k]);
+      ahead[k] = {};
+      if (one.came) place(*one.came);
+      if (one.measured) place(*one.measured);
+    }
+  }
+
+  void place(const CameWord& w) {
+    std::int64_t at = 0;
+    if (rows.came(w.eye, w.header, w.run, at)) {
+      next_image[index(w.eye)] = w.header.pulse + 1;
+      keeper.image(w.eye, w.place, at, w.run, true);
+      return;
+    }
+    stray(w.eye, w.header);
+    keeper.stray(w.eye, w.place);
+  }
+  void place(const MeasuredWord& w) {
+    const bool has_row = rows.measured(w);
+    Strays& s = strays[index(w.eye)];
+    const auto its = std::find(s.unmeasured.begin(), s.unmeasured.end(), w.header.frame);
+    const bool was_told = its != s.unmeasured.end();
+    if (was_told) s.unmeasured.erase(s.unmeasured.begin(), its + 1);
+    if (has_row && was_told && s.count > 0) --s.count;  // believed again in between: it got its row after all
+    if (!has_row && !was_told) ++without_row;           // there is a row, or was, and it says that nobody looked
+  }
+
+  /// An image with no row. One event a second says how many, and which.
+  void stray(Eye eye, const ImageHeader& header) {
+    Strays& s = strays[index(eye)];
+    if (s.count++ == 0) s.first = header.pulse;
+    s.last = header.pulse;
+    s.unmeasured.push_back(header.frame);
+    if (s.unmeasured.size() > kLatest) s.unmeasured.pop_front();
+  }
+
+  bool take_notes() {
+    bool any = false;
+    NoteWord note;
+    while (notes.take(note)) {
+      any = true;
+      take(note);
+    }
+    return any;
+  }
+
+  void take(const NoteWord& note) {
+    if (note.kind == NoteWord::Kind::setting) {
+      const auto json = [](std::string_view text) {
+        Json out = Json::parse(text, nullptr, false);
+        return out.is_discarded() ? Json(text) : out;
+      };
+      Json line = stamp(note.at_ns, note.pulse);
+      line["setting"] = note.name.text();
+      if (note.eye != Eye::not_stated) line["eye"] = name_of(note.eye);
+      line["was"] = json(note.why.text());
+      line["is"] = json(note.is.text());
+      line["who"] = note.who.text();
+      put(settings, line);
+      return;
+    }
+    Json line = stamp(note.at_ns, note.pulse);
+    line["event"] = note.name.text();
+    if (note.eye != Eye::not_stated) line["eye"] = name_of(note.eye);
+    if (note.who.size > 0) line["who"] = note.who.text();
+    if (note.why.size > 0) line["why"] = note.why.text();
+    if (!std::isnan(note.value)) line["value"] = note.value;
+    if (note.kind == NoteWord::Kind::condense) {
+      if (keeper.condensed()) return;
+      keeper.condense();
+    } else if (note.kind == NoteWord::Kind::stop_video) {
+      keeper.stop();
+      line["left_from"] = next_image[0], line["right_from"] = next_image[1];  // the first pulses without
+    } else if (note.kind == NoteWord::Kind::stop_patches) {
+      line["from_row"] = live_bin_rows + rows.measured_and_open();  // the first row without
+      rows.no_patches();
+    }
+    put(events, line);
+  }
+
+  Json stamp(std::int64_t at_ns, std::optional<std::uint64_t> pulse) const {
+    return {{"lab_ns", lab(at_ns).ns}, {"run", rows.run()}, {"pulse", pulse.value_or(rows.newest())}};
+  }
+  void tell_event(const Json& event) {
+    Json line = stamp(clock.now(), std::nullopt);
+    line.update(event);
+    put(events, line);
+  }
+  void put(Log& log, const Json& line) {
+    // A name with bytes that are no text would otherwise throw here.
+    log.put(line.dump(-1, ' ', false, Json::error_handler_t::replace) + "\n");
+  }
+
+  // What the rows tell.
+  void write(Open& open) override {
+    row_bytes.resize(bytes_of_row<Row>());
+    pack_row(open.row, row_bytes);
+    if (!live_bin.put(row_bytes)) return;
+    const std::uint64_t at = live_bin_rows++;
+    const auto there = [](const Patches& p) { return p.p1.at[0] >= 0 || p.p4.at[0] >= 0; };
+    if (!there(open.patches[0]) && !there(open.patches[1])) return;
+    patch_bytes.resize(bytes_of_row<PatchRow>());
+    pack_row(PatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
+    patches.put(patch_bytes);
+  }
+  void lost(std::int64_t at) override { keeper.lost(at); }
+  void upto(std::int64_t at) override { keeper.upto(at); }
+  void new_run(std::uint32_t run, std::uint64_t pulse) override { tell_event({{"event", "run"}, {"run", run}, {"pulse", pulse}}); }
+  void absent(std::uint32_t run, std::uint64_t first, std::uint64_t last) override {
+    tell_event({{"event", "absent"}, {"run", run}, {"first", first}, {"last", last}});
+  }
+
+  /// What cannot be written, and what can be again. At every pass, or a short trouble would go untold.
+  void tell_errors() {
+    const auto file = [this](int& was, int is, const auto& name) {
+      if (is == was) return;
+      was = is;
+      if (is != 0) tell_event({{"event", "cannot_write"}, {"file", name}, {"why", reason(is)}});
+      else tell_event({{"event", "writing_again"}, {"file", name}});
+    };
+    const std::array<const Log*, 4> logs{&live_bin, &events, &settings, &patches};
+    for (std::size_t k = 0; k < logs.size(); ++k) file(said_error[k], logs[k]->error(), logs[k]->name());
+    file(said_error[4], left.error(), "video of the left eye");
+    file(said_error[5], right.error(), "video of the right eye");
+  }
+
+  /// What was lost since it was last told.
+  void tell_losses() {
+    const auto count = [this](std::size_t k, std::uint64_t is, const char* event, const char* eye = nullptr) {
+      if (is <= said_count[k]) return;
+      Json line{{"event", event}, {"count", is - said_count[k]}};
+      if (eye) line["eye"] = eye;
+      said_count[k] = is;
+      tell_event(line);
+    };
+    count(0, live_bin.lost(), "rows_lost");
+    count(1, patches.lost(), "patches_lost");
+    count(2, left.counts().lost, "video_lost", "left");
+    count(3, right.counts().lost, "video_lost", "right");
+    count(4, notes_refused + events.lost() + settings.lost(), "notes_lost");
+    count(5, unheard + without_row, "not_noted");
+    for (const Eye eye : {Eye::left, Eye::right}) {
+      Strays& s = strays[index(eye)];
+      if (s.count > 0) tell_event({{"event", "no_row"}, {"eye", name_of(eye)}, {"count", s.count}, {"first", s.first}, {"last", s.last}});
+      s.count = 0;
+    }
+  }
+
+  /// Everything to its file, and each file closed: the storage's first, so that what it lost is still told of.
+  void finish() {
+    let_in();
+    rows.finish();
+    keeper.end(rows.end());
+    storage_files->finish();
+    left.join();
+    right.join();
+    const Recorder::EyeCounts l = left.counts(), r = right.counts();
+    stored["closed"] = {{"lab_ns", lab(clock.now()).ns},
+                        {"patches.bin", patches.sum()},
+                        {"patches", patches.items()},
+                        {"patches_lost", patches.lost()},
+                        {"images", {{"left", l.images}, {"right", r.images}}},
+                        {"images_lost", {{"left", l.lost}, {"right", r.lost}}}};
+    const bool kept = patches.whole() && left.whole() && right.whole() && write_json(folder.second / "storage.json", stored) == 0;
+    tell_errors();
+    tell_losses();
+    tell_event({{"event", "closed"}});
+    session_files->finish();
+    about["closed"] = {{"lab_ns", lab(clock.now()).ns},
+                       {"live.bin", live_bin.sum()},
+                       {"events.jsonl", events.sum()},
+                       {"settings.jsonl", settings.sum()},
+                       {"rows", live_bin.items()},
+                       {"rows_lost", live_bin.lost()},
+                       {"video_kept", keeper.condensed() ? "condensed" : "full"}};
+    // Not said of a file that is not all there: what was cut is for `check` to name.
+    const bool rows_whole = live_bin.whole() && events.whole() && settings.whole();
+    in_order = rows_whole && write_json(folder.first / "live.json", about) == 0 && kept;
+  }
+
+  struct Strays {
+    std::uint64_t count = 0, first = 0, last = 0;
+    std::deque<std::uint64_t> unmeasured;  // by frame number, for a new run repeats a pulse. Told of as they came; what was found in them is not told again
+  };
+
+  const RecordLimits limits;
+  Clock& clock;
+  const LabClock lab;
+  const double rate_hz;
+  const std::pair<fs::path, fs::path> folder;  // the session's, the storage's
+  const std::string id;
+  Json about, stored;
+
+  Queue<Word, kWords> words;
+  Notes notes;
+  Log live_bin, events, settings, patches;
+  Video left, right;
+  Rows rows;
+  Keeper keeper;
+
+  std::vector<std::byte> row_bytes, patch_bytes;
+  std::uint64_t live_bin_rows = 0;
+  std::array<std::uint64_t, 2> next_image{};  // after the last pulse of which an image came
+  std::array<Ahead, 2> ahead{};
+  std::array<Strays, 2> strays{};
+  std::array<int, 6> said_error{};
+  std::array<std::uint64_t, 6> said_count{};
+  std::int64_t told_ns = 0;
+
+  std::atomic<std::uint64_t> notes_refused{0}, unheard{0}, without_row{0};
+  std::atomic<bool> closing{false}, ended{false}, in_order{false};
+  Wake for_owner;
+  std::optional<LogWriter> session_files, storage_files;
+  std::thread thread;
+};
+
+Recorder::Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits, Clock& clock, LabClock lab)
+    : work_(std::make_unique<Work>(places, setup, keep, std::move(limits), clock, std::move(lab))) {}
+
+Recorder::~Recorder() = default;
+
+std::uint64_t Recorder::image(Eye eye, const ImageHeader& header, std::span<const std::uint8_t> pixels) noexcept {
+  Work& w = *work_;
+  if (w.closing.load(std::memory_order_relaxed)) return kNoPlace;
+  return (eye == Eye::right ? w.right : w.left).put(header, pixels);
+}
+
+void Recorder::came(Eye eye, const ImageHeader& header, std::uint64_t place, std::uint32_t run) noexcept {
+  if (!work_->words.put(CameWord{eye, header, place, run})) not_noted();
+}
+
+void Recorder::measured(Eye eye, const ImageHeader& header, std::uint32_t run, const Found& found,
+                        const live::EyeSample& judged, const Patches& patches) noexcept {
+  if (!work_->words.put(MeasuredWord{eye, header, run, found, judged, patches})) not_noted();
+}
+
+void Recorder::sample(const live::Sample& sample, std::uint32_t run, std::uint32_t settings, std::int64_t sent_ns,
+                      std::int64_t at_ns, Sent sent) noexcept {
+  if (!work_->words.put(SampleWord{sample, run, settings, sent_ns, at_ns, sent})) not_noted();
+}
+
+void Recorder::not_noted() noexcept { ++work_->unheard; }
+
+bool Recorder::event(const Note& given) noexcept {
+  NoteWord note;
+  note.value = given.value, note.eye = given.eye, note.pulse = given.pulse;
+  return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why));
+}
+
+bool Recorder::setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
+                       std::optional<std::uint64_t> pulse) noexcept {
+  NoteWord note;
+  note.kind = NoteWord::Kind::setting, note.eye = eye, note.pulse = pulse;
+  return work_->hand_over(note, note.name.set(name) && note.why.set(was) && note.is.set(is) && note.who.set(who));
+}
+
+bool Recorder::condense(std::string_view who) noexcept {
+  NoteWord note;
+  note.kind = NoteWord::Kind::condense;
+  return work_->hand_over(note, note.name.set("condensed") && note.who.set(who));
+}
+
+bool Recorder::keep_all(std::string_view who) noexcept {
+  NoteWord note;
+  work_->hand_over(note, note.name.set("refused") && note.who.set(who) &&
+                             note.why.set("condensed video does not become full again: what was let go is gone"));
+  return false;
+}
+
+bool Recorder::stop_video(std::string_view why) noexcept {
+  NoteWord note;
+  note.kind = NoteWord::Kind::stop_video;
+  return work_->hand_over(note, note.name.set("video_stopped") && note.why.set(why));
+}
+
+bool Recorder::stop_patches(std::string_view why) noexcept {
+  NoteWord note;
+  note.kind = NoteWord::Kind::stop_patches;
+  return work_->hand_over(note, note.name.set("patches_stopped") && note.why.set(why));
+}
+
+void Recorder::close() noexcept { work_->closing.store(true, std::memory_order_release); }
+
+bool Recorder::wait(std::chrono::nanoseconds longest) noexcept {
+  if (!work_->ended.load(std::memory_order_acquire)) work_->for_owner.wait(longest.count());
+  return work_->ended.load(std::memory_order_acquire);
+}
+
+bool Recorder::closed() const noexcept { return work_->ended.load(std::memory_order_acquire) && work_->in_order; }
+
+Recorder::Counts Recorder::counts() const noexcept {
+  const Work& w = *work_;
+  return {.rows = w.live_bin.items(),
+          .rows_lost = w.live_bin.lost(),
+          .patches = w.patches.items(),
+          .patches_lost = w.patches.lost(),
+          .eyes = {w.left.counts(), w.right.counts()},
+          .notes_lost = w.notes_refused + w.events.lost() + w.settings.lost(),
+          .not_noted = w.unheard + w.without_row};
+}
+
+std::string Recorder::trouble() const {
+  const Work& w = *work_;
+  std::string out;
+  const auto add = [&out](const std::string& name, int error) {
+    if (error != 0) out += (out.empty() ? "" : "; ") + name + ": " + reason(error);
+  };
+  for (const Log* log : {&w.live_bin, &w.events, &w.settings, &w.patches}) add(log->name(), log->error());
+  add("video of the left eye", w.left.error());
+  add("video of the right eye", w.right.error());
+  return out;
+}
+
+bool Recorder::behind() const noexcept {
+  const Work& w = *work_;
+  return w.words.size() > kWords / 2 || w.left.crowded() || w.right.crowded() || w.live_bin.crowded() || w.patches.crowded();
+}
+
+}  // namespace xeyes

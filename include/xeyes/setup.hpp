@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "xeyes/camera.hpp"
@@ -15,6 +16,9 @@ namespace xeyes {
 ///     setup = 2                  # the arrangement of cameras and lamp; left out, not stated
 ///     number = 14                # of these settings; left out, not stated
 ///     camera = "example.toml"    # the camera's numbers, beside this file. No default
+///     barcode_bit = 0            # how the cameras read the barcode line; left out, the files say "not known"
+///     barcode_inverted = false
+///     barcode_read_at = "start of exposure"
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     [left]
 ///     p4_model = [0.467, -0.618, 0.0, 0.105, 0.0, -0.618]   # an eye's own word goes before the shared one
@@ -24,8 +28,15 @@ struct Setup {
     Settings find;
     Limits judge;
   };
+  /// How the cameras read the sync box's line, for whoever reads the files. Nothing here uses it.
+  struct BarcodeLine {
+    std::optional<std::int64_t> line_bit;  ///< which of the camera's input bits it is
+    std::optional<bool> inverted;          ///< whether that bit is 1 while the line is low
+    std::optional<std::string> read_at;    ///< when in the exposure it is read, in words
+  };
   std::uint16_t setup = 0;
   std::uint32_t number = 0;
+  BarcodeLine barcode;
   std::array<OneEye, 2> eyes;  ///< left, right
 };
 

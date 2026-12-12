@@ -8,6 +8,7 @@ closed licenses also need the PI's yes.
 ## In the programs themselves
 
 - **toml++** (`3.5.1`, pinned by SHA-256) — reads `cameras/<model>.toml` and the tracker's settings file in C++; the design's choice for it. Headers only, used by the source files `src/toml_*`, and its own build is not run. Released 2026-11-22. License: MIT, the text in its `LICENSE`, read from the release archive 2026-12-12; it asks that its notice go with any copy of our programs we give away.
+- **nlohmann/json** (`3.12.0`, pinned by SHA-256) — writes the recording's `.json` and `.jsonl` files; the control messages' msgpack comes from it too (the plan's Task 10). The plan's choice. Headers only, used by `src/record*`, and its own build is not run. Released 2025-04-11. License: MIT, the text in its `LICENSE.MIT`, read from the release archive 2026-12-12. Two of its headers hold others' code under the same license, by their own notices: `detail/conversions/to_chars.hpp` (Florian Loitsch) and `detail/output/serializer.hpp` (Björn Hoehrmann). Their notices go with any copy of our programs we give away, as its own does.
 
 ## To build and test (nothing here ships)
 
@@ -31,7 +32,6 @@ repository, or from PyPI where that is said.
 | Library | For | License |
 |---|---|---|
 | libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
-| nlohmann/json | `.json` and `.jsonl` files, and msgpack for control messages (its own documentation lists MessagePack), so no separate msgpack library | MIT |
 | zstd | Compression after a session, if it wins the test on images | BSD; the same project also offers the GPL, which we would not take |
 | **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
 | A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |

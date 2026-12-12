@@ -50,6 +50,19 @@ TEST(Setup, WhatIsLeftOutIsTheDefaultOrNotStated) {
   EXPECT_EQ(setup.setup, 0);
   EXPECT_EQ(setup.number, 0U);
   EXPECT_EQ(setup.eyes[0].find.shrink, Settings{}.shrink);
+  EXPECT_FALSE(setup.barcode.line_bit || setup.barcode.inverted || setup.barcode.read_at);
+}
+
+TEST(Setup, SaysHowTheBarcodeLineIsRead) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  const auto line = loaded(camera + "barcode_bit = 3\nbarcode_inverted = true\nbarcode_read_at = \"start\"").barcode;
+  EXPECT_EQ(line.line_bit, 3);
+  EXPECT_EQ(line.inverted, true);
+  EXPECT_EQ(line.read_at, "start");
+  EXPECT_NE(why_not(camera + "barcode_bit = \"one\"").find("barcode_bit is not a whole number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "barcode_inverted = 1").find("barcode_inverted is not true or false"), std::string::npos);
+  EXPECT_NE(why_not(camera + "barcode_read_at = 1").find("barcode_read_at is not text"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[left]\nbarcode_bit = 1").find("barcode_bit"), std::string::npos) << "both cameras read one line";
 }
 
 TEST(Setup, ACameraIsBesideTheFile) {

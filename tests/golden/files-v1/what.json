@@ -1,0 +1,42 @@
+{
+ "seconds": 2,
+ "first_pulse": 5000,
+ "video_images": 1,
+ "patches_ms": 500,
+ "eyes": {
+  "left": {
+   "shut_ms": [
+    150,
+    170
+   ],
+   "p4_lost_ms": [
+    330,
+    342
+   ],
+   "dropped_ms": 400,
+   "late_ms": 440
+  },
+  "right": {
+   "shut_ms": [
+    190,
+    210
+   ],
+   "p4_lost_ms": [
+    350,
+    360
+   ],
+   "dropped_ms": 420,
+   "late_ms": 460
+  }
+ },
+ "barcodes": [
+  {
+   "starts_ms": 500,
+   "value": 305419896
+  },
+  {
+   "starts_ms": 1500,
+   "value": 305419897
+  }
+ ]
+}
