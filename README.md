@@ -8,10 +8,11 @@ good, because". The two reflections are P1, from the front of the cornea, and P4
 the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 
 **Status: scaffolded.** The format of the live sample is fixed, in C++ and Python
-(`docs/contracts/live-sample.md`). Nothing finds an eye yet. **No camera is chosen, and nothing here
-has been measured:** every speed and precision in the design is a target. Where the build is lives in
-`docs/CHECKPOINT.md`. The design is `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan
-for the work that needs no hardware `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
+(`docs/contracts/live-sample.md`), and Python draws simulated eye images with known truth. Nothing
+finds an eye yet. **No camera is chosen, and nothing here has been measured:** every speed and
+precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
+`docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware
+`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
 
 It is written from published papers only. No one who writes it opens the source, wiki, README or
 tutorials of OpenIris or OpenIrisDPI: see `CLEANROOM.md`.

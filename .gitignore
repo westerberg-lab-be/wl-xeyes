@@ -17,3 +17,8 @@ dist/
 
 # Plans' ledgers and drafts: working state, never the record
 .superpowers/
+
+# The mutation tools' working files
+.mutate-in-progress.json
+.mutation-map.json
+.coverage*

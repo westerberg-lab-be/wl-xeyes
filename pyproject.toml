@@ -10,11 +10,14 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dynamic = ["version"]
-dependencies = []
+dependencies = [
+  "numpy>=2",    # simulated eyes, the lamp's reach, the reference finder; nothing in a session
+]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8",   # the suite
+  "coverage>=7.10", # tools/mutate.py's map: which tests reach each function
   "pyyaml>=6",   # tests/test_skeleton.py reads wl.yaml
   "cmake>=3.24", # the C++ build, where the system has none
   "ninja",       # the C++ build, where the system has none

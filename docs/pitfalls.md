@@ -15,6 +15,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   labeled by hand.
 - **P4. A half-closed lid still shows a round dark patch.** The published method is fooled by half
   blinks (spike §7.5). *We:* blink marks come from the lids and the pupil's covered edge.
+- **P14. A small spot's brightest pixel depends on where it sits.** At 30 µm per pixel the same P4 is up to
+  1.23 times brighter centered on a pixel than on a corner. *We:* `p4_snr` always means the brightest
+  pixel of the picture at hand, so at one `p4_snr` the light differs a little from place to place.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
@@ -30,6 +33,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   a 100,000-electron well do not belong together. *We:* ask for both numbers in the same mode, at the
   rate we need.
 - **P9. A color camera sees nothing at 850 nm.** It has an infrared-blocking filter. Order the mono.
+- **P15. A cornea is not a ball.** It flattens toward its edge, so P1 falls off it sooner than the simple
+  sum says: 76% of the screen against 83%. *We:* both numbers are written side by side, and an animal
+  gives the real one.
 
 ## In time
 - **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time

@@ -15,6 +15,8 @@ closed licenses also need the PI's yes.
 - **setuptools** (`>=77`) — builds the Python package; 77 for the `license` expression. License: MIT, the `license_expression` PyPI shows for 84.2.1, read 2026-12-12.
 - **pytest** (`>=8`) — the Python tests. License: MIT, the `License-Expression` of the 9.2.0 wheel, read 2026-12-12.
 - **PyYAML** (`>=6`) — a test reads `wl.yaml`. License: MIT, the `License` field of the 6.0.4 wheel, read 2026-12-12.
+- **numpy** (`>=2`) — simulated eyes, the lamp's reach and the reference finder: arrays, random numbers and the Fourier transform, the usual library for them. 2 is the current major version. License: `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`, the `License-Expression` of the 2.5.5 wheel, read 2026-12-12.
+- **coverage** (`>=7.10`) — tells the mutation tool which tests reach each function, so the full check is shorter; 7.10 is the first whose `patch` setting measures the Python programs a test starts, as `tools/suite_progress/coverage.ini` records. License: Apache-2.0, the `License` field of the 7.18.0 wheel, read 2026-12-12.
 - **wl-manifest** (a pinned commit) — checks `wl.yaml` in CI. A lab package.
 
 ## Expected by the plan, not used yet
@@ -24,7 +26,6 @@ repository, or from PyPI where that is said.
 
 | Library | For | License |
 |---|---|---|
-| numpy | Simulated eyes; the reference finder | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` (PyPI, 2.5.5) |
 | libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
 | toml++ | Camera files | MIT |
 | nlohmann/json | `.json` and `.jsonl` files, and msgpack for control messages (its own documentation lists MessagePack), so no separate msgpack library | MIT |
