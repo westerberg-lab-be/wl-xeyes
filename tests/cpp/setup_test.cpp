@@ -1,0 +1,81 @@
+// The settings file of `xeyes-track`.
+#include "xeyes/setup.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace xeyes {
+namespace {
+
+const std::string kCamera = std::string(XEYES_TESTS) + "/../cameras/example.toml";
+
+struct Setup loaded(const std::string& text) {
+  const std::filesystem::path path = std::filesystem::path(testing::TempDir()) / "xeyes_setup_test.toml";
+  std::ofstream(path) << text;
+  return load_setup(path.string());
+}
+
+std::string why_not(const std::string& text) {
+  try {
+    loaded(text);
+  } catch (const CameraError& e) {
+    return e.what();
+  }
+  return "";
+}
+
+TEST(Setup, EachEyeHasTheSharedSettingsAndItsOwn) {
+  const struct Setup setup = loaded("setup = 2\nnumber = 14\ncamera = \"" + kCamera +
+                             "\"\nshrink = 2\np4_edge_mm = 0.2\nspeed_mm_per_ms = 1\n"
+                             "[right]\np4_edge_mm = 0.3\npupil_mm = [2, 7.5]\np4_model = [1, 2, 3, 4, 5, 6]\n");
+  EXPECT_EQ(setup.setup, 2);
+  EXPECT_EQ(setup.number, 14U);
+  const auto& [left, right] = setup.eyes;
+  EXPECT_EQ(left.camera.name, load_camera(kCamera).name);
+  EXPECT_EQ(left.find.shrink, 2);
+  EXPECT_EQ(right.find.shrink, 2);
+  EXPECT_FLOAT_EQ(static_cast<float>(left.judge.p4_edge_mm), 0.2F);
+  EXPECT_FLOAT_EQ(static_cast<float>(right.judge.p4_edge_mm), 0.3F);
+  EXPECT_FLOAT_EQ(static_cast<float>(right.judge.speed_mm_per_ms), 1);
+  EXPECT_FLOAT_EQ(static_cast<float>(right.find.pupil_mm[1]), 7.5F);
+  EXPECT_DOUBLE_EQ(right.find.p4_model[5], 6);
+  EXPECT_DOUBLE_EQ(left.find.p4_model[5], Settings{}.p4_model[5]);
+}
+
+TEST(Setup, WhatIsLeftOutIsTheDefaultOrNotStated) {
+  const struct Setup setup = loaded("[left]\ncamera = \"" + kCamera + "\"\n[right]\ncamera = \"" + kCamera + "\"\n");
+  EXPECT_EQ(setup.setup, 0);
+  EXPECT_EQ(setup.number, 0U);
+  EXPECT_EQ(setup.eyes[0].find.shrink, Settings{}.shrink);
+}
+
+TEST(Setup, ACameraIsBesideTheFile) {
+  const auto beside = std::filesystem::path(testing::TempDir()) / "xeyes_beside.toml";
+  std::filesystem::copy_file(kCamera, beside, std::filesystem::copy_options::overwrite_existing);
+  EXPECT_EQ(loaded("camera = \"xeyes_beside.toml\"").eyes[1].camera.name, load_camera(kCamera).name);
+}
+
+TEST(Setup, NamesWhatItCannotUse) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  EXPECT_NE(why_not("").find("missing: camera, for the left eye"), std::string::npos);
+  EXPECT_NE(why_not("[left]\n" + camera).find("missing: camera, for the right eye"), std::string::npos);
+  EXPECT_NE(why_not("camera = 3").find("camera is not text"), std::string::npos);
+  EXPECT_NE(why_not("camera = \"nowhere.toml\"").find("nowhere.toml"), std::string::npos);
+  EXPECT_NE(why_not(camera + "p4_edge = 1").find("unknown: p4_edge"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[right]\nnumber = 1").find("unknown: right.number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "left = 1").find("left is not a table"), std::string::npos);
+  EXPECT_NE(why_not(camera + "shrink = 2.5").find("shrink: not a whole number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "shrink = \"4\"").find("shrink is not a number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "pupil_mm = [2]").find("pupil_mm takes 2 numbers, not 1"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[left]\npupil_mm = [2, \"b\"]").find("left.pupil_mm is not a number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "setup = 65536").find("setup is not a whole number from 0 to 65535"), std::string::npos);
+  EXPECT_NE(why_not(camera + "number = -1").find("number is not a whole number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "number = 1.0").find("number is not a whole number"), std::string::npos);
+  EXPECT_NE(why_not("a = \n").find("line 1"), std::string::npos);
+}
+
+}  // namespace
+}  // namespace xeyes

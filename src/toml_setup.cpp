@@ -1,0 +1,80 @@
+#include <toml++/toml.hpp>
+
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <set>
+
+#include "setting_names.hpp"
+#include "toml_file.hpp"
+#include "xeyes/setup.hpp"
+
+namespace xeyes {
+namespace {
+
+[[noreturn]] void fail(const std::string& path, const std::string& why) { throw CameraError(path + ": " + why); }
+
+/// A whole number that fits its place in a message; 0, not stated, if the file leaves it out.
+template <class T>
+T stated(const std::string& path, const toml::table& table, std::string_view name) {
+  const toml::node* node = table.get(name);
+  if (!node) return 0;
+  const std::optional<std::int64_t> value = node->is_integer() ? node->value<std::int64_t>() : std::nullopt;
+  if (!value || *value < 0 || *value > std::numeric_limits<T>::max()) {
+    fail(path, std::string(name) + " is not a whole number from 0 to " + std::to_string(std::numeric_limits<T>::max()));
+  }
+  return static_cast<T>(*value);
+}
+
+/// Every setting `table` names, into one eye. A name it does not know is a misspelling.
+void read_into(Setup::OneEye& eye, const std::string& path, const toml::table& table, const std::string& where,
+               const std::set<std::string_view>& others) {
+  const auto known = setting_names(eye.find, eye.judge);
+  for (const auto& [key, node] : table) {
+    const std::string name(key.str());
+    if (others.contains(name)) continue;
+    const auto found = known.find(name);
+    if (found == known.end()) fail(path, "unknown: " + where + name);
+    const toml::array* list = node.as_array();
+    const std::size_t given = list ? list->size() : 1;
+    if (given != found->second.size()) {
+      fail(path, where + name + " takes " + std::to_string(found->second.size()) + " numbers, not " + std::to_string(given));
+    }
+    for (std::size_t k = 0; k < given; ++k) {
+      const toml::node& one = list ? *list->get(k) : node;
+      const std::optional<double> value = one.is_number() ? one.value<double>() : std::nullopt;
+      if (!value) fail(path, where + name + " is not a number");
+      try {
+        found->second[k](&*value);
+      } catch (const std::invalid_argument& e) {
+        fail(path, where + name + ": " + e.what());
+      }
+    }
+  }
+}
+
+}  // namespace
+
+Setup load_setup(const std::string& path) {
+  const toml::table file = parsed_toml(path);
+  Setup out;
+  out.setup = stated<std::uint16_t>(path, file, "setup");
+  out.number = stated<std::uint32_t>(path, file, "number");
+  for (const auto& [at, side] : {std::pair<std::size_t, std::string>{0, "left"}, {1, "right"}}) {
+    const toml::node* node = file.get(side);
+    if (node && !node->is_table()) fail(path, side + " is not a table");
+    const toml::table none;
+    const toml::table& own = node ? *node->as_table() : none;
+    Setup::OneEye& eye = out.eyes[at];
+    read_into(eye, path, file, "", {"setup", "number", "camera", "left", "right"});
+    read_into(eye, path, own, side + ".", {"camera"});
+
+    const toml::node* camera = own.contains("camera") ? own.get("camera") : file.get("camera");
+    if (!camera) fail(path, "missing: camera, for the " + side + " eye");
+    if (!camera->is_string()) fail(path, "camera is not text");
+    eye.camera = load_camera((std::filesystem::path(path).parent_path() / **camera->as_string()).string());
+  }
+  return out;
+}
+
+}  // namespace xeyes

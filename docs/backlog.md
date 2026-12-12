@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-022.**
+**Next free ID: XY-023.**
 
 ## Brainstorms queued for the PI
 
@@ -48,6 +48,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Waiting on another repository
 
+- **XY-022** Take the bridge out of the simulated sessions, so that wl-xcon's own reader is the one tried. — 2026-12-12, [what we ask of wl-xcon](asks/wl-xcon.md#1-the-live-sample-the-designs-5) — waits on: wl-xcon reading the live sample itself
 - **XY-013** wl-sync tests 1000 falling edges a second on its eye frame-time input. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-sync
 - **XY-014** wl-xpreproc restates its sample-count rules in ms, for 1000 a second. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xpreproc
 - **XY-015** wl-xcamacq moves the behavior cameras, lamps and filters to 940 nm. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xcamacq

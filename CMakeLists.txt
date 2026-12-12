@@ -12,9 +12,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(XEYES_SANITIZE "Build with the address and undefined-behavior sanitizers" OFF)
+option(XEYES_SANITIZE_THREADS "Build with the thread sanitizer" OFF)
 if(XEYES_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all)
   add_link_options(-fsanitize=address,undefined)
+endif()
+
+if(XEYES_SANITIZE_THREADS)
+  add_compile_options(-fsanitize=thread)
+  add_link_options(-fsanitize=thread)
 endif()
 
 include(FetchContent)
@@ -29,8 +35,10 @@ FetchContent_MakeAvailable(tomlplusplus)
 
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/finder.cpp src/live.cpp
-  src/toml_camera.cpp src/validity.cpp src/version.cpp)
+  src/pair.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
+find_package(Threads REQUIRED)
+target_link_libraries(xeyes PUBLIC Threads::Threads)
 target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
 # No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,
 # and from numpy's.
@@ -42,6 +50,11 @@ add_executable(xeyes_find src/xeyes_find.cpp)
 set_target_properties(xeyes_find PROPERTIES OUTPUT_NAME xeyes-find)
 target_link_libraries(xeyes_find PRIVATE xeyes)
 target_compile_options(xeyes_find PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+add_executable(xeyes_track src/xeyes_track.cpp)
+set_target_properties(xeyes_track PROPERTIES OUTPUT_NAME xeyes-track)
+target_link_libraries(xeyes_track PRIVATE xeyes)
+target_compile_options(xeyes_track PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -58,7 +71,8 @@ if(BUILD_TESTING)
 
   add_executable(xeyes_tests
     tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/finder_test.cpp
-    tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
+    tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
+    tests/cpp/track_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

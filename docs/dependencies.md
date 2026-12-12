@@ -7,7 +7,7 @@ closed licenses also need the PI's yes.
 
 ## In the programs themselves
 
-- **toml++** (`3.5.1`, pinned by SHA-256) — reads `cameras/<model>.toml` in C++; the design's choice for it. Headers only, used by one source file, and its own build is not run. Released 2026-11-22. License: MIT, the text in its `LICENSE`, read from the release archive 2026-12-12; it asks that its notice go with any copy of our programs we give away.
+- **toml++** (`3.5.1`, pinned by SHA-256) — reads `cameras/<model>.toml` and the tracker's settings file in C++; the design's choice for it. Headers only, used by the source files `src/toml_*`, and its own build is not run. Released 2026-11-22. License: MIT, the text in its `LICENSE`, read from the release archive 2026-12-12; it asks that its notice go with any copy of our programs we give away.
 
 ## To build and test (nothing here ships)
 

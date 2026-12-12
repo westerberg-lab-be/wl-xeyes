@@ -10,7 +10,8 @@ the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 **Status: scaffolded.** The format of the live sample is fixed, in C++ and Python
 (`docs/contracts/live-sample.md`), and so is the raw video record. Python draws simulated eye images with
 known truth, and simulated cameras play them. The finder finds pupil, P1 and P4 in them, and says when not to
-be believed; nothing runs it on a camera yet. How the two gaze signals join, and a quick rule for a saccade's
+be believed. The program, `xeyes-track`, runs it on two simulated cameras, pairs the eyes and sends the samples, and
+wl-xcon's simulated session has been played through it. How the two gaze signals join, and a quick rule for a saccade's
 start, are fixed in `docs/contracts/joining.md`. **No camera is chosen, and the finder has seen no real eye:**
 every speed and precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware

@@ -29,7 +29,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   against the lid to each side of it.
 - **P20. Near P1 there is no P4.** Where the eye looks so that the two lie within 0.4 mm, about 3° around one place in the
   simulated person's gaze (5° right, 10° down), the precise signal is gone for as long as it looks there. *We:* P4
-  lost, coarse kept. Where that place is depends on lamp, camera and animal, so calibration must show it.
+  lost, coarse kept. Where that place is depends on lamp, camera and animal, so calibration must show it. Through the whole program
+  (2026-12-12) it runs from about 3 to 9° right and from 8 to 14° down: an answer to an object there is lost signal, and
+  wl-xcon ends that trial.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
@@ -57,6 +59,10 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P12. A laptop's speed is not a rig's.** *We:* each measurement record names its machine.
 - **P17. A few scattered misses can cost most of the signal.** Each P4 missed means 50 ms on coarse, so at 1000/s misses
   in 1% of images leave 40% of samples coarse. *We:* count the samples on coarse, not only the misses.
+
+- **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
+  counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
+  starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
 
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script

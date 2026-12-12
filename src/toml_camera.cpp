@@ -3,9 +3,9 @@
 #include <array>
 #include <cmath>
 #include <set>
-#include <sstream>
 #include <type_traits>
 
+#include "toml_file.hpp"
 #include "xeyes/camera.hpp"
 
 namespace xeyes {
@@ -51,21 +51,10 @@ class Values {
   std::set<std::string> asked_;
 };
 
-toml::table parsed(const std::string& path) {
-  try {
-    return toml::parse_file(path);
-  } catch (const toml::parse_error& e) {
-    std::ostringstream why;
-    why << path << ": " << e.description();
-    if (e.source().begin) why << ", line " << e.source().begin.line;
-    throw CameraError(why.str());
-  }
-}
-
 }  // namespace
 
 CameraFacts load_camera(const std::string& path) {
-  const toml::table table = parsed(path);
+  const toml::table table = parsed_toml(path);
   Values values(path, table);
   CameraFacts facts;
   values.read("name", facts.name);

@@ -385,9 +385,13 @@ a failure with `WLXE_REQUIRE_XCON=1`). Modify `ci.yml`: the push's one job check
 `calibration.fit_eye` as they are on its `main`. **Produces:**
 - `Pair(wait = 500'000 ns)`: `offer(eye, pulse, mid_ns, EyeSample) -> std::optional<Sample>`, `tick(now) -> std::optional<Sample>`.
   An eye not there in time is marked "late" (its image exists) or "no image". Its later measurement goes to the file only.
+  (*As built:* `offer` also takes the time it was ready and the barcode; `arrived`, `gone`, `due`, `holds` and `late` are new.)
 - `Sender(address, repeat = 4)`: `send(const Sample&, sent_ns)`, never blocks; a full socket is counted.
+  (*As built:* it is also given the header every message starts with; `new_run(run)` when the pulse count starts over.)
 - `xeyes-track --left CAM --right CAM --settings FILE --to HOST:PORT [--clock real|stepped]`, where CAM is `sim:FILE`,
   `file:PATH` or `push:SOCKET`. Until Task 7, times are this PC's and flag bit 1 is 0.
+  (*As built:* the path itself is the library's `Tracker(left, right, sender, run, options)`, `include/xeyes/track.hpp`, and the
+  settings file is read by `load_setup`, `setup.hpp`. `--clock stepped` runs in step: the next image is asked for once the last one's sample is sent.)
 - `bridge.Bridge(listen, answer)`: takes our messages, and answers wl-xcon's poll with the newest sample in the message its
   `eye.parse` reads. P1 and P4 = P1 − fine and the pupil = P1 + coarse, in px; a lost eye's numbers NaN; and the calibration
   block's per-eye `"Validity"` object. Both forms of `eye.parse` read it: today's, which loses the whole sample when one eye
@@ -395,6 +399,7 @@ a failure with `WLXE_REQUIRE_XCON=1`). Modify `ci.yml`: the push's one job check
 - `xconsim.ImagedEye(camera, seed, **simeye_settings)`, a `simeye.Eye` whose `poll(at)` draws both eyes' images where it
   looks, pushes them, and returns what `UdpSource` then reads. `xconsim.calibrate(eye) -> Mapping`: nine dots, wl-xcon's own fit.
   wl-xcon's simulated world reads the constant `simeye.MAPPING`; the harness puts this map in its place for the run, and puts it back.
+  (*As built:* `ImagedEye` is also given `program=`, where `xeyes-track` is; `through(mapping)` is that change of map, and `play` runs a session.)
 
 **Tests**
 - `test_looking_right_and_up_reads_right_and_up`: at (5°, 3°), through images, program, bridge and wl-xcon's map: within 0.1° of it, signs included.
