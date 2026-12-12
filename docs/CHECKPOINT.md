@@ -26,8 +26,12 @@ nothing has been measured.**
 - **Task 5 is built: the program, `xeyes-track`.** Pictures from two cameras in, one sample a pulse out
   (`include/xeyes/track.hpp`: five threads; `pair.hpp`, `send.hpp`, `setup.hpp`). wl-xcon's simulated session has run
   through it: its simulated animal's gaze is drawn as pictures, found, sent, and read by wl-xcon through a bridge
-  (`wl_xeyes/xconsim.py`, `bridge.py`, test tools both), with the outcomes wl-xcon's own simulation gives. A sample's time is
-  still this PC's time of arrival, and says so (Task 7). Nothing is written to disk yet (Task 6).
+  (`wl_xeyes/xconsim.py`, `bridge.py`, test tools both), with the outcomes wl-xcon's own simulation gives. Nothing is written to disk yet (Task 6).
+- **Task 7 is built: the rig's time on every sample, and its error.** `include/xeyes/clock.hpp`; the rules, and when a time is a
+  promise, are `docs/contracts/time-messages.md`. `xeyes-track --time HOST:PORT` asks the rig; `python -m wl_xeyes.timepeer` stands in for it. Two
+  things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
+  a bench can give (XY-024). Tried on simulated clocks. The three cable tools have run on loopback only; how to run them
+  between two PCs is in `docs/measurements/README.md` (XY-023).
 - **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
   `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
   simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
@@ -47,11 +51,11 @@ nothing has been measured.**
 - **`pytest -q` leaves out tests marked `long`**: the finder's and the joining's whole statistical runs. The full
   check adds them: `pytest -q -m "long or not long"`.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered; wl-xcon's two parts have not been sent yet.
+  answered; wl-xcon's three parts and wl-stack's have not been sent yet.
 
 ## What is next
 
-**Phase B: Task 6 (the files) and Task 7 (the two PCs' clocks).** The builders' clean-room limits differ: read the
+**Phase B: Task 6 (the files), then Task 8.** The builders' clean-room limits differ: read the
 plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
@@ -64,7 +68,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    pupil (3.4 mm) P4 over 44% of the gaze within 10°, not 87%. The camera's steep angle, 35° below, is the
    cause. A scratch run of the same trace gives 89% and 90% with camera and lamp side by side, both 25° below.
 2. **Which lab PCs may the 8-hour writing test and the two-PC delay test use, and when?** The plan's
-   last section has the choices. It holds up nothing before Tasks 7 and 8.
+   last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run.
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`), before Task 6.
 4. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

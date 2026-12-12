@@ -1,0 +1,300 @@
+// xeyes-measure: both ends of the cable, for tools/measure_clock.py, measure_path.py and measure_transport.py.
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cinttypes>
+#include <cmath>
+#include <csignal>
+#include <cstdio>
+#include <exception>
+#include <map>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "bytes.hpp"
+#include "udp.hpp"
+#include "xeyes/clock.hpp"
+#include "xeyes/setup.hpp"
+#include "xeyes/track.hpp"
+
+namespace {
+
+using namespace std::chrono_literals;
+using xeyes::ByteReader;
+using xeyes::ByteWriter;
+
+constexpr const char* kUsage =
+    "xeyes-measure rig   --at HOST:PORT\n"
+    "    The rig's end, until SIGINT: answers time messages from this PC's monotonic clock, says when each sample\n"
+    "    came, and sends every other message back as it is.\n"
+    "xeyes-measure clock --rig HOST:PORT --seconds N\n"
+    "    Asks the time ten times a second. A row for each answer: the four times, then what the answers before it\n"
+    "    said of the rig's clock at that moment (its time, the error, trusted 0 or 1).\n"
+    "xeyes-measure path  --rig HOST:PORT --seconds N --settings FILE --left FILE --right FILE\n"
+    "    The tracker, on two raw videos in memory, sending to the rig. A row for each sample the rig said it got: pulse;\n"
+    "    ns from the image in memory until there; ns from both eyes measured until there; the rig's clock's error.\n"
+    "xeyes-measure udp   --rig HOST:PORT --messages N --bytes N\n"
+    "    There and back, one at a time, 1000 a second. A row for each that came back: ns.\n"
+    "\n"
+    "Rows go to stdout, what was lost to stderr.\n";
+
+constexpr std::array kReceipt{std::byte{'X'}, std::byte{'E'}, std::byte{'R'}, std::byte{'C'}};
+constexpr std::size_t kReceiptBytes = 40;
+
+volatile std::sig_atomic_t asked_to_stop = 0;
+
+std::int64_t now() { return xeyes::real_clock().now(); }
+
+/// Whether something is there to read within so long.
+bool there(int socket, std::int64_t longest_ns) {
+  pollfd one{socket, POLLIN, 0};
+  return poll(&one, 1, static_cast<int>(std::clamp<std::int64_t>(longest_ns / 1'000'000 + 1, 0, 1'000))) > 0;
+}
+
+int rig(const std::string& at) {
+  const std::size_t colon = at.rfind(':');
+  if (colon == std::string::npos) throw std::invalid_argument(at + ": not HOST:PORT");
+  addrinfo wanted{};
+  wanted.ai_family = AF_INET;
+  wanted.ai_socktype = SOCK_DGRAM;
+  wanted.ai_flags = AI_PASSIVE;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(at.substr(0, colon).c_str(), at.substr(colon + 1).c_str(), &wanted, &found) != 0) {
+    throw std::invalid_argument(at + ": no address of this PC");
+  }
+  const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> owner(found, freeaddrinfo);
+  const xeyes::Descriptor end(socket(AF_INET, SOCK_DGRAM, 0));
+  if (!end || bind(end.get(), found->ai_addr, found->ai_addrlen) != 0) throw std::invalid_argument(at + ": cannot be listened at");
+  sockaddr_in own{};
+  socklen_t own_size = sizeof own;
+  getsockname(end.get(), reinterpret_cast<sockaddr*>(&own), &own_size);
+  std::printf("listening at port %d\n", ntohs(own.sin_port));
+  std::fflush(stdout);
+
+  std::vector<std::byte> bytes(65'536);
+  while (!asked_to_stop) {
+    if (!there(end.get(), 100'000'000)) continue;
+    sockaddr_in from{};
+    socklen_t size = sizeof from;
+    const ssize_t got = recvfrom(end.get(), bytes.data(), bytes.size(), 0, reinterpret_cast<sockaddr*>(&from), &size);
+    const std::int64_t came = now();
+    if (got < 0) continue;
+    const auto data = std::span(bytes).first(static_cast<std::size_t>(got));
+    const auto back = [&](std::span<const std::byte> what) {
+      [[maybe_unused]] const ssize_t sent = sendto(end.get(), what.data(), what.size(), 0, reinterpret_cast<const sockaddr*>(&from), size);
+    };
+    if (auto question = xeyes::unpack_time(data)) {
+      question->received = came;
+      question->answered = now();
+      back(pack(*question));
+    } else if (const auto message = xeyes::live::unpack(data)) {
+      const xeyes::live::Sample& sample = message->samples[0];
+      std::array<std::byte, kReceiptBytes> receipt{};
+      ByteWriter to(receipt.data());
+      to.put(kReceipt);
+      to.put(std::uint32_t{sample.flags});
+      to.put(sample.pulse);
+      to.put(sample.mid_ns);
+      to.put(came);
+      to.put(std::int64_t{sample.error_ns});
+      back(receipt);
+    } else {
+      back(data);
+    }
+  }
+  return 0;
+}
+
+int clock(const std::string& rig, double seconds) {
+  const xeyes::Descriptor end(xeyes::connected_udp(rig));
+  xeyes::ClockPair clocks;
+  std::uint32_t sequence = 0, lost = 0;
+  std::array<std::byte, 64> bytes;
+  const std::int64_t start = now();
+  for (std::int64_t next = start; !asked_to_stop && static_cast<double>(next - start) < seconds * 1e9; next += 100'000'000) {
+    xeyes::real_clock().wait_until(next);
+    const xeyes::TimeMessage question{++sequence, now(), 0, 0};
+    const auto packed = pack(question);
+    [[maybe_unused]] const ssize_t sent = send(end.get(), packed.data(), packed.size(), 0);
+    bool answered = false;
+    while (!answered && now() < next + 90'000'000) {
+      if (!there(end.get(), next + 90'000'000 - now())) continue;
+      const ssize_t got = recv(end.get(), bytes.data(), bytes.size(), MSG_DONTWAIT);
+      const std::int64_t t3 = now();
+      const auto answer = got < 0 ? std::nullopt : xeyes::unpack_time(std::span(bytes).first(static_cast<std::size_t>(got)));
+      if (!answer || answer->sequence != sequence) continue;
+      answered = true;
+      const xeyes::RigTime said = clocks.rig_time(t3);
+      std::printf("%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %d\n", answer->sent, answer->received,
+                  answer->answered, t3, said.ns, said.error_ns, said.trusted);
+      clocks.offer(answer->sent, answer->received, answer->answered, t3);
+    }
+    lost += !answered;
+  }
+  std::fprintf(stderr, "asked %u, no answer within 90 ms to %u\n", sequence, lost);
+  return 0;
+}
+
+std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const xeyes::CameraFacts& facts) {
+  xeyes::FileCamera file(path, false, facts);
+  file.open();
+  file.arm();
+  std::vector<std::vector<std::uint8_t>> images;
+  for (;;) {
+    const xeyes::Next next = file.next(0ns);
+    const auto* image = std::get_if<xeyes::Image>(&next);
+    if (!image) return images;
+    images.emplace_back(image->pixels.begin(), image->pixels.end());
+  }
+}
+
+int path(const std::string& rig, double seconds, const std::string& settings, const std::array<std::string, 2>& videos) {
+  const xeyes::Setup setup = xeyes::load_setup(settings);
+  const double rate_hz = setup.eyes[0].camera.rate_hz;
+  const auto images = static_cast<std::uint64_t>(std::llround(seconds * rate_hz));
+  const std::int64_t exposure = std::llround(setup.eyes[0].camera.exposure_ms * 1e6);
+
+  /// Each pulse's times, ours: both images in memory, both eyes measured.
+  struct Times {
+    std::atomic<std::int64_t> arrived{0}, ready{0};
+  };
+  std::vector<Times> times(images);
+  std::array<xeyes::TrackedEye, 2> eyes;
+  for (std::size_t k = 0; k < 2; ++k) {
+    xeyes::CameraFacts facts = setup.eyes[k].camera;
+    facts.image_delay = {-exposure, -exposure};  // simulated: there as its exposure starts
+    eyes[k] = {std::make_unique<xeyes::SimCamera>(facts, all_images(videos[k], facts), rate_hz, xeyes::Faults{.die_at = images}), setup.eyes[k].find,
+               setup.eyes[k].judge};
+  }
+  const int cable = xeyes::connected_udp(rig);  // the sender's
+  const xeyes::Descriptor receipts(dup(cable));
+  xeyes::RigClock rig_clock(rig);
+  const auto latest = [](std::atomic<std::int64_t>& at, std::int64_t ns) {
+    std::int64_t was = at.load();
+    while (was < ns && !at.compare_exchange_weak(was, ns)) {
+    }
+  };
+  xeyes::Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<xeyes::Sender>(cable, xeyes::live::Message{}), 1,
+                         {.rig_time = &rig_clock.map(), .after_finding = [&](const xeyes::ImageHeader& header) {
+                            latest(times[header.pulse].arrived, header.arrived_ns);
+                            latest(times[header.pulse].ready, now());
+                          }});
+
+  struct Row {
+    std::uint64_t pulse;
+    std::int64_t from_image, from_ready, error;
+  };
+  std::vector<Row> rows;
+  rows.reserve(images);
+  std::uint64_t came = 0, no_promise = 0;
+  std::atomic<bool> over{false};
+  std::thread reading([&] {
+    std::array<std::byte, kReceiptBytes> bytes;
+    while (!over) {
+      if (!there(receipts.get(), 100'000'000)) continue;
+      if (recv(receipts.get(), bytes.data(), bytes.size(), MSG_DONTWAIT) != static_cast<ssize_t>(kReceiptBytes)) continue;
+      ByteReader from(bytes.data());
+      auto magic = kReceipt;
+      std::uint32_t flags = 0;
+      std::uint64_t pulse = 0;
+      std::int64_t mid = 0, received = 0, error = 0;
+      from.get(magic), from.get(flags), from.get(pulse), from.get(mid), from.get(received), from.get(error);
+      if (magic != kReceipt || pulse >= images) continue;
+      ++came;
+      if (!(flags & xeyes::live::kClockTrusted)) {
+        ++no_promise;
+        continue;
+      }
+      const std::int64_t in_memory = mid - exposure / 2;  // the rig's clock
+      rows.push_back({pulse, received - in_memory, received - in_memory - (times[pulse].ready - times[pulse].arrived), error});
+    }
+  });
+  rig_clock.start();
+  tracker.start();
+  while (!tracker.wait(100ms)) {
+    if (asked_to_stop) tracker.stop();
+  }
+  std::this_thread::sleep_for(300ms);  // the last receipts
+  over = true;
+  reading.join();
+  rig_clock.stop();
+  for (const Row& row : rows) {
+    std::printf("%" PRIu64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", row.pulse, row.from_image, row.from_ready, row.error);
+  }
+  const auto counts = tracker.counts();
+  std::fprintf(stderr, "samples sent %" PRIu64 ", receipts %" PRIu64 ", before the rig's time was trusted %" PRIu64 ", images too late %" PRIu64 " and %" PRIu64 "\n",
+               counts.send.sent, came, no_promise, counts.eyes[0].late, counts.eyes[1].late);
+  return 0;
+}
+
+int udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
+  if (size < 8 || size > 1'400) throw std::invalid_argument("--bytes is not 8 to 1400");
+  const xeyes::Descriptor end(xeyes::connected_udp(rig));
+  std::vector<std::byte> bytes(size), back(size + 1);
+  std::uint64_t lost = 0;
+  std::int64_t next = now();
+  for (std::uint64_t k = 1; k <= messages && !asked_to_stop; ++k, next = std::max(next + 1'000'000, now())) {
+    xeyes::real_clock().wait_until(next);
+    ByteWriter(bytes.data()).put(k);
+    const std::int64_t start = now();
+    [[maybe_unused]] const ssize_t sent = send(end.get(), bytes.data(), bytes.size(), 0);
+    std::optional<std::int64_t> took;
+    while (!took && now() < start + 100'000'000) {
+      if (!there(end.get(), 10'000'000)) continue;
+      const ssize_t got = recv(end.get(), back.data(), back.size(), MSG_DONTWAIT);
+      const std::int64_t came = now();
+      std::uint64_t which = 0;
+      if (got == static_cast<ssize_t>(size)) ByteReader(back.data()).get(which);
+      if (which == k) took = came - start;
+    }
+    if (took) {
+      std::printf("%" PRId64 "\n", *took);
+    } else {
+      ++lost;
+    }
+  }
+  std::fprintf(stderr, "messages %" PRIu64 ", not back within 100 ms %" PRIu64 "\n", messages, lost);
+  return 0;
+}
+
+int run(std::span<char*> args) {
+  std::signal(SIGINT, [](int) { asked_to_stop = 1; });
+  std::signal(SIGTERM, [](int) { asked_to_stop = 1; });
+  const std::string what = args.size() > 1 ? args[1] : "";
+  const std::map<std::string, std::vector<std::string>> all{{"rig", {"--at"}},
+                                                            {"clock", {"--rig", "--seconds"}},
+                                                            {"path", {"--rig", "--seconds", "--settings", "--left", "--right"}},
+                                                            {"udp", {"--rig", "--messages", "--bytes"}}};
+  std::map<std::string, std::string> given;
+  for (std::size_t k = 2; k + 1 < args.size(); k += 2) given[args[k]] = args[k + 1];
+  const auto wanted = all.find(what);
+  const bool whole = wanted != all.end() && args.size() == 2 + 2 * wanted->second.size() &&
+                     std::all_of(wanted->second.begin(), wanted->second.end(), [&](const std::string& name) { return given.contains(name); });
+  if (!whole) {
+    std::fputs(kUsage, stderr);
+    return 2;
+  }
+  if (what == "rig") return rig(given["--at"]);
+  if (what == "clock") return clock(given["--rig"], std::stod(given["--seconds"]));
+  if (what == "udp") return udp(given["--rig"], std::stoull(given["--messages"]), std::stoul(given["--bytes"]));
+  return path(given["--rig"], std::stod(given["--seconds"]), given["--settings"], {given["--left"], given["--right"]});
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    return run(std::span(argv, static_cast<std::size_t>(argc)));
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "xeyes-measure: %s\n", e.what());
+    return 1;
+  }
+}

@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-024.**
+**Next free ID: XY-026.**
 
 ## Brainstorms queued for the PI
 
@@ -35,7 +35,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Debt
 
-- **XY-023** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
+- **XY-025** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
 
 ## Needs the rig
 
@@ -47,6 +47,9 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-010** Measure what lossless compression saves on real eye images. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: a bench camera
 - **XY-011** Make the cardboard mock-up of the lamp between screen and camera lens, and of its beam past the stereoscope's near mirror. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a person at the rig's measurements
 - **XY-012** Find out whether OpenIris can read our video, or we its, from a separate session. — 2026-12-12, [design §8](superpowers/specs/2026-12-12-wl-xeyes-design.md#8-passing-ours-against-openiris) — waits on: the Blackfly pair
+
+- **XY-023** Run the three cable measurements between two Linux PCs: the rig's clock, the path and the transport. — 2026-12-12, [how to](measurements/README.md#between-two-pcs) — waits on: two Linux PCs and a cable, which the PI chooses
+- **XY-024** Measure how long an image takes from the end of its exposure to memory, at least and at most, and write it in the camera's file. Until then no time is promised. — 2026-12-12, [the contract](contracts/time-messages.md#how-the-cameras-clock-is-found) — waits on: a bench camera and a light pulse of known time
 
 ## Waiting on another repository
 
