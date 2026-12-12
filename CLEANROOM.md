@@ -36,6 +36,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 |---|---|---|---|
 | The session that wrote the design | 2026-12-12 | Papers; wl-xcon's `eye.py`; the spike | Wrote no code |
 | The session that set up this repository and wrote the plan | 2026-12-12 | The design and studies; the spike; wl-xcon's `eye.py`; the first 40 lines of `openiris-dpi.md`; wl-xpreproc's `ohdpi.py`. No OpenIris page or repository | Writes no finder, validity or simulated-eye code. The plan's Task 3 is drawn from the design's §4.3-4.4 and the table below |
+| The builder of the plan's Task 1, the live sample | 2026-12-12 | The design; Task 1 of wl-xcon's calibration-block plan, for the names of its reasons; it quotes a few field names of the message wl-xcon reads. None of the files above, and no OpenIris page or repository | Wrote the live sample's format and code, with nothing from that message |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -49,6 +50,7 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | The ellipse through the edge points: direct least squares | Fitzgibbon, Pilu and Fisher 1999, in Halir and Flusser's 1998 form | The spike's session, 2026-09-27 |
 | Predict P4's place from P1 and the pupil's center with a small per-animal model | Ours | 2026-12-12 |
 | Every validity rule, the blink rule included | Ours; the 50 ms and 80 ms pads are wl-xpreproc's | 2026-12-12 |
+| The live sample's layout, its marks and its rules (`docs/contracts/live-sample.md`) | Ours, from the design's §5. **Nothing here comes from OpenIris's message** | The plan's Task 1, 2026-12-12 |
 | The simulated eye's noise and P4 jitter | The spike, §7b.8 | 2026-12-12 |
 
 ## Exposures

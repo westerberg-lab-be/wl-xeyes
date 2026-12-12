@@ -4,22 +4,23 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 
 ## Where the build is (2026-12-12)
 
-**The repository exists and holds its skeleton.** The PI approved the design that day ("Approve it").
-A C++20 library with one function (`xeyes::version`), a Python package that imports, and their tests.
-Nothing finds an eye yet. **No camera is chosen, nothing is ordered, nothing has been measured.**
+**The skeleton, and the live sample's format (the plan's Task 1).** What goes to wl-xcon is fixed byte by
+byte: `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python
+(`wl_xeyes/live.py`), with golden files both read (`tests/golden/live-v1/`) and the reader wl-xcon's is
+judged by. Nothing finds an eye yet. **No camera is chosen, nothing is ordered, nothing has been measured.**
 
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
   `docs/decisions.md`. The four studies behind it: `docs/research/`.
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
-- **Built and tested by hand** on a development Mac (Apple clang 21, Python 3.13) and in an Ubuntu
-  24.04 container (arm64) with CI's own steps: g++, g++ with the sanitizers, clang++, and pytest. GitHub
-  has not run the workflows yet.
+- **pytest needs the C++ built first**, in `build/` or where `XEYES_BUILD` says: it runs C++'s reading of
+  each message beside Python's (`xeyes_live_echo`).
+- **What we ask of the neighbors:** `docs/asks/`. Nothing has been sent yet.
 
 ## What is next
 
-The plan for the work that needs no hardware is written and not started:
-`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`, 13 tasks. **Tasks 1 (sample format), 2
-(simulated eyes) and 4 (simulated camera) can start now, side by side.** Task 3 (finder) follows 2, and
+The plan for the work that needs no hardware:
+`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`, 13 tasks, on branch `build-1`. **Task 1 is
+done. Tasks 2 (simulated eyes) and 4 (simulated camera) need nothing from it.** Task 3 (finder) follows 2, and
 Task 5 gives the first full simulated session read by wl-xcon. Its builders' clean-room limits differ by
 task: read the plan's Global Constraints first.
 

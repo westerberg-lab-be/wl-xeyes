@@ -1,0 +1,119 @@
+# The live sample, byte by byte (format version 1)
+
+What an eye tracker sends wl-xcon for every image pulse: both eyes, when, and an honest "good" or "not
+good, because". wl-xeyes fills it, and so does wl-xcon's adapter for OpenIris. **wl-xcon owns this format
+once it adopts it; until then this file governs.**
+
+- Written by `pack` and read by `unpack`, in C++ (`include/xeyes/live.hpp`) and Python
+  (`wl_xeyes/live.py`). Both accept and refuse the same bytes.
+- Examples: `tests/golden/live-v1/`, each as `<name>.bin` and as `<name>.json` (the same values by
+  name, NaN as `null`). `tools/make_golden.py` writes them; `--check` compares.
+- The tables below are read by `tests/test_live.py`. A table and the code cannot disagree.
+- Ours, from the design's §5. Nothing here comes from OpenIris's message.
+
+## The message
+
+One header, then 1 to 5 samples, **newest first**: 48 + 136 × samples bytes, 184 to 728. Little-endian,
+no padding beyond what is shown. `f32` is IEEE 754 single precision. One message is one UDP datagram.
+
+A tracker sends one message for each new sample, with the 4 samples before it, so up to 4 messages lost
+in a row cost nothing.
+
+### Header, 48 bytes
+
+| Offset | Type | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 bytes | | `XEYE` |
+| 4 | u16 | | format version, 1 |
+| 6 | u8 | | samples in this message, 1-5 |
+| 7 | u8 | `tracker` | 1 wl-xeyes, 2 OpenIris through wl-xcon's adapter |
+| 8, 10, 12 | 3 × u16 | `version` | the tracker's program version; 0.0.0 not stated |
+| 14 | u16 | `setup` | setup number; 0 not stated |
+| 16 | u32 | `settings` | settings number; 0 not stated |
+| 20 | u32 | `run` | run number, drawn at random when the program starts, so a reader sees a restart |
+| 24 | u16 | `rate_hz` | images per second, as set; 0 not stated |
+| 26 | u16 | | reserved |
+| 28, 32 | 2 × f32 | `um_per_px` | µm at the eye per pixel, left, right; NaN not stated |
+| 36 | u32 | | reserved |
+| 40 | i64 | `sent_ns` | time sent, ns, on the rig's clock |
+
+### Sample, 136 bytes
+
+| Offset | Type | Field | Meaning |
+|---|---|---|---|
+| 0 | u64 | `pulse` | pulse count |
+| 8 | i64 | `mid_ns` | middle of the exposure, ns, on the rig's clock |
+| 16 | u32 | `error_ns` | that time's error, ± ns; 4294967295 unknown |
+| 20 | u16 | `gap` | pulses with no sample since the last one; stops at 65535 |
+| 22 | u8 | `barcode` | barcode line: 0 low, 1 high, 2 unknown |
+| 23 | u8 | `flags` | bit 0, the two eyes are in step, so vergence may be used; bit 1, the clock is trusted; bit 2, the time is arrival time |
+| 24 | eye | `left` | left eye, 56 bytes |
+| 80 | eye | `right` | right eye, 56 bytes |
+
+### Eye, 56 bytes
+
+| Offset | Type | Field | Meaning |
+|---|---|---|---|
+| 0 | u8 | `fine_mark` | mark of the fine signal |
+| 1 | u8 | `coarse_mark` | mark of the coarse signal |
+| 2 | u8 | `said_by` | who says so: 1 measured, 2 inferred |
+| 3 | u8 | `lamp` | lamp number; 1 |
+| 4, 8 | 2 × f32 | `fine` | P1 − P4, x and y, px |
+| 12, 16 | 2 × f32 | `coarse` | pupil − P1, x and y, px |
+| 20 | f32 | `fine_confidence` | 0 to 1 |
+| 24 | f32 | `coarse_confidence` | 0 to 1 |
+| 28 | f32 | `pupil_mm` | pupil, long axis, mm |
+| 32 | f32 | `lid_upper_mm` | upper lid from the pupil's center, mm, up positive |
+| 36 | f32 | `lid_lower_mm` | lower lid from the pupil's center, mm, up positive |
+| 40 | f32 | `torsion_deg` | torsion, degrees; NaN until built |
+| 44, 48 | 2 × f32 | `p1` | P1, x and y, px |
+| 52 | u32 | | reserved |
+
+**Marks:** 0 good, 1 blink, 2 P1 lost, 3 P4 lost, 4 pupil lost, 5 late, 6 not believable, 7 no image.
+
+## What the values mean
+
+- **The rig's clock** is the clock wl-xcon passes to its tracker's `poll(at)`, throughout. `at` is in
+  seconds; here it is whole nanoseconds.
+- **Pixels** are full-sensor pixels, x right, y **down**, a pixel's center at an integer. `um_per_px`
+  turns them into µm at the eye. Lids are in mm and **up** positive.
+- **P1 travels too**, so a reader can rebuild P4 (`p1 − fine`) and the pupil's center (`p1 + coarse`).
+- **The pulse count only rises within a run.** A tracker whose count starts over draws a new run number.
+- **NaN means not measured, or not stated.** A NaN is always written `00 00 c0 7f`.
+
+## What is refused
+
+By `pack` and by `unpack` alike (Python raises `FormatError`; C++'s `pack` returns 0 and writes nothing,
+its `unpack` returns nothing). A message is taken whole or refused whole.
+
+1. A wrong magic, another format version, a count of samples outside 1-5, or a length that is not
+   exactly the count's.
+2. A number outside its list: `tracker`, `barcode`, a mark, `said_by`; and lamp 0.
+3. Samples that are not newest first, each with a smaller pulse count than the one before it.
+4. **A mark other than 0 beside a number.** Its two numbers are NaN and its confidence 0.
+5. **A 0 mark without one.** Its two numbers are finite.
+6. A confidence outside 0 to 1.
+7. **Blink, P1 lost, late or no image on one signal while the other is good,** or beside a P1 position.
+   They concern the whole eye. Losing P4 leaves coarse good; losing the pupil leaves fine good.
+8. **An inferred blink.** Only a tracker that measured one says "blink".
+9. An infinite number anywhere, or a `um_per_px` that is not above 0.
+
+**Ignored when read, written 0:** every reserved byte, and bits 3-7 of `flags`. `pack` refuses those bits.
+
+## Reading it
+
+`wl_xeyes.live.Reader` is the reference. It gives each sample once, oldest first, and counts:
+- `lost`: the pulses between the samples it gave for which none came. A sample's `gap` says how many of
+  those just before it the tracker itself had no sample for; the rest were lost on the way.
+- `restarts`: new run numbers after the first. The count starts over with the run, and no pulse is
+  counted lost across it.
+
+It only goes forward. A message of the run before, arriving after the new run's first, is dropped. So is
+an old message of this run, and a pulse already counted lost stays lost. A refused message raises and
+changes nothing.
+
+## Changing it
+
+Any change to a size, an offset, a list or a meaning takes a new format version, new golden files in a
+new directory, and the agreement of every reader. Putting a reserved byte to use takes one as well, unless
+0 there means "not stated" and a reader that ignores it is still right.
