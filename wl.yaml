@@ -17,8 +17,9 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded, with the live sample's format fixed in C++ and Python, and
-    simulated eye images with their truth in Python. Nothing finds an eye yet.
+    Scaffolded, with the live sample's format fixed in C++ and Python,
+    simulated eye images with their truth in Python, and the rules by which
+    wl-xcon joins the two gaze signals. Nothing finds an eye yet.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
@@ -84,3 +85,13 @@ publishes:
       middle of the exposure and its error. Format version 1, at most 728 bytes
       a message. Golden files in tests/golden/live-v1/. wl-xcon owns the format
       once it adopts it (docs/asks/wl-xcon.md); provisional until then.
+  - name: gaze-joining
+    kind: document
+    at: docs/contracts/joining.md
+    stability: provisional
+    what: >-
+      How wl-xcon joins an eye's fine gaze (P1 - P4) and its coarse gaze (pupil
+      - P1) without a jump, and the fast rules that say a saccade has started.
+      Version 1, with golden traces in tests/golden/join-v1/ and a reference in
+      wl_xeyes/join.py. Tried on simulated eyes only. wl-xcon owns it once it
+      adopts it (docs/asks/wl-xcon.md); provisional until then.

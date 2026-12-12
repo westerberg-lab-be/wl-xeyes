@@ -113,6 +113,7 @@ PACKAGE = "wl_xeyes"
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
     "cameras": "None",
+    "join": "None",
     "live": "None",
     "rawvideo": "None",
     "reach": "None",

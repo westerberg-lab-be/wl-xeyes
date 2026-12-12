@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-018.**
+**Next free ID: XY-019.**
 
 ## Brainstorms queued for the PI
 
@@ -35,6 +35,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 ## Needs the rig
 
 - **XY-008** Re-set the finder's patch size and the validity limits on real images. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: a bench camera, the lamp and the model eye
+- **XY-018** Set the joining's times and the fast rule's speed and count again on real gaze, with coarse's noise measured. — 2026-12-12, [the simulated record](measurements/simulation/2026-12-12-joining.md#false-starts-in-an-hour-of-fixation) — waits on: the first recordings of an animal
 - **XY-009** Redo the lamp's 0.88 sum with the real meter's certificate, and set and seal both current limits. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: the lamp and a calibrated meter, then the PI's welfare review
 - **XY-010** Measure what lossless compression saves on real eye images. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: a bench camera
 - **XY-011** Make the cardboard mock-up of the lamp between screen and camera lens, and of its beam past the stereoscope's near mirror. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a person at the rig's measurements

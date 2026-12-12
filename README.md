@@ -8,9 +8,11 @@ good, because". The two reflections are P1, from the front of the cornea, and P4
 the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 
 **Status: scaffolded.** The format of the live sample is fixed, in C++ and Python
-(`docs/contracts/live-sample.md`), and so is the raw video record. Python draws simulated eye images with known truth, and simulated cameras play them. Nothing
-finds an eye yet. **No camera is chosen, and nothing here has been measured:** every speed and
-precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
+(`docs/contracts/live-sample.md`), and so is the raw video record. Python draws
+simulated eye images with known truth, and simulated cameras play them. How the two gaze signals join,
+and a quick rule for a saccade's start, are fixed in `docs/contracts/joining.md`. Nothing finds an eye yet.
+**No camera is chosen, and nothing here has been measured:** every speed and precision in the design is a
+target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware
 `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
 

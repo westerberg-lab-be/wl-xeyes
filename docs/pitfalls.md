@@ -18,6 +18,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P14. A small spot's brightest pixel depends on where it sits.** At 30 µm per pixel the same P4 is up to
   1.23 times brighter centered on a pixel than on a corner. *We:* `p4_snr` always means the brightest
   pixel of the picture at hand, so at one `p4_snr` the light differs a little from place to place.
+- **P16. The pupil moves without the eye.** Its center shifts as it changes size, about 0.6° of gaze for 1 mm in an
+  average person and 1.4° in the worst of ten. *We:* coarse is marked coarse, its shift is set at the moment fine
+  goes, and holds use fine only.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
@@ -43,6 +46,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P11. Sample counts are durations in disguise.** Rules set as "8 samples" at 500/s mean half the
   time at 1000/s. *We:* durations are in ms everywhere here, and the neighbors are asked to follow.
 - **P12. A laptop's speed is not a rig's.** *We:* each measurement record names its machine.
+- **P17. A few scattered misses can cost most of the signal.** Each P4 missed means 50 ms on coarse, so at 1000/s misses
+  in 1% of images leave 40% of samples coarse. *We:* count the samples on coarse, not only the misses.
 
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script

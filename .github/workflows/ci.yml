@@ -66,7 +66,7 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
-      - run: pytest -q
+      - run: pytest -q -m "long or not long"
         env:
           WLXE_REQUIRE_XCON: "1"
 

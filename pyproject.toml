@@ -31,3 +31,5 @@ version = { attr = "wl_xeyes.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["long: a long statistical run. Left out of `pytest -q`; the full check adds it with -m \"long or not long\""]
+addopts = "-m 'not long'"
