@@ -31,7 +31,7 @@ nothing has been measured.**
   threads of its own and read by `wl_xeyes/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
   500/s: `tests/golden/files-v1/`. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
-  in a DONE until its reader is merged. How fast a rig's disk must be is Task 8's to measure. A restarted program cannot go on in the
+  in a DONE until its reader is merged. A restarted program cannot go on in the
   same folder yet (Task 11).
 - **Task 7 is built: the rig's time on every sample, and its error.** `include/xeyes/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xeyes-track --time HOST:PORT` asks the rig; `python -m wl_xeyes.timepeer` stands in for it. Two
@@ -39,6 +39,11 @@ nothing has been measured.**
   a bench can give (XY-024). Tried on simulated clocks. The three cable tools have run on loopback only; how to run them
   between two PCs is in `docs/measurements/README.md` (XY-023).
   The files hold each sample's times as they were sent, this PC's own beside them, and every exchange of times with the rig.
+- **Task 8 is built: the drives.** `xeyes-copy --from FOLDER --to FOLDER` takes a recording's video and patches, or a session's numbered recordings, to the lab's
+  storage: packed without loss (`src/packed.hpp`, `wl_xeyes/packed.py`), read back from there, compared with the sum taken while recording, and only
+  then removed here. **The lab's storage needs its mark first, once: `xeyes-copy --mark FOLDER`, while it is mounted.** The order of the steps is the head of
+  `src/copy.cpp`; `tests/test_copy.py` kills it, damages the copy, swaps the storage and begins a session at every one of them. The recorder says how many hours fit and keeps less as the drive
+  fills (`include/xeyes/space.hpp`). Written at full rate for a minute on a development machine only; the 8 hours wait for a PC (XY-026).
 - **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
   `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
   simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
@@ -63,7 +68,7 @@ nothing has been measured.**
 
 ## What is next
 
-**Phase B: Task 8 (hours of writing, and compression) and Task 10 (control and pictures).** The builders' clean-room limits differ: read the
+**Phase B: Task 10 (control and pictures).** The builders' clean-room limits differ: read the
 plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
@@ -76,7 +81,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    pupil (3.4 mm) P4 over 44% of the gaze within 10°, not 87%. The camera's steep angle, 35° below, is the
    cause. A scratch run of the same trace gives 89% and 90% with camera and lamp side by side, both 25° below.
 2. **Which lab PCs may the 8-hour writing test and the two-PC delay test use, and when?** The plan's
-   last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run.
+   last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run (XY-026), which writes 29 TB to a drive.
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
 4. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order

@@ -1,0 +1,727 @@
+// The order for one file, and what is there if it all ends at that point, however it ends:
+//
+//    1. the original is read once: its sum, and a packed copy under an unfinished name there      the original
+//    2. that sum is not the one taken while it was recorded: it stays, and so says the log        the original
+//    3. the copy is synced, let go from this PC's memory, read back, unpacked, compared           the original
+//    4. it gets its name; its description says what it is; both and their folders are synced      the original, and a checked copy
+//    5. the storage is looked up anew by its name: the same folder, its mark, this very copy      the original, and a checked copy
+//    6. no session has begun, and the original is the very file that was read, untouched          the original, and a checked copy
+//    7. it is removed                                                                             the checked copy
+//
+// Steps 5 to 7 follow on one another at once. A power cut loses only what was not synced, so nothing of 7 rests on it. A copy that
+// is there from an earlier run counts for nothing until this run has read it: whoever was killed cannot say how far it got.
+#include "xeyes/copy.hpp"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <random>
+#include <set>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "held.hpp"
+#include "packed.hpp"
+#include "record_files.hpp"
+#include "xeyes/version.hpp"
+
+namespace xeyes {
+namespace {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+constexpr const char* kMark = "xeyes-lab-storage.json";
+constexpr const char* kLog = "copies.jsonl";
+constexpr std::int64_t kAskNs = 500'000'000;  // whether a session has begun, at most this often while a file is copied
+
+/// This file stays where it is, and the next one is tried.
+struct Stays {
+  std::string why;
+};
+/// Nothing further is tried.
+struct Over {
+  std::string why;
+};
+
+std::string in_words(int error) { return std::strerror(error); }
+bool number(const std::string& name) {
+  return !name.empty() && name[0] != '0' && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+bool ends(const std::string& name, std::string_view with) { return name.size() > with.size() && name.ends_with(with); }
+std::int64_t lab_now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+/// Which file this is, and whether anybody has touched it since. A write changes the last time whatever is done to the others.
+struct Identity {
+  dev_t drive;
+  ino_t file;
+  off_t size;
+  std::int64_t written_ns, changed_ns;
+  bool operator==(const Identity&) const = default;
+
+  explicit Identity(const struct stat& is)
+      : drive(is.st_dev), file(is.st_ino), size(is.st_size),
+#ifdef __linux__
+        written_ns(is.st_mtim.tv_sec * 1'000'000'000LL + is.st_mtim.tv_nsec),
+        changed_ns(is.st_ctim.tv_sec * 1'000'000'000LL + is.st_ctim.tv_nsec) {
+  }
+#else
+        written_ns(is.st_mtimespec.tv_sec * 1'000'000'000LL + is.st_mtimespec.tv_nsec),
+        changed_ns(is.st_ctimespec.tv_sec * 1'000'000'000LL + is.st_ctimespec.tv_nsec) {
+  }
+#endif
+  bool same_file(const Identity& other) const noexcept { return drive == other.drive && file == other.file; }
+};
+
+// Everything below a folder that was given is reached from that folder, one name at a time, and no link is followed. ------
+
+std::optional<struct stat> look(int folder, const std::string& name) {
+  struct stat is;
+  if (fstatat(folder, name.c_str(), &is, AT_SYMLINK_NOFOLLOW) != 0) return std::nullopt;
+  return is;
+}
+Identity identity(int fd) {
+  struct stat is;
+  if (fstat(fd, &is) != 0) throw Over{in_words(errno)};
+  return Identity(is);
+}
+/// -1, and `errno`, if it is not a folder of its own.
+int folder_in(int folder, const std::string& name) {
+  return openat(folder, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+int file_in(int folder, const std::string& name) {
+  return openat(folder, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);  // not waiting for what is no file
+}
+
+std::vector<std::string> names(int folder) {
+  std::vector<std::string> out;
+  const std::unique_ptr<DIR, int (*)(DIR*)> list(fdopendir(folder_in(folder, ".")), closedir);
+  if (!list) throw Over{"a folder cannot be listed: " + in_words(errno)};
+  // Half a list would look like a recording with less in it.
+  for (errno = 0; const dirent* one = readdir(list.get()); errno = 0) {
+    const std::string name = one->d_name;
+    if (name != "." && name != "..") out.push_back(name);
+  }
+  if (errno != 0) throw Over{"a folder cannot be listed: " + in_words(errno)};
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// A small file of JSON; nothing if it is not there, and null if it makes no sense.
+std::optional<Json> json_in(int folder, const std::string& name) {
+  const Descriptor file(file_in(folder, name));
+  if (!file) return errno == ENOENT ? std::nullopt : std::optional<Json>(nullptr);
+  struct stat is;
+  if (fstat(file.get(), &is) != 0 || !S_ISREG(is.st_mode) || is.st_size > 16 << 20) return Json(nullptr);
+  std::vector<std::byte> bytes(static_cast<std::size_t>(is.st_size));
+  try {
+    const std::size_t size = read_from(file.get(), bytes);
+    const auto* const text = reinterpret_cast<const char*>(bytes.data());
+    Json out = Json::parse(text, text + size, nullptr, false);
+    return out.is_object() ? out : Json(nullptr);
+  } catch (const PackError&) {
+    return Json(nullptr);
+  }
+}
+
+std::string text_of(const Json& json, const char* name) {
+  const auto it = json.find(name);
+  return it != json.end() && it->is_string() ? it->get<std::string>() : "";
+}
+
+std::optional<Sum> sum_of(const Json& json) {
+  const auto bytes = json.find("bytes");
+  const std::string crc = text_of(json, "crc32");
+  if (bytes == json.end() || !bytes->is_number_unsigned() || crc.size() != 10 || !crc.starts_with("0x") ||
+      crc.find_first_not_of("0123456789abcdef", 2) != std::string::npos) {
+    return std::nullopt;
+  }
+  return Sum{bytes->get<std::uint64_t>(), static_cast<std::uint32_t>(std::stoul(crc.substr(2), nullptr, 16))};
+}
+
+Json program() { return {{"name", "wl-xeyes"}, {"version", version()}}; }
+
+std::string some_hex() {
+  std::random_device random;
+  std::array<char, 9> text;
+  std::snprintf(text.data(), text.size(), "%08x", static_cast<unsigned>(random()));
+  return text.data();
+}
+/// What a file is called until it is whole and, if it is a copy, checked.
+std::string unfinished(const std::string& name) { return name + "." + some_hex() + ".part"; }
+bool is_unfinished(const std::string& name) {
+  return ends(name, ".part") && name.size() > 14 && name[name.size() - 14] == '.' &&
+         name.find_first_not_of("0123456789abcdef", name.size() - 13) == name.size() - 5;
+}
+
+// The lab's storage ---------------------------------------------------------------------------------------------------
+
+/// The marked folder at or above `path`, and what its mark says.
+std::optional<std::pair<fs::path, std::string>> marked(const fs::path& path) {
+  for (fs::path at = path;; at = at.parent_path()) {
+    const Descriptor folder(::open(at.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (folder) {
+      const auto mark = json_in(folder.get(), kMark);
+      if (mark && text_of(*mark, "format") == "xeyes-lab-storage" && !text_of(*mark, "id").empty()) {
+        return std::pair{at, text_of(*mark, "id")};
+      }
+    }
+    if (at == at.parent_path()) return std::nullopt;
+  }
+}
+
+fs::path plain(const std::string& given) {
+  const fs::path out = fs::absolute(given).lexically_normal();
+  return out.has_filename() ? out : out.parent_path();
+}
+bool inside(const fs::path& one, const fs::path& other) {
+  return std::mismatch(other.begin(), other.end(), one.begin(), one.end()).first == other.end();
+}
+
+class Lab {
+ public:
+  explicit Lab(const std::string& to) : to_(plain(to)) {
+    const auto found = marked(to_);
+    if (!found) {
+      throw CopyError(to + ": no folder that is marked as the lab's storage, there or above it. Is the storage mounted? If this is it, "
+                      "`xeyes-copy --mark` says so, once");
+    }
+    std::tie(root_, id_) = *found;
+    if (root_ == to_) throw CopyError(to + ": the lab's storage itself. Say the place in it that this recording is to have");
+    for (const fs::path& part : to_.lexically_relative(root_)) under_.push_back(part.string());
+    folder_.reset(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!folder_) throw CopyError(root_.string() + ": " + in_words(errno));
+  }
+
+  const fs::path& root() const noexcept { return root_; }
+  int folder() const noexcept { return folder_.get(); }
+  const std::vector<std::string>& under() const noexcept { return under_; }
+
+  /// Whether the folder under this name is still the one this began with. A storage that went away leaves an empty one, and one that
+  /// came back may be another.
+  void still_there() const {
+    const Descriptor now(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!now) throw Over{"the lab's storage is not there any more: " + in_words(errno)};
+    const auto mark = json_in(now.get(), kMark);
+    if (!identity(now.get()).same_file(identity(folder_.get())) || !mark || text_of(*mark, "id") != id_) {
+      throw Over{"under the lab's storage's name there is another folder now"};
+    }
+  }
+
+  /// Opened again from its name on down, as whoever looks for it later will.
+  std::optional<Identity> seen_anew(const std::vector<std::string>& path) const {
+    Descriptor at(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    for (std::size_t k = 0; at && k + 1 < path.size(); ++k) at.reset(folder_in(at.get(), path[k]));
+    const auto is = at ? look(at.get(), path.back()) : std::nullopt;
+    return is ? std::optional<Identity>(*is) : std::nullopt;
+  }
+
+ private:
+  const fs::path to_;
+  fs::path root_;
+  std::string id_;
+  std::vector<std::string> under_;
+  Descriptor folder_;
+};
+
+// The copying ---------------------------------------------------------------------------------------------------------
+
+class Copying {
+ public:
+  explicit Copying(const CopyOptions& options)
+      : options_(options),
+        threads_(options.threads > 0 ? options.threads : std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8)),
+        from_(here(options.from)),
+        lab_(options.to) {
+    if (marked(from_)) throw CopyError(options.from + ": marked as the lab's storage, so nothing is taken from it. Are --from and --to the wrong way round?");
+    if (inside(fs::canonical(lab_.root()), from_)) throw CopyError("the lab's storage lies in the folder that is to be copied to it");
+    folder_.reset(::open(from_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!folder_) throw CopyError(options.from + ": " + in_words(errno));
+    if (look(folder_.get(), "storage.json")) {
+      recordings_.push_back(std::make_unique<Recording>());
+    } else {
+      for (const std::string& name : names(folder_.get())) {
+        if (!number(name)) continue;
+        recordings_.push_back(std::make_unique<Recording>());
+        recordings_.back()->name = name;
+      }
+      std::sort(recordings_.begin(), recordings_.end(), [](const auto& a, const auto& b) { return std::pair(a->name.size(), a->name) < std::pair(b->name.size(), b->name); });
+    }
+    if (recordings_.empty()) throw CopyError(options.from + ": no recording's storage folder, nor one with numbered recordings in it");
+    if (recording()) throw CopyError("a session is being recorded on this drive. Nothing is copied until it has ended");
+    for (const auto& one : recordings_) {
+      one->here.reset(folder_in(folder_.get(), one->name.empty() ? "." : one->name));
+      if (!one->here) throw CopyError(one->name + ": " + in_words(errno));
+      if (try_lock(one->here.get(), LOCK_EX)) continue;
+      throw CopyError(options.from + (one->name.empty() ? "" : "/" + one->name) + ": somebody has it: another copy is running, or it is being recorded");
+    }
+    if (identity(folder_.get()).drive == identity(lab_.folder()).drive) {
+      say("NOTE: the lab's storage is on the same drive as the recording. A copy there is lost with the drive");
+    }
+  }
+
+  CopyCounts run() {
+    try {
+      for (const auto& one : recordings_) copy(*one);
+    } catch (const Over& over) {
+      stopped(over.why);
+    } catch (const std::exception& e) {
+      stopped(e.what());
+    }
+    return counts_;
+  }
+
+ private:
+  struct Recording {
+    std::string name;  // under the folder that was given; empty, it is that folder
+    Descriptor here, here_video, there, there_video;
+    std::vector<std::string> path;  // of `there`, from the lab's storage on down
+    std::string id;
+    Json stored;  // storage.json as the lab's storage has it
+    std::string called(const std::string& file) const { return name.empty() ? file : name + "/" + file; }
+  };
+  struct File {
+    std::string name;
+    bool video = false;
+    std::optional<Sum> said;  // as it was recorded; nothing for a file that a killed program left unfinished
+    Json about;
+    /// Packed or as it is, what the lab's storage has it as.
+    std::string stored_as() const { return video ? name.substr(0, name.size() - 5) + ".ximz" : name; }
+    std::string description() const { return name.substr(0, name.size() - 5) + ".json"; }
+  };
+
+  static fs::path here(const std::string& from) {
+    std::error_code error;
+    const fs::path out = fs::canonical(from, error);
+    if (error) throw CopyError(from + ": " + error.message());
+    return out;
+  }
+
+  void stopped(const std::string& why) {
+    counts_.stopped = why;
+    if (log_to_) note(*log_to_, {{"event", "stopped"}, {"why", why}});
+    say("STOPPED: " + why + ". What was not checked is still here");
+  }
+  void say(const std::string& line) const {
+    if (options_.say) options_.say(line);
+  }
+
+  // Whether a session is being recorded ---------------------------------------------------------------------------------
+
+  /// To this recording, to another of the same session, or to any on this drive whose storage root is above.
+  bool recording() const {
+    const auto recorded = [](const fs::path& path, std::optional<dev_t> drive = std::nullopt) {
+      const Descriptor folder(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+      struct stat is;
+      if (!folder || fstat(folder.get(), &is) != 0 || (drive && is.st_dev != *drive)) return false;
+      return holder_of(folder.get()) == Held::recorder;
+    };
+    const dev_t drive = identity(folder_.get()).drive;
+    for (fs::path at = from_;; at = at.parent_path()) {
+      if (recorded(at, drive)) return true;
+      if (at == at.parent_path()) break;
+    }
+    const auto numbered = [&](const fs::path& in) {
+      std::error_code error;
+      for (const auto& one : fs::directory_iterator(in, error)) {
+        if (number(one.path().filename().string()) && recorded(one.path())) return true;
+      }
+      return false;
+    };
+    return numbered(from_) || (number(from_.filename().string()) && numbered(from_.parent_path()));
+  }
+  void go_on(bool now = false) {
+    const std::int64_t at = real_clock().now();
+    if (!now && at - asked_ns_ < kAskNs) return;
+    asked_ns_ = at;
+    if (recording()) throw Over{"a session has begun on this drive, and nothing is copied during one. Run this again when it has ended"};
+  }
+
+  // What is written on the lab's storage ---------------------------------------------------------------------------------
+
+  [[noreturn]] static void lab_failed(int error) {
+    throw Over{error == ENOSPC || error == EDQUOT || error == EFBIG ? "the lab's storage is full: " + in_words(error)
+                                                                    : "the lab's storage cannot be written: " + in_words(error)};
+  }
+  static void write_all(int fd, std::span<const std::byte> bytes) {
+    if (const int error = write_to(fd, bytes).second) lab_failed(error);
+  }
+  /// On the drive, not on its way there. (On a Mac the drive itself may still hold it in memory; the recording PC is none.)
+  static void sync(int fd) {
+    if (fsync(fd) != 0) lab_failed(errno);
+  }
+  /// So that a name is on the drive too. Some network storages sync no folders, and say so: they keep names at once.
+  static void sync_folder(int fd) {
+    if (fsync(fd) != 0 && errno != EINVAL && errno != ENOTSUP) lab_failed(errno);
+  }
+  /// Takes an unfinished file away again, if it is not given its name.
+  struct Part {
+    int folder;
+    std::string name;
+    ~Part() {
+      if (!name.empty()) unlinkat(folder, name.c_str(), 0);
+    }
+  };
+
+  /// A whole small file at once, in place of any that is there.
+  static void put(int folder, const std::string& name, const Json& json) {
+    Part part{folder, unfinished(name)};
+    const Descriptor file(openat(folder, part.name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
+    if (!file) lab_failed(errno);
+    const std::string text = json.dump(1) + "\n";
+    write_all(file.get(), std::as_bytes(std::span(text)));
+    sync(file.get());
+    const Descriptor back(file_in(folder, part.name));
+    std::vector<std::byte> bytes(text.size() + 1);
+    if (!back) lab_failed(errno);
+    forget_cached(back.get());
+    if (read_from(back.get(), bytes) != text.size() || std::memcmp(bytes.data(), text.data(), text.size()) != 0) {
+      throw Over{"the lab's storage does not give back what was written to it"};
+    }
+    if (renameat(folder, part.name.c_str(), folder, name.c_str()) != 0) lab_failed(errno);
+    part.name.clear();
+    sync_folder(folder);
+  }
+
+  int made(int in, const std::string& name) {
+    if (const int there = folder_in(in, name); there >= 0) return there;
+    if (errno != ENOENT) throw Over{name + " on the lab's storage is a link, or no folder. It is not followed"};
+    if (mkdirat(in, name.c_str(), 0755) != 0 && errno != EEXIST) lab_failed(errno);
+    sync_folder(in);
+    const int there = folder_in(in, name);
+    if (there < 0) lab_failed(errno);
+    return there;
+  }
+
+  // One recording -------------------------------------------------------------------------------------------------------
+
+  void note(Recording& r, Json line) const {
+    Json whole{{"lab_ns", lab_now()}};
+    whole.update(line);
+    const Descriptor file(openat(r.here.get(), kLog, O_CREAT | O_APPEND | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
+    const std::string text = whole.dump(-1, ' ', false, Json::error_handler_t::replace) + "\n";
+    // A full drive is no reason to keep what fills it: then it is only said.
+    if (!file || write_to(file.get(), std::as_bytes(std::span(text))).second != 0 || fsync(file.get()) != 0) {
+      say(std::string("NOTE: ") + kLog + " could not be written here: " + in_words(errno));
+    }
+  }
+  void stays(Recording& r, const std::string& file, const std::string& why) {
+    ++counts_.kept;
+    note(r, {{"event", "kept"}, {"file", file}, {"why", why}});
+    say("KEPT " + r.called(file) + ": " + why);
+  }
+
+  void copy(Recording& r) {
+    log_to_ = &r;
+    const auto said = json_in(r.here.get(), "storage.json");
+    if (!said) return say((r.name.empty() ? "here" : r.name) + ": no recording was begun in it");
+    r.id = text_of(*said, "recording");
+    if (r.id.empty()) return stays(r, "storage.json", "it cannot be read, so nothing says what this recording is");
+    const bool closed = said->contains("closed") && said->at("closed").is_object();
+    go_on(true);
+    r.path = lab_.under();
+    if (!r.name.empty()) r.path.push_back(r.name);
+    r.there.reset(fcntl(lab_.folder(), F_DUPFD_CLOEXEC, 0));
+    for (const std::string& part : r.path) r.there.reset(made(r.there.get(), part));
+    if (!its_place(r, *said)) return;
+    r.there_video.reset(made(r.there.get(), "video"));
+    for (const int folder : {r.there.get(), r.there_video.get()}) {
+      for (const std::string& name : names(folder)) {
+        if (!is_unfinished(name)) continue;
+        unlinkat(folder, name.c_str(), 0);
+      }
+    }
+
+    r.here_video.reset(folder_in(r.here.get(), "video"));
+    if (!r.here_video) return stays(r, "video", "no folder of its own: " + in_words(errno));
+    if (!closed) say((r.name.empty() ? std::string("this recording") : r.name) + " was never closed: its program was killed. What it left is copied all the same");
+    const std::uint64_t kept = counts_.kept, checked = counts_.checked;
+    for (const File& file : files(r, *said, closed)) {
+      go_on(true);
+      try {
+        copy(r, file);
+      } catch (const Stays& s) {
+        stays(r, file.video ? "video/" + file.name : file.name, s.why);
+      }
+    }
+    const bool whole = counts_.kept == kept && gone_before_are_there(r);
+    if (whole && (counts_.checked > checked || !r.stored["copied"]["whole"].get<bool>())) {
+      r.stored["copied"]["whole"] = true;
+      r.stored["copied"]["lab_ns"] = lab_now();
+      lab_.still_there();
+      put(r.there.get(), "storage.json", r.stored);
+    }
+  }
+
+  /// Whether the place on the lab's storage is this recording's; if it is nobody's yet, it becomes so.
+  bool its_place(Recording& r, const Json& said) {
+    const auto there = json_in(r.there.get(), "storage.json");
+    if (there) {
+      if (text_of(*there, "recording") != r.id || !there->contains("copied") || !there->at("copied").is_object()) {
+        stays(r, "storage.json", "another recording has this place on the lab's storage");
+        return false;
+      }
+      r.stored = *there;
+      return true;
+    }
+    for (const std::string& name : names(r.there.get())) {
+      if (is_unfinished(name)) continue;
+      stays(r, "storage.json", "something else has this place on the lab's storage: " + name);
+      return false;
+    }
+    r.stored = said;
+    r.stored["copied"] = {{"whole", false}, {"lab_ns", nullptr}, {"program", program()}, {"patches.bin", nullptr}};
+    put(r.there.get(), "storage.json", r.stored);
+    return true;
+  }
+
+  /// What there is to copy; the rest is named and left.
+  std::vector<File> files(Recording& r, const Json& said, bool closed) {
+    std::vector<File> out;
+    std::vector<std::string> others;
+    for (const std::string& name : names(r.here.get())) {
+      if (name == "patches.bin") {
+        out.push_back({.name = name, .said = closed && said.at("closed").contains(name) ? sum_of(said.at("closed").at(name)) : std::nullopt, .about = {}});
+        if (closed && !out.back().said) {
+          stays(r, name, "nothing says what it held when it was recorded");
+          out.pop_back();
+        }
+      } else if (name != "storage.json" && name != "video" && name != kLog) {
+        others.push_back(name);
+      }
+    }
+    for (const std::string& name : names(r.here_video.get())) {
+      const bool left = name.starts_with("left-");
+      if (!(left || name.starts_with("right-")) || !(ends(name, ".ximg") || ends(name, ".json"))) {
+        others.push_back("video/" + name);
+        continue;
+      }
+      if (!ends(name, ".ximg")) continue;
+      File file{.name = name, .video = true, .said = std::nullopt, .about = {}};
+      if (const auto about = json_in(r.here_video.get(), file.description())) {
+        file.about = *about;
+        file.said = sum_of(*about);
+        if (!file.said || text_of(*about, "recording") != r.id || text_of(*about, "file") != name) {
+          stays(r, "video/" + name, "its description cannot be read, or is another file's");
+          continue;
+        }
+      } else {
+        file.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
+      }
+      out.push_back(std::move(file));
+    }
+    for (const std::string& name : others) say("left where it is, as nothing a recording is made of: " + r.called(name));
+    return out;
+  }
+
+  /// What went in an earlier run: whether its copy is where that run put it.
+  bool gone_before_are_there(Recording& r) {
+    bool all = true;
+    const auto missing = [&](const std::string& file) {
+      stays(r, file, "it is not here, and no checked copy of it is on the lab's storage");
+      all = false;
+    };
+    const auto there = [&](int folder, const std::string& name, const Json& said) {
+      const auto is = look(folder, name);
+      return is && said.is_object() && said.contains("bytes") && said.at("bytes") == static_cast<std::uint64_t>(is->st_size);
+    };
+    if (!there(r.there.get(), "patches.bin", r.stored["copied"]["patches.bin"])) missing("patches.bin");
+    for (const std::string& name : names(r.here_video.get())) {
+      const std::string stem = name.substr(0, name.size() - 5);
+      if (!ends(name, ".json") || look(r.here_video.get(), stem + ".ximg")) continue;
+      const auto about = json_in(r.here_video.get(), name);
+      if (about && text_of(*about, "kept") == "for now") continue;  // the recorder let its video go, and was killed over it
+      const auto copied = json_in(r.there_video.get(), name);
+      if (!copied || !copied->contains("packed") || !there(r.there_video.get(), stem + ".ximz", copied->at("packed"))) missing("video/" + stem + ".ximg");
+    }
+    return all;
+  }
+
+  // One file ------------------------------------------------------------------------------------------------------------
+
+  /// Read from the lab's storage, and not from what this PC remembers of it.
+  Sum read_back(int fd, bool packed) {
+    forget_cached(fd);
+    if (lseek(fd, 0, SEEK_SET) != 0) lab_failed(errno);
+    const auto between = [this] { go_on(); };
+    return packed ? unpacked_sum(fd, threads_, between) : plain_sum(fd, between);
+  }
+
+  void copy(Recording& r, const File& file) {
+    const int here = file.video ? r.here_video.get() : r.here.get(), there = file.video ? r.there_video.get() : r.there.get();
+    const std::string called = r.called(file.video ? "video/" + file.name : file.name), stored_as = file.stored_as();
+    const Descriptor original(file_in(here, file.name));
+    if (!original) throw Stays{errno == ELOOP || errno == EMLINK ? "it is a link, and those are not followed" : "it cannot be opened: " + in_words(errno)};
+    struct stat is;
+    if (fstat(original.get(), &is) != 0 || !S_ISREG(is.st_mode)) throw Stays{"it is no file"};
+    // A change in the same moment as the last one would leave its time as it is. Let that moment pass.
+    if (lab_now() - Identity(is).changed_ns < 20'000'000) std::this_thread::sleep_for(20ms);
+    const Identity was = identity(original.get());
+    if (file.said && static_cast<std::uint64_t>(was.size) != file.said->bytes) {
+      throw Stays{"it is " + std::to_string(was.size) + " bytes here, not the " + std::to_string(file.said->bytes) + " that were recorded"};
+    }
+
+    Sum sum;
+    std::optional<Identity> copy = copy_there(original.get(), file, there, stored_as, called, sum);
+    if (!copy) copy = new_copy(original.get(), file, there, stored_as, sum);
+    if (!file.said) {
+      // Nobody took its sum while it was recorded. So the copy is held to a second reading of the original.
+      forget_cached(original.get());
+      if (sum_here(original.get()) != sum) throw Stays{"read twice, it was not the same"};
+    }
+    if (file.video) {
+      Json about = file.about;
+      about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
+      if (!file.said) about["sum_taken"] = "when it was copied";
+      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"form", "xeyes-packed-video"}, {"version", kPackedVersion}, {"checked_lab_ns", lab_now()}, {"program", program()}};
+      put(there, file.description(), about);
+    } else {
+      r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"sum_taken", file.said ? "while it was recorded" : "when it was copied"}};
+      put(there, "storage.json", r.stored);
+    }
+
+    lab_.still_there();
+    std::vector<std::string> path = r.path;
+    if (file.video) path.emplace_back("video");
+    path.push_back(stored_as);
+    if (const auto now = lab_.seen_anew(path); !now || !now->same_file(*copy) || now->size != copy->size) {
+      throw Over{"the copy that was checked is not where it was put on the lab's storage"};
+    }
+    ++counts_.checked;
+    counts_.bytes += sum.bytes, counts_.stored_bytes += static_cast<std::uint64_t>(copy->size);
+    note(r, {{"event", "checked"}, {"file", file.video ? "video/" + file.name : file.name}, {"bytes", sum.bytes}, {"stored_bytes", copy->size}});
+    if (options_.keep) return say(called + ": copied and checked. It stays here too, as asked");
+
+    go_on(true);
+    const auto now = look(here, file.name);
+    if (!now || !(Identity(*now) == was)) throw Stays{"it has changed since it was read"};
+    if (unlinkat(here, file.name.c_str(), 0) != 0) throw Stays{"it cannot be removed: " + in_words(errno)};
+    ++counts_.removed;
+    fsync(here);
+    say(called + ": copied, checked, and removed here");
+  }
+
+  Sum sum_here(int original) {
+    if (lseek(original, 0, SEEK_SET) != 0) throw Stays{"it cannot be read: " + in_words(errno)};
+    try {
+      return plain_sum(original, [this] { go_on(); });
+    } catch (const PackError& e) {
+      throw Stays{std::string("it ") + e.what()};
+    }
+  }
+
+  /// A copy that an earlier run left there, if it is a good one. **It is checked again**: who knows how that run ended.
+  std::optional<Identity> copy_there(int original, const File& file, int there, const std::string& stored_as, const std::string& called, Sum& sum) {
+    if (!look(there, stored_as)) return std::nullopt;
+    const Descriptor copy(file_in(there, stored_as));
+    if (!copy || !S_ISREG(look(there, stored_as).value_or(empty_stat()).st_mode)) throw Stays{"what has its place on the lab's storage is no file"};
+    sum = file.said ? *file.said : sum_here(original);
+    const std::int64_t start = real_clock().now();
+    try {
+      sync(copy.get());
+      const bool good = read_back(copy.get(), file.video) == sum;
+      counts_.checking_ns += real_clock().now() - start;
+      if (good) return identity(copy.get());
+    } catch (const PackError& e) {
+      if (e.error != 0) throw Over{"the copy on the lab's storage " + std::string(e.what())};
+    }
+    say(called + ": the copy that is there is not what was recorded. A new one is made");
+    return std::nullopt;
+  }
+  static struct stat empty_stat() {
+    struct stat out {};
+    return out;
+  }
+
+  Identity new_copy(int original, const File& file, int there, const std::string& stored_as, Sum& sum) {
+    const std::int64_t start = real_clock().now();
+    Part part{there, unfinished(stored_as)};
+    const Descriptor writing(openat(there, part.name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
+    if (!writing) lab_failed(errno);
+    const auto give = [&](std::span<const std::byte> bytes) { write_all(writing.get(), bytes); };
+    const auto between = [&] { go_on(); };
+    if (lseek(original, 0, SEEK_SET) != 0) throw Stays{"it cannot be read: " + in_words(errno)};
+    try {
+      sum = file.video ? pack(original, threads_, give, between) : copy_plain(original, give, between);
+    } catch (const PackError& e) {
+      throw Stays{std::string("it ") + e.what()};
+    }
+    if (file.said && sum != *file.said) throw Stays{"it is damaged here: its bytes are not those that were recorded"};
+    sync(writing.get());
+    const std::int64_t written = real_clock().now();
+    counts_.copying_ns += written - start;
+
+    const Descriptor copy(file_in(there, part.name));
+    if (!copy || !identity(copy.get()).same_file(identity(writing.get()))) throw Over{"the copy is not where it was written on the lab's storage"};
+    std::optional<Sum> back;
+    std::string why = "its bytes are not those that were recorded";
+    try {
+      back = read_back(copy.get(), file.video);
+    } catch (const PackError& e) {
+      if (e.error != 0) throw Over{"the copy on the lab's storage " + std::string(e.what())};
+      why = e.what();
+    }
+    counts_.checking_ns += real_clock().now() - written;
+    if (back != sum) throw Stays{"its copy is damaged on the lab's storage (" + why + "), and was thrown away. Run this again"};
+    if (renameat(there, part.name.c_str(), there, stored_as.c_str()) != 0) lab_failed(errno);
+    part.name.clear();
+    return identity(copy.get());
+  }
+
+  static Sum copy_plain(int from, const std::function<void(std::span<const std::byte>)>& give, const std::function<void()>& between) {
+    Sum sum;
+    Crc32 crc;
+    std::vector<std::byte> bytes(8 << 20);
+    while (const std::size_t got = read_from(from, bytes)) {
+      const auto some = std::span<const std::byte>(bytes).first(got);
+      crc.add(some), sum.bytes += got;
+      give(some);
+      between();
+    }
+    sum.crc32 = crc.value();
+    return sum;
+  }
+
+  const CopyOptions options_;
+  const int threads_;
+  const fs::path from_;
+  const Lab lab_;
+  Descriptor folder_;
+  std::vector<std::unique_ptr<Recording>> recordings_;
+  Recording* log_to_ = nullptr;
+  std::int64_t asked_ns_ = 0;
+  CopyCounts counts_;
+};
+
+}  // namespace
+
+CopyCounts copy_recordings(const CopyOptions& options) {
+  try {
+    return Copying(options).run();
+  } catch (const Over& over) {
+    throw CopyError(over.why);
+  } catch (const RecordError& e) {
+    throw CopyError(e.what());
+  }
+}
+
+void mark_lab_storage(const std::string& folder) {
+  const Descriptor there(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  if (!there) throw CopyError(folder + ": " + in_words(errno));
+  if (json_in(there.get(), kMark)) throw CopyError(folder + ": there is a " + kMark + " already");
+  const Json mark{{"format", "xeyes-lab-storage"}, {"version", 0}, {"id", some_hex() + some_hex()},
+                  {"means", "xeyes-copy may put recordings here, and then remove them from the recording PC"}};
+  if (const int error = write_json(fs::path(folder) / kMark, mark)) throw CopyError(folder + ": " + reason(error));
+}
+
+}  // namespace xeyes

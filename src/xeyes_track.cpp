@@ -115,6 +115,14 @@ void say(const xeyes::Recorder& recorder) {
   if (!trouble.empty()) std::fprintf(stderr, "xeyes-track: cannot write %s\n", trouble.c_str());
 }
 
+/// How long the drives last, and what that calls for.
+void say(const xeyes::Space& space) {
+  constexpr std::array kMeans{"", "WARNING: the drive is nearly full. ", "WARNING: the drive is nearly full: only condensed video is kept. ",
+                              "WARNING: the drive is nearly full: no video is kept. ", "WARNING: the drive is full: only measurements are kept. "};
+  std::fprintf(stderr, "xeyes-track: %sRoom for %.1f h of full video, or %.1f h of condensed\n", kMeans[static_cast<std::size_t>(space.state)],
+               space.hours_left(xeyes::Keep::full), space.hours_left(xeyes::Keep::condensed));
+}
+
 std::uint64_t troubles(const xeyes::Recorder* recorder) {
   if (!recorder) return 0;
   const auto counts = recorder->counts();
@@ -216,6 +224,8 @@ int run(std::span<char*> args) {
                given["--to"].c_str());
   std::fprintf(stderr, "xeyes-track: %s\n", recorder ? "recording" : "nothing is recorded");
   const xeyes::Recorder* const written = recorder ? &*recorder : nullptr;
+  xeyes::SpaceState room = written ? written->space().state : xeyes::SpaceState::enough;
+  if (written) say(written->space());
   if (!rig) std::fprintf(stderr, "xeyes-track: no --time: every sample says when its image came, on this PC's clock\n");
   std::uint64_t said = 0, untrusted = 0, sent = 0;
   bool trusted = false;
@@ -224,6 +234,7 @@ int run(std::span<char*> args) {
       over = tracker.wait(100ms);
       if (asked_to_stop) tracker.stop();
     }
+    if (written && written->space().state > room) say(written->space()), room = written->space().state;
     const auto counts = tracker.counts();
     if (rig && counts.send.sent != sent && (counts.untrusted == untrusted) != trusted) {
       trusted = !trusted;

@@ -1,7 +1,10 @@
-// xeyes-measure: both ends of the cable, for tools/measure_clock.py, measure_path.py and measure_transport.py.
+// xeyes-measure: both ends of the cable, for tools/measure_clock.py, measure_path.py and measure_transport.py; and a session written
+// at full rate, for tools/measure_write.py.
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -11,8 +14,10 @@
 #include <csignal>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -22,6 +27,7 @@
 #include "bytes.hpp"
 #include "udp.hpp"
 #include "xeyes/clock.hpp"
+#include "xeyes/record.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/track.hpp"
 
@@ -43,6 +49,11 @@ constexpr const char* kUsage =
     "    ns from the image in memory until there; ns from both eyes measured until there; the rig's clock's error.\n"
     "xeyes-measure udp   --rig HOST:PORT --messages N --bytes N\n"
     "    There and back, one at a time, 1000 a second. A row for each that came back: ns.\n"
+    "xeyes-measure write --seconds N --settings FILE --left FILE --right FILE --session FOLDER --storage FOLDER\n"
+    "                    --file-seconds N --reuse yes|no\n"
+    "    The tracker and its recorder, on two raw videos in memory, writing a session. A row a second: images given, and lost, by each\n"
+    "    eye, and rows lost. With --reuse yes each finished video file is looked through and then emptied, so that a long run fits on a\n"
+    "    small drive.\n"
     "\n"
     "Rows go to stdout, what was lost to stderr.\n";
 
@@ -235,6 +246,130 @@ int path(const std::string& rig, double seconds, const std::string& settings, co
   return 0;
 }
 
+/// Looks through a session's finished video files, and counts what is in them: each whole image once, by the camera's own number.
+class Found {
+ public:
+  Found(std::filesystem::path video, std::size_t record, std::uint64_t images, bool reuse)
+      : video_(std::move(video)), record_(record), reuse_(reuse), seen_{std::vector<bool>(images), std::vector<bool>(images)} {}
+
+  /// The files whose description has come since.
+  void look() {
+    for (const auto& one : std::filesystem::directory_iterator(video_)) {
+      if (one.path().extension() != ".json" || !looked_.insert(one.path()).second) continue;
+      const std::filesystem::path video = std::filesystem::path(one.path()).replace_extension(".ximg");
+      const std::size_t eye = video.filename().string().starts_with("left") ? 0 : 1;
+      const xeyes::Descriptor file(open(video.c_str(), O_RDWR));
+      struct stat is{};
+      if (!file || fstat(file.get(), &is) != 0) throw std::runtime_error(video.string() + " cannot be opened");
+      std::array<std::byte, xeyes::kImageHeaderBytes> head;
+      const auto size = static_cast<std::size_t>(is.st_size);
+      wrong_ += size % record_ != 0;
+      for (std::size_t at = 0; at + record_ <= size; at += record_) {
+        const bool read = pread(file.get(), head.data(), head.size(), static_cast<off_t>(at)) == static_cast<ssize_t>(head.size());
+        const auto header = read ? xeyes::unpack_image_header(head) : std::nullopt;
+        if (header && header->pulse < seen_[eye].size() && !seen_[eye][header->pulse]) {
+          seen_[eye][header->pulse] = true;
+          ++found[eye];
+        } else {
+          ++wrong_;
+        }
+      }
+      if (!reuse_) {
+        kept_.push_back(video);
+        continue;
+      }
+      // First to the drive: what is emptied while it is still in memory was never written, and a slow drive would pass for a fast one.
+      push(file.get(), video);
+      // Not removed: the recorder counts a file that is gone as lost, as it should.
+      if (ftruncate(file.get(), 0) != 0) throw std::runtime_error(video.string() + " cannot be emptied");
+    }
+  }
+
+  /// Waits until the files that were kept are on the drive.
+  void push_kept() {
+    for (const auto& video : kept_) push(xeyes::Descriptor(open(video.c_str(), O_RDWR)).get(), video);
+    kept_.clear();
+  }
+
+  std::uint64_t wrong() const noexcept { return wrong_; }
+  std::array<std::uint64_t, 2> found{};
+
+ private:
+  static void push(int file, const std::filesystem::path& video) {
+    if (fsync(file) != 0) throw std::runtime_error(video.string() + " cannot be pushed to the drive");
+  }
+
+  const std::filesystem::path video_;
+  const std::size_t record_;
+  const bool reuse_;
+  std::array<std::vector<bool>, 2> seen_;
+  std::set<std::filesystem::path> looked_;
+  std::vector<std::filesystem::path> kept_;
+  std::uint64_t wrong_ = 0;
+};
+
+int write(double seconds, const std::string& settings, const std::array<std::string, 2>& videos, const std::string& session, const std::string& storage,
+          double file_seconds, bool reuse) {
+  const xeyes::Setup setup = xeyes::load_setup(settings);
+  const double rate_hz = setup.eyes[0].camera.rate_hz;
+  const auto images = static_cast<std::uint64_t>(std::llround(seconds * rate_hz));
+  const std::int64_t exposure = std::llround(setup.eyes[0].camera.exposure_ms * 1e6);
+  std::array<xeyes::TrackedEye, 2> eyes;
+  for (std::size_t k = 0; k < 2; ++k) {
+    xeyes::CameraFacts facts = setup.eyes[k].camera;
+    facts.image_delay = {-exposure, -exposure};
+    eyes[k] = {std::make_unique<xeyes::SimCamera>(facts, all_images(videos[k], facts), rate_hz, xeyes::Faults{.die_at = images}), setup.eyes[k].find,
+               setup.eyes[k].judge};
+  }
+  const auto& camera = setup.eyes[0].camera;
+  const std::size_t record = xeyes::kImageHeaderBytes + static_cast<std::size_t>(camera.width * camera.height);
+  xeyes::RecordLimits limits;
+  limits.minute_s = file_seconds;
+  xeyes::Recorder recorder({session, "storage", storage, "written"}, setup, xeyes::Keep::full, limits);
+  Found files(std::filesystem::path(storage) / "written" / "video", record, images, reuse);
+  std::array<int, 2> ends{};
+  if (socketpair(AF_UNIX, SOCK_DGRAM, 0, ends.data()) != 0) throw std::runtime_error("no sockets");
+  const xeyes::Descriptor nobody_reads(ends[1]);  // what is sent has its place here until that is full, and is counted then
+  const std::int64_t start = now();
+  std::int64_t over = 0;
+  {
+    xeyes::Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<xeyes::Sender>(ends[0], xeyes::live::Message{}), 1,
+                           {.recorder = &recorder});
+    tracker.start();
+    std::int64_t second = 0;
+    for (bool ended = false; !ended;) {
+      ended = tracker.wait(100ms);
+      if (asked_to_stop) tracker.stop();
+      files.look();
+      if (const std::int64_t at = (now() - start) / 1'000'000'000; at > second || ended) {
+        second = at;
+        const auto given = tracker.counts().eyes;
+        const auto c = recorder.counts();
+        std::printf("%" PRId64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n", at, given[0].images, given[1].images, c.eyes[0].lost,
+                    c.eyes[1].lost, c.rows_lost);
+        std::fflush(stdout);
+      }
+    }
+    recorder.close();
+    while (!recorder.wait(1s)) files.look();
+    over = now();
+    files.look();
+    files.push_kept();
+    const std::int64_t later = now() - over;
+    const auto given = tracker.counts().eyes;
+    const auto c = recorder.counts();
+    const std::uint64_t written = c.eyes[0].images + c.eyes[1].images, found = files.found[0] + files.found[1], lost = c.eyes[0].lost + c.eyes[1].lost;
+    const std::uint64_t all = given[0].images + given[1].images;
+    const bool good = found == written && files.wrong() == 0 && all == written + lost;
+    std::fprintf(stderr,
+                 "given %" PRIu64 ", written %" PRIu64 ", lost %" PRIu64 ", found in the files %" PRIu64 ", wrong in them %" PRIu64
+                 ", rows %" PRIu64 ", rows lost %" PRIu64 ", patches lost %" PRIu64 ", closed %s, together %.3f GB in %.3f s, the last of it on the drive %.3f s later: the count is %s\n",
+                 all, written, lost, found, files.wrong(), c.rows, c.rows_lost, c.patches_lost, recorder.closed() ? "yes" : "no",
+                 static_cast<double>(written * record) / 1e9, static_cast<double>(over - start) / 1e9, static_cast<double>(later) / 1e9, good ? "true" : "NOT true");
+    return good ? 0 : 1;
+  }
+}
+
 int udp(const std::string& rig, std::uint64_t messages, std::size_t size) {
   if (size < 8 || size > 1'400) throw std::invalid_argument("--bytes is not 8 to 1400");
   const xeyes::Descriptor end(xeyes::connected_udp(rig));
@@ -272,7 +407,8 @@ int run(std::span<char*> args) {
   const std::map<std::string, std::vector<std::string>> all{{"rig", {"--at"}},
                                                             {"clock", {"--rig", "--seconds"}},
                                                             {"path", {"--rig", "--seconds", "--settings", "--left", "--right"}},
-                                                            {"udp", {"--rig", "--messages", "--bytes"}}};
+                                                            {"udp", {"--rig", "--messages", "--bytes"}},
+                                                            {"write", {"--seconds", "--settings", "--left", "--right", "--session", "--storage", "--file-seconds", "--reuse"}}};
   std::map<std::string, std::string> given;
   for (std::size_t k = 2; k + 1 < args.size(); k += 2) given[args[k]] = args[k + 1];
   const auto wanted = all.find(what);
@@ -284,6 +420,10 @@ int run(std::span<char*> args) {
   }
   if (what == "rig") return rig(given["--at"]);
   if (what == "clock") return clock(given["--rig"], std::stod(given["--seconds"]));
+  if (what == "write") {
+    return write(std::stod(given["--seconds"]), given["--settings"], {given["--left"], given["--right"]}, given["--session"], given["--storage"],
+                 std::stod(given["--file-seconds"]), given["--reuse"] == "yes");
+  }
   if (what == "udp") return udp(given["--rig"], std::stoull(given["--messages"]), std::stoul(given["--bytes"]));
   return path(given["--rig"], std::stod(given["--seconds"]), given["--settings"], {given["--left"], given["--right"]});
 }

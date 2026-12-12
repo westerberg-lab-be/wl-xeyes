@@ -99,13 +99,18 @@ def write(path: str | Path, records: Iterable[Record]) -> int:
 def read(path: str | Path) -> Iterator[Record]:
     """Each image of a file, in order. A cut file gives its whole images and then raises `CutShort`."""
     with open(path, "rb") as file:
-        while header := file.read(_HEADER.size):
-            if len(header) < _HEADER.size:
-                raise CutShort(f"{path}: cut short, {len(header)} bytes into a record")
-            fields = _header(header)
-            *_, width, height, _ = fields
-            size = width * height
-            pixels = file.read(size)
-            if len(pixels) < size:
-                raise CutShort(f"{path}: cut short, {_HEADER.size + len(pixels)} bytes into a record")
-            yield Record(*fields, pixels)
+        yield from records(file, path)
+
+
+def records(file, path: str | Path) -> Iterator[Record]:
+    """The same of anything that gives its bytes by `read`. `path` is what an error calls it."""
+    while header := file.read(_HEADER.size):
+        if len(header) < _HEADER.size:
+            raise CutShort(f"{path}: cut short, {len(header)} bytes into a record")
+        fields = _header(header)
+        *_, width, height, _ = fields
+        size = width * height
+        pixels = file.read(size)
+        if len(pixels) < size:
+            raise CutShort(f"{path}: cut short, {_HEADER.size + len(pixels)} bytes into a record")
+        yield Record(*fields, pixels)

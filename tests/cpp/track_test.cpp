@@ -16,6 +16,7 @@
 
 #include "folder.hpp"
 #include "plain_eye.hpp"
+#include "roomy.hpp"
 #include "rows.hpp"
 #include "socket_pair.hpp"
 
@@ -271,7 +272,7 @@ TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
 struct Recorded {
   Folder folder;
   SteppedClock clock;
-  Recorder recorder{folder.places(), setup(), Keep::full, {}, clock};
+  Recorder recorder{folder.places(), setup(), Keep::full, roomy(), clock};
   static Setup setup() {
     Setup out;
     for (auto& eye : out.eyes) eye.camera = at_rate();

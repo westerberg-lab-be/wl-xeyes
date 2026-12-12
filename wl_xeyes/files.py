@@ -4,7 +4,8 @@
     good = session.rows[session.rows.left_fine_mark == Mark.GOOD]
     print("\\n".join(session.check()) or "whole")
 
-The columns come from `live.json`, not from this file, and nothing here changes a recording."""
+The columns come from `live.json`, not from this file, and nothing here changes a recording. Video that `xeyes-copy` has packed
+is read as if it were not; `storage` is then where the lab's storage is here."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import rawvideo
+from wl_xeyes import packed, rawvideo
 from wl_xeyes.live import Flag, Mark
 from wl_xeyes.rawvideo import Eye, Record
 
@@ -32,6 +33,10 @@ _IMAGE_HEADER = [
     ("magic", "S4"), ("version", "<u2"), ("eye", "u1"), ("barcode", "u1"), ("frame", "<u8"), ("pulse", "<u8"),
     ("camera_ns", "<i8"), ("exposure_ns", "<u4"), ("width", "<u2"), ("height", "<u2"), ("arrived_ns", "<i8"),
 ]
+
+
+_HEADER_BYTES = np.dtype(_IMAGE_HEADER).itemsize
+PACKED = ".ximz"
 
 
 class FormatError(ValueError):
@@ -56,21 +61,71 @@ class EyePatches:
 
 @dataclass(frozen=True)
 class VideoFile:
-    """One file of one eye's video, and what its description says; None if it was never finished."""
+    """One file of one eye's video, packed or not, and what its description says; None if it was never finished."""
 
     path: Path
     eye: Eye
     number: int
     about: dict | None
 
+    @property
+    def packed(self) -> bool:
+        return self.path.suffix == PACKED
+
+    def records(self) -> Iterator[Record]:
+        """Each whole image, in order. A cut file raises `rawvideo.CutShort` after them, a damaged packed one `packed.Damaged`."""
+        return rawvideo.records(packed.Unpacked(self.path), self.path) if self.packed else rawvideo.read(self.path)
+
     @cached_property
-    def images(self) -> np.ndarray:
-        """What is known of each whole image, as a record array with its `pixels`."""
-        head = np.fromfile(self.path, dtype=_IMAGE_HEADER, count=1)
-        if not len(head) or head["magic"][0] != b"XIMG":
-            return np.empty(0, dtype=[*_IMAGE_HEADER, ("pixels", "u1", (0, 0))])
-        dtype = np.dtype([*_IMAGE_HEADER, ("pixels", "u1", (int(head["height"][0]), int(head["width"][0])))])
-        return _rows_of(self.path, dtype)
+    def looked(self) -> Looked:
+        """What is in it, every byte read."""
+        headers, held, size, crc, wrong = [], b"", 0, 0, ""
+        pieces = packed.blocks(self.path) if self.packed else _pieces(self.path)
+        try:
+            for piece in pieces:
+                crc, size = zlib.crc32(piece, crc), size + len(piece)
+                held = _headers(held + piece, headers)
+        except packed.Damaged as e:
+            wrong = str(e.__cause__ or e)
+        return Looked(np.concatenate([np.empty(0, _IMAGE_HEADER), *headers]), len(held), size, crc, wrong)
+
+
+@dataclass(frozen=True)
+class Looked:
+    """What a video file holds, unpacked: each whole image's header, the bytes of a cut one after them, and the sum of all."""
+
+    headers: np.ndarray
+    over: int
+    bytes: int
+    crc32: int
+    wrong: str  #: why not all of it can be unpacked; empty if it can
+
+
+def _headers(data: bytes, out: list[np.ndarray]) -> bytes:
+    """Puts the headers of the whole images in `data` into `out`, and gives what is left after them."""
+    while len(data) >= _HEADER_BYTES:
+        head = np.frombuffer(data, _IMAGE_HEADER, count=1)[0]
+        if head["magic"] != b"XIMG":
+            return data
+        size = _HEADER_BYTES + int(head["height"]) * int(head["width"])
+        count = len(data) // size
+        if not count:
+            return data
+        some = np.frombuffer(data, np.dtype([*_IMAGE_HEADER, ("pixels", "u1", (size - _HEADER_BYTES,))]), count=count)
+        same = (some["magic"] == b"XIMG") & (some["height"] == head["height"]) & (some["width"] == head["width"])
+        count = count if same.all() else int(np.argmin(same))
+        kept = np.empty(count, _IMAGE_HEADER)
+        for name, _ in _IMAGE_HEADER:
+            kept[name] = some[name][:count]
+        out.append(kept)
+        data = data[count * size :]
+    return data
+
+
+def _pieces(path: Path) -> Iterator[bytes]:
+    with path.open("rb") as file:
+        while piece := file.read(1 << 24):
+            yield piece
 
 
 def dtype_of(described: dict) -> np.dtype:
@@ -181,7 +236,21 @@ class Session:
         return stored
 
     @cached_property
+    def copies(self) -> list[dict]:
+        """What `xeyes-copy` did with the files that were recorded here, line by line; empty on the lab's storage."""
+        path = self.storage / "copies.jsonl"
+        return _lines(path)[0] if path.is_file() else []
+
+    @cached_property
+    def moved(self) -> set[str]:
+        """Files that are not here any more, since their copy on the lab's storage was checked: "video/left-0001.ximg"."""
+        checked = {line["file"] for line in self.copies if line.get("event") == "checked"}
+        return {name for name in checked if not (self.storage / name).is_file()}
+
+    @cached_property
     def _patch_rows(self) -> np.ndarray:
+        if "patches.bin" in self.moved:
+            raise FormatError(f"{self.storage}: patches.bin is on the lab's storage now, and not here. Say where that is")
         return _rows_of(self.storage / "patches.bin", dtype_of(self._stored["patches"]))
 
     def patches(self, row: int) -> dict[str, EyePatches]:
@@ -204,7 +273,9 @@ class Session:
         """That eye's files, in order."""
         self._stored  # noqa: B018
         side, out = Eye(eye).name.lower(), []
-        for path in (self.storage / "video").glob(f"{side}-*.ximg"):
+        # An original beside its own packed copy goes first.
+        paths = {path.stem: path for ending in (PACKED, ".ximg") for path in (self.storage / "video").glob(f"{side}-*{ending}")}
+        for path in paths.values():
             about = path.with_suffix(".json")
             out.append(VideoFile(path, Eye(eye), int(path.stem.split("-")[1]),
                                  json.loads(about.read_text(encoding="utf-8")) if about.is_file() else None))
@@ -212,9 +283,12 @@ class Session:
 
     def video(self, eye: Eye) -> Iterator[Record]:
         """Every whole image that was kept of that eye, in the order they came."""
-        for file in self.video_files(eye):
+        files = self.video_files(eye)
+        if gone := self._moved_of(Eye(eye).name.lower()):
+            raise FormatError(f"{self.storage}: {len(gone)} files of this video are on the lab's storage now, and not here. Say where that is")
+        for file in files:
             try:
-                yield from rawvideo.read(file.path)
+                yield from file.records()
             except rawvideo.CutShort:
                 continue  # `check` names it
 
@@ -297,14 +371,21 @@ class Session:
         return [f"lost while recording: {count} {what}" for what, count in lost.items()]
 
     def _check_patches(self) -> list[str]:
-        path, kept, rows = self.storage / "patches.bin", self._patch_rows, self.rows
-        closed, wrong = self._stored["closed"], []
+        path, rows, wrong = self.storage / "patches.bin", self.rows, []
+        copied = self._stored.get("copied")
+        if copied and not copied["whole"]:
+            wrong.append("the copying to this storage has not come to its end. Run `xeyes-copy` again")
+        for part in sorted([*self.storage.glob("*.part"), *(self.storage / "video").glob("*.part")]):
+            wrong.append(f"{part.name}: never finished, or a copy that was never checked. Not used")
+        if "patches.bin" in self.moved:
+            return [*wrong, "patches.bin: on the lab's storage, where its copy was checked, and not here"]
+        kept, closed = self._patch_rows, self._stored["closed"]
         if not path.is_file():
-            return ["patches.bin: not there"]
+            return [*wrong, "patches.bin: not there"]
         if over := path.stat().st_size % self._stored["patches"]["bytes"]:
             wrong.append(f"patches.bin: cut {over} bytes into record {len(kept)}")
-        if closed:
-            wrong += _sum_differs(path, closed["patches.bin"])
+        if closed or (copied and copied["patches.bin"]):
+            wrong += _sum_differs(path, closed["patches.bin"] if closed else copied["patches.bin"])
         found = np.zeros(len(rows), dtype=bool)
         for name in ("left_found_p1_x", "left_found_p4_x", "right_found_p1_x", "right_found_p4_x"):
             found |= np.isfinite(rows[name])
@@ -322,27 +403,39 @@ class Session:
     def _check_video(self, eye: Eye) -> list[str]:
         side, wrong, there = eye.name.lower(), [], []
         for file in self.video_files(eye):
-            name, about, size = file.path.name, file.about, file.path.stat().st_size
-            images = file.images
-            whole = len(images) * images.dtype.itemsize
+            name, about, looked = file.path.name, file.about, file.looked
+            images = looked.headers
             there.append(np.stack([images["pulse"].astype(np.int64), images["camera_ns"]], 1))
-            if about is None:
-                cut = f", cut {size - whole} bytes into the next" if size != whole else ""
+            if looked.wrong:
+                wrong.append(f"{name}: damaged: {looked.wrong}")
+            elif about is not None:
+                wrong += _differs(name, looked.bytes, looked.crc32, about)
+            if file.packed and about is None:
+                wrong.append(f"{name}: a copy without its description: the copying was stopped. Run `xeyes-copy` again")
+                continue
+            if about is None or "images" not in about:
+                cut = f", cut {looked.over} bytes into the next" if looked.over else ""
                 wrong.append(f"{name}: not finished: {len(images)} whole images{cut}")
                 continue
-            wrong += _sum_differs(file.path, about)
             first, last = about["first"], about["last"]
-            if (len(images) != about["images"] or
+            if not looked.wrong and (len(images) != about["images"] or
                     (images["pulse"][0], images["pulse"][-1]) != (first["pulse"], last["pulse"])):
                 wrong.append(f"{name}: holds other images than its description says")
+        gone = self._moved_of(side)
+        if gone:
+            wrong.append(f"video of the {side} eye: {len(gone)} files are on the lab's storage, where their copies were checked, and not here")
         for about in (self.storage / "video").glob(f"{side}-*.json"):
-            if not about.with_suffix(".ximg").is_file():
+            if about.stem not in gone and not any(about.with_suffix(ending).is_file() for ending in (".ximg", PACKED)):
                 if json.loads(about.read_text(encoding="utf-8"))["kept"] != "for now":
                     wrong.append(f"{about.stem}.ximg: not there")
         have = np.concatenate(there) if there else np.empty((0, 2), np.int64)
         if len(np.unique(have, axis=0)) != len(have):
             wrong.append(f"video of the {side} eye: {len(have) - len(np.unique(have, axis=0))} images are there twice")
         return wrong + self._missing_images(side, have)
+
+    def _moved_of(self, side: str) -> set[str]:
+        """That eye's video files that went to the lab's storage, by name without ending."""
+        return {Path(name).stem for name in self.moved if name.startswith(f"video/{side}-")}
 
     def _missing_images(self, side: str, have: np.ndarray) -> list[str]:
         """Images that came, belong in the video as it was to be kept, and are not in it."""
@@ -355,6 +448,13 @@ class Session:
         images = np.stack([rows["pulse"].astype(np.int64), rows[f"{side}_camera_ns"]], 1)
         pair = [("pulse", "i8"), ("camera_ns", "i8")]
         in_video = np.isin(images.copy().view(pair).ravel(), have.copy().view(pair).ravel())
+        for stem in self._moved_of(side):
+            about = self.storage / "video" / f"{stem}.json"
+            if not about.is_file():
+                continue  # the last file of a killed program, which had none
+            about = json.loads(about.read_text(encoding="utf-8"))
+            in_video |= ((rows["restarts"] == about["restarts"]) & (rows["pulse"] >= about["first"]["pulse"]) &
+                         (rows["pulse"] <= about["last"]["pulse"]))
         missing = np.flatnonzero(wanted & ~in_video)
         if not len(missing):
             return []
@@ -396,6 +496,10 @@ def _sum_differs(path: Path, said: dict) -> list[str]:
     with path.open("rb") as file:
         while block := file.read(1 << 22):
             crc, size = zlib.crc32(block, crc), size + len(block)
+    return _differs(path.name, size, crc, said)
+
+
+def _differs(name: str, size: int, crc: int, said: dict) -> list[str]:
     if size != said["bytes"]:
-        return [f"{path.name}: {size} bytes, not the {said['bytes']} that were written"]
-    return [] if f"0x{crc:08x}" == said["crc32"] else [f"{path.name}: damaged: its bytes are not those that were written"]
+        return [f"{name}: {size} bytes, not the {said['bytes']} that were written"]
+    return [] if f"0x{crc:08x}" == said["crc32"] else [f"{name}: damaged: its bytes are not those that were written"]

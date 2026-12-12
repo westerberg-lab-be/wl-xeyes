@@ -31,7 +31,10 @@ def camera_file(folder: Path, width: int = WIDE, height: int = HIGH, rate_hz: fl
 
 
 def settings_file(folder: Path, camera_path: Path, text: str = "") -> Path:
+    """With settings that give nothing up as the drive fills, unless `text` has its own: no test depends on this machine's room."""
     path = folder / "settings.toml"
+    if "space_" not in text:
+        text = "".join(f"space_{name} = 0\n" for name in ("warn_hours", "condense_minutes", "patches_hours", "rows_hours")) + text
     path.write_text(f'camera = "{camera_path.name}"\nsetup = 3\nnumber = 14\n{text}', encoding="utf-8")
     return path
 

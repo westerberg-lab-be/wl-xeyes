@@ -9,6 +9,8 @@ closed licenses also need the PI's yes.
 
 - **toml++** (`3.5.1`, pinned by SHA-256) — reads `cameras/<model>.toml` and the tracker's settings file in C++; the design's choice for it. Headers only, used by the source files `src/toml_*`, and its own build is not run. Released 2026-11-22. License: MIT, the text in its `LICENSE`, read from the release archive 2026-12-12; it asks that its notice go with any copy of our programs we give away.
 - **nlohmann/json** (`3.12.0`, pinned by SHA-256) — writes the recording's `.json` and `.jsonl` files; the control messages' msgpack comes from it too (the plan's Task 10). The plan's choice. Headers only, used by `src/record*`, and its own build is not run. Released 2025-04-11. License: MIT, the text in its `LICENSE.MIT`, read from the release archive 2026-12-12. Two of its headers hold others' code under the same license, by their own notices: `detail/conversions/to_chars.hpp` (Florian Loitsch) and `detail/output/serializer.hpp` (Björn Hoehrmann). Their notices go with any copy of our programs we give away, as its own does.
+- **zstd** (`1.5.7`, pinned by SHA-256) — packs the video after a session, and unpacks it to check the copy. Chosen on simulated images, beside eleven others ([the record](measurements/dev-mac/2026-12-12-compress.md)): once each image has had its block's mean taken off, its quickest level packs an eye that looks, which is most of a session, smaller than anything else that was tried, and many times faster than what comes next. JPEG-LS, made for images, packs a saccade and a blink a little smaller, and reads back far more slowly. Real images may differ (XY-010). Of its library only `lib/common`, `lib/compress` and `lib/decompress` are built, by our own CMake file. Released 2025-02-19; 1.6.0 is three weeks old, and this program is trusted to remove recordings. License: **the BSD one of the two it offers**, the three-clause text in its `LICENSE` (Meta Platforms); `COPYING`, the GPL's version 2, is the other, and we do not take it. Both read from the release archive 2026-12-12. Its notice goes with any copy of our programs we give away.
+- **backports.zstd** (`>=1.0`, only below Python 3.14) — reads packed video in Python; the same module as `compression.zstd`, which Python has from 3.14 on. License: `PSF-2.0 AND BSD-3-Clause`'s texts, in its `LICENSE.txt` and `LICENSE_zstd.txt`, read from the 1.8.1 source archive 2026-12-12.
 
 ## To build and test (nothing here ships)
 
@@ -32,11 +34,11 @@ repository, or from PyPI where that is said.
 | Library | For | License |
 |---|---|---|
 | libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
-| zstd | Compression after a session, if it wins the test on images | BSD; the same project also offers the GPL, which we would not take |
 | **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
 | A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |
 
 ## Could not be verified
 
 - That the workflow runs on GitHub: it has not been pushed. The same steps were run by hand (`docs/CHECKPOINT.md`).
+- JPEG-LS, JPEG XL, PNG and LZ4 were tried through `imagecodecs`, on a development machine only. It is no dependency, and its license was not read.
 - GoogleTest's and CMake's behavior on any Linux but Ubuntu 24.04.

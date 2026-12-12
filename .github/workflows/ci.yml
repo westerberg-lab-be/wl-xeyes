@@ -102,7 +102,7 @@ jobs:
       # The path's threads, watched for races.
       - run: cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON
       - run: cmake --build build-threads --target xeyes_tests
-      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*'
+      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:Packed*:Held*:Space*'
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each

@@ -7,6 +7,7 @@
 
 #include "xeyes/camera.hpp"
 #include "xeyes/finder.hpp"
+#include "xeyes/space.hpp"
 #include "xeyes/validity.hpp"
 
 namespace xeyes {
@@ -19,6 +20,7 @@ namespace xeyes {
 ///     barcode_bit = 0            # how the cameras read the barcode line; left out, the files say "not known"
 ///     barcode_inverted = false
 ///     barcode_read_at = "start of exposure"
+///     space_warn_hours = 1       # when to say that the drive fills, and what to give up then: `SpaceLimits`, and so the others
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     [left]
 ///     p4_model = [0.467, -0.618, 0.0, 0.105, 0.0, -0.618]   # an eye's own word goes before the shared one
@@ -37,6 +39,7 @@ struct Setup {
   std::uint16_t setup = 0;
   std::uint32_t number = 0;
   BarcodeLine barcode;
+  SpaceLimits space;
   std::array<OneEye, 2> eyes;  ///< left, right
 };
 

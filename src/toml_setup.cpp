@@ -73,13 +73,30 @@ Setup load_setup(const std::string& path) {
   out.barcode = {said<std::int64_t>(path, file, "barcode_bit", "a whole number"),
                  said<bool>(path, file, "barcode_inverted", "true or false"),
                  said<std::string>(path, file, "barcode_read_at", "text")};
+  std::set<std::string_view> others{"setup", "number", "camera", "left", "right", "barcode_bit", "barcode_inverted", "barcode_read_at"};
+  SpaceLimits& space = out.space;
+  for (const auto& [name, number] : {std::pair<std::string_view, double*>{"space_warn_hours", &space.warn_hours},
+                                     {"space_condense_minutes", &space.condense_minutes},
+                                     {"space_patches_hours", &space.patches_hours},
+                                     {"space_rows_hours", &space.rows_hours},
+                                     {"space_condensed_part", &space.condensed_part},
+                                     {"space_look_s", &space.look_s}}) {
+    others.insert(name);
+    const toml::node* node = file.get(name);
+    if (!node) continue;
+    const std::optional<double> value = node->is_number() ? node->value<double>() : std::nullopt;
+    if (!value || !(*value >= 0) || *value > 1e6) fail(path, std::string(name) + " is not a number from 0 up");
+    *number = *value;
+  }
+  if (space.condensed_part > 1) fail(path, "space_condensed_part is more than all of it");
+  if (!(space.look_s > 0)) fail(path, "space_look_s is 0: the drives would never be looked at");
   for (const auto& [at, side] : {std::pair<std::size_t, std::string>{0, "left"}, {1, "right"}}) {
     const toml::node* node = file.get(side);
     if (node && !node->is_table()) fail(path, side + " is not a table");
     const toml::table none;
     const toml::table& own = node ? *node->as_table() : none;
     Setup::OneEye& eye = out.eyes[at];
-    read_into(eye, path, file, "", {"setup", "number", "camera", "left", "right", "barcode_bit", "barcode_inverted", "barcode_read_at"});
+    read_into(eye, path, file, "", others);
     read_into(eye, path, own, side + ".", {"camera"});
 
     const toml::node* camera = own.contains("camera") ? own.get("camera") : file.get("camera");

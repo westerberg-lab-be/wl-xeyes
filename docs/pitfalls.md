@@ -87,6 +87,18 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P29. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
   says how many bytes are left over. After a full disk the same row is finished, not begun again, or every later one would be shifted.
 
+## On the drives
+- **P30. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the
+  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xeyes-copy --mark`), and the mark and the folder
+  are looked at again before each removal.
+- **P31. A copy read back at once comes from this PC's memory,** whatever became of it on the way. *We:* it is synced, let go of, and then
+  read. What a storage's own memory holds cannot be let go from here.
+- **P32. `closed: null` does not mean open.** A killed program leaves it behind for good. *We:* "open" is a lock that the system lets go with
+  the program. It is taken before the first file is written, or there is a moment in which a session looks abandoned.
+- **P33. A write that returns at once has gone to memory.** Hours at 0.99 GB/s fill what the system allows, and then every writer waits for
+  the drive at once. *We:* a second of images is held for that, and what does not fit is counted. Whether a second is enough, only the 8-hour run on
+  the real drives says (XY-026).
+
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
   in `tools/` has a record under `docs/measurements/`.

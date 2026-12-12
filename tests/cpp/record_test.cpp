@@ -15,6 +15,7 @@
 #include "allocations.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
+#include "roomy.hpp"
 #include "rows.hpp"
 
 namespace xeyes {
@@ -30,7 +31,7 @@ struct Rig {
   SteppedClock clock{1'000'000'000};
   Recorder recorder;
   Feed feed;
-  explicit Rig(const Folder& folder, RecordLimits limits = {}, Keep keep = Keep::full)
+  explicit Rig(const Folder& folder, RecordLimits limits = roomy(), Keep keep = Keep::full)
       : recorder(folder.places(), plain_setup(1000, kSmall, kSmall), keep, std::move(limits), clock),
         feed(recorder, clock, 1000, kSmall, kSmall) {}
   void pulses(std::uint64_t from, std::uint64_t to) {
@@ -86,7 +87,7 @@ TEST(Recorder, a_whole_session_is_written_and_closed) {
 TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   const Folder folder;
   Gate gate;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.images_s = 0.1;
   limits.at_thread_start = [&] { gate.pass(); };
   Rig rig(folder, limits);
@@ -114,7 +115,7 @@ TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
 
 TEST(Recorder, the_callers_side_allocates_nothing) {
   const Folder folder;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.at_thread_start = [] { leave_this_thread_out(); };
   Rig rig(folder, limits, Keep::condensed);
   rig.pulses(0, 10);
@@ -154,7 +155,7 @@ class FullDisk {
 
 TEST(Recorder, a_disk_that_fills_costs_only_what_did_not_fit) {
   const Folder folder;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.retry_s = 0.01;
   const FullDisk disk(200'001);  // 490 rows and some; 186 images and some
   Rig rig(folder, limits);
@@ -186,7 +187,7 @@ TEST(Recorder, a_disk_that_fills_costs_only_what_did_not_fit) {
 
 TEST(Recorder, a_disk_that_stays_full_ends_the_writing_and_is_not_called_whole) {
   const Folder folder;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.retry_s = 0.01;
   const FullDisk disk(100'000);
   Rig rig(folder, limits);
@@ -200,7 +201,7 @@ TEST(Recorder, a_disk_that_stays_full_ends_the_writing_and_is_not_called_whole) 
 
 TEST(Recorder, a_storage_that_vanishes_leaves_the_rows) {
   const Folder folder;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.retry_s = 0.01;
   limits.minute_s = 0.5;  // so that some files were finished before
   Rig rig(folder, limits);
@@ -335,7 +336,7 @@ TEST(Recorder, every_exchange_of_times_is_kept_from_a_thread_of_its_own) {
 /// Or a condensed session would fill the disk as a full one does, until its end.
 TEST(Recorder, condensed_lets_go_while_the_session_runs) {
   const Folder folder;
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.start_s = 1, limits.end_s = 2, limits.for_now_s = 0.5;
   Rig rig(folder, limits, Keep::condensed);
   rig.pulses(0, 20'000);

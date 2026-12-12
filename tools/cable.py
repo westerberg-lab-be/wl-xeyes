@@ -63,17 +63,12 @@ class Run:
         folder = RECORDS / self.machine
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{name}.csv").write_text(columns + "\n" + "".join(",".join(map(str, row)) + "\n" for row in rows.tolist()), encoding="utf-8")
-        changed = _read("git", "status", "--porcelain", "--", "src", "include", "CMakeLists.txt")
-        commit = _read("git", "rev-parse", "--short", "HEAD") + (" and the changes committed with this record" if changed else "")
-        chip = _read("sysctl", "-n", "machdep.cpu.brand_string") or platform.processor() or platform.machine()
         (folder / f"{name}.md").write_text(f"""# {title} ({self.date}, {self.machine})
 
 {TWO_PCS if self.cable else LOOPBACK}
 
 {body.strip()}
-- **Machine:** {chip}, {os.cpu_count()} cores, {platform.system()} {platform.machine()}, nothing done to keep it quiet. Load over the last
-  minute: {self.before:.1f} before, {os.getloadavg()[0]:.1f} after.
-- **Build:** {_build()}, commit {commit}. **Script:** `tools/measure_{self.what}.py`. The numbers: `{name}.csv`.
+{conditions(self.before, f"tools/measure_{self.what}.py")} The numbers: `{name}.csv`.
 
 ## What the two-PC run needs
 
@@ -86,6 +81,16 @@ Two Linux PCs joined by one network cable, with nothing else on it, and this rep
 It writes `{self.date[:4]}-MM-DD-{self.what}-cable.md` in a folder named for the kind of machine.
 """, encoding="utf-8")
         print(folder / f"{name}.md")
+
+
+def conditions(load_before: float, script: str) -> str:
+    """The lines of every record that say on what it was measured, and with what."""
+    changed = _read("git", "status", "--porcelain", "--", "src", "include", "CMakeLists.txt")
+    commit = _read("git", "rev-parse", "--short", "HEAD") + (" and the changes committed with this record" if changed else "")
+    chip = _read("sysctl", "-n", "machdep.cpu.brand_string") or platform.processor() or platform.machine()
+    return f"""- **Machine:** {chip}, {os.cpu_count()} cores, {platform.system()} {platform.machine()}, nothing done to keep it quiet. Load over the last
+  minute: {load_before:.1f} before, {os.getloadavg()[0]:.1f} after.
+- **Build:** {_build()}, commit {commit}. **Script:** `{script}`."""
 
 
 @contextlib.contextmanager
@@ -131,8 +136,8 @@ def _read(*command: str) -> str:
         return ""
 
 
-def _program() -> Path:
-    return Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes-measure"
+def _program(name: str = "xeyes-measure") -> Path:
+    return Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / name
 
 
 def _build() -> str:

@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-026.**
+**Next free ID: XY-029.**
 
 ## Brainstorms queued for the PI
 
@@ -50,6 +50,9 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 - **XY-023** Run the three cable measurements between two Linux PCs: the rig's clock, the path and the transport. — 2026-12-12, [how to](measurements/README.md#between-two-pcs) — waits on: two Linux PCs and a cable, which the PI chooses
 - **XY-024** Measure how long an image takes from the end of its exposure to memory, at least and at most, and write it in the camera's file. Until then no time is promised. — 2026-12-12, [the contract](contracts/time-messages.md#how-the-cameras-clock-is-found) — waits on: a bench camera and a light pulse of known time
+- **XY-026** Write 8 hours at full rate, 0.99 GB/s, with none lost, on a Linux PC with two fast drives. — 2026-12-12, [how to](measurements/README.md#hours-of-writing) — waits on: such a PC, which the PI chooses
+- **XY-027** Decide whether video is pushed to the drive as it is written: today the system holds it as long as it likes, and may then make everybody wait. — 2026-12-12, [pitfall P33](pitfalls.md#on-the-drives) — waits on: the 8 hours of XY-026, for whether it happens
+- **XY-028** Set the share of full video that condensed keeps, 0.21 by the design's sums, from which the recorder tells the hours left. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: the first condensed sessions of an animal
 
 ## Waiting on another repository
 

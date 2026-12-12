@@ -66,3 +66,16 @@ What differs from, or goes past, what you have seen:
 
 **Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
 ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.
+
+## Built since, by the plan's Task 8: what is on the lab's storage, not yet sent
+
+1. **Nothing in `xeyes/` changes after the session**, as agreed: what packing and copying add is written on the storage side only.
+2. **Video there is packed**: `video/left-0001.ximz` in place of `.ximg`, lossless, about half the size on simulated images. `docs/contracts/xeyes-files.md`,
+   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xeyes/packed.py` is 100 lines to copy, or
+   `files.open(…)` reads both kinds alike. `patches.bin` is as it was.
+3. **Read a recording there only when `storage.json` says `copied.whole` is true.** Until then some of it is still on the recording PC. A name ending
+   in `.part` is never a copy.
+4. **Each recording has a folder of its own**, numbered, in `xeyes/` and on the storage, also when there is only one. A recording whose
+   program was killed keeps `closed: null`, and is copied and checked like the others.
+5. **Checksums are of the unpacked bytes**, as they were taken while recording: `bytes` and `crc32` in each description, `closed` for `patches.bin`. Where a
+   killed program left none, `sum_taken` says "when it was copied".

@@ -31,6 +31,8 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
     improved/<n>/                 later: the same measurements made again from the video. Not written yet
 ```
 
+After a session `xeyes-copy` takes the second place to the lab's storage, with the video packed ("On the lab's storage", below).
+
 `live.json` names the storage root and gives the path under it (`storage`). **Where that root is on a given machine is in no
 file**: the reader is told. Where it is in the lab is not decided yet, and the recorder has no default for it.
 
@@ -217,20 +219,81 @@ missing from the files are those. Full may become condensed during a session; wh
 An image that belongs to no row (one eye's count slipped, or it came more than 256 pulses after the other eye's) is in the video
 all the same, and `no_row` in the events counts it.
 
+## Packed video, `.ximz`
+
+What `xeyes-copy` makes of an `.ximg` file: the same bytes, every one, in about half the room. Written by `src/packed.hpp`, read by
+`wl_xeyes/packed.py`; `files.open(…)` reads either kind alike. **The description beside it speaks of the unpacked file:** `bytes` and
+`crc32` are the `.ximg`'s, as they were taken while it was recorded.
+
+A file is zstd frames one after another (RFC 8878), each with its unpacked size and zstd's own checksum in it. Each frame stands alone and
+holds one block. `zstd -d` gives the blocks, not yet the video. A block, little-endian:
+
+| Offset | Type | What |
+|---|---|---|
+| 0 | u8 × 4 | `XIMZ` |
+| 4 | u16 | version, 0 |
+| 6 | u16 | `n`, how many images, at most 32; **0: what follows is bytes as they were**, for whatever is not whole images of one size, such as a killed program's last, cut one |
+| 8 | u16, u16 | the first one's width and height in pixels, and the others have as many pixels; 0, 0 with `n` 0 |
+| 12 | u32 | `size`, the bytes of the `.ximg` file that the block holds, at most 128 MiB |
+| 16 | u8 × `size` | with `n` 0: those bytes. The block ends here |
+| 16 | u8 × 48 × `n` | the images' headers, as they are in `docs/contracts/raw-video.md` |
+| | u8 × width × height | the picture they have in common: the mean of the `n` images, rounded |
+| | u8 × width × height × `n` | each image less that picture, modulo 256 |
+
+**To unpack:** for each image its header, then its differences plus the common picture, modulo 256. Why this way and why zstd:
+`docs/measurements/dev-mac/2026-12-12-compress.md`, on simulated images; real ones may pack better or worse.
+
+## On the lab's storage
+
+`xeyes-copy` gives each recording's storage folder a place there, with the same names beneath:
+
+```
+<lab's storage>/xeyes-lab-storage.json     made once, by a person: `xeyes-copy --mark`. Without it nothing is copied or removed
+<lab's storage>/<path>/
+    storage.json                           as on the recording PC, and `copied`
+    patches.bin                            as it was, byte for byte
+    video/left-0001.ximz                   packed
+    video/left-0001.json                   as it was, and `packed`
+```
+
+**A name that ends in `.part` is not a copy.** Every other file there has been read back from that storage, unpacked and compared with the sum
+that was taken while it was recorded, before it got its name.
+
+- `storage.json`'s **`copied`**: `whole`, true once every file of the recording is there and was checked, and `lab_ns`, when that was; `patches.bin`
+  with its `bytes`, `crc32` and `sum_taken`; `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
+  `copied`.
+- A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing, `checked_lab_ns`, `program`.
+- **`sum_taken`: "when it was copied"** stands where a killed program left a file without a sum: its last video files, which have a description
+  without `images`, `first` and `last`, and its `patches.bin`. Their copies were compared with two readings of the original. Whether the
+  original was whole, nobody knows. `closed` stays null there too.
+
+**On the recording PC** stay `storage.json`, the descriptions, and `copies.jsonl`, one line for each thing done, with `lab_ns`: `checked` with `file`, `bytes`
+and `stored_bytes`; `kept` with `file` and `why`; `stopped` with `why`. A file that is not there and has a `checked` line is on the lab's storage.
+
+**Who may have a recording.** While a recorder writes it holds a shared lock (`flock`) on the recording's storage folder and on the storage root,
+from before the first file until after the last. `xeyes-copy` wants the recording's folder for itself, and does nothing while anybody holds
+a shared lock on it, on a numbered recording beside it, or on a folder above it on the same drive. **The system lets a lock go when its program ends, however it ends**:
+so `closed: null` with no lock is a killed recording, and is copied like any other.
+
 ## `events.jsonl` and `settings.jsonl`
 
 One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader passes over what it does not know. Today:
 
 | `event` | Further fields | When |
 |---|---|---|
-| `opened`, `closed` | `video`: full or condensed | Start and end |
+| `opened`, `closed` | `video`: full or condensed; `opened` also `hours_left`, for each of the two | Start and end |
 | `run` | `why`: "the recording began", "the pulse count started over" or "the rig's clock turned out to be another" | The first pulse of a new run number |
 | `absent` | `first`, `last` | Pulses that have no row |
 | `no_row` | `eye`, `count`, `first`, `last` | Images that have none, at most one line a second |
-| `condensed`, `refused` | `who`, `why` | Full became condensed; the way back was asked for |
-| `video_stopped`, `patches_stopped` | `why`; `left_from`, `right_from` (pulses); `from_row` | Someone, or something, stopped them |
+| `condensed`, `refused` | `who`, `why`, `value` | Full became condensed; the way back was asked for |
+| `video_stopped`, `patches_stopped` | `who`, `why`, `value`; `left_from`, `right_from` (pulses); `from_row` | Someone, or something, stopped them |
+| `space_low` | `why`, `value` | The drive has room for less than an hour more |
 | `cannot_write`, `writing_again` | `file`, `why` | A disk that is full, a folder that is gone |
 | `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
+
+**As the drive fills** the recorder takes these steps itself, with `who` "automatic" and in `value` the hours of video left: `space_low`, `condensed`,
+`video_stopped`, `patches_stopped`, in that order, each once and never back. Rows are written to the last byte. When each is due is in
+`live.json`'s `space` (`SpaceLimits` in `include/xeyes/space.hpp`).
 
 Anything else that is worth a line is added by name (`Recorder::event`), with `why`, `value` and `eye` as needed.
 
@@ -253,7 +316,7 @@ We write no `DONE` marker: wl-xpreproc's is not ready for `xeyes` yet.
 
 ## Size
 
-Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits, nothing compressed.
+Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits, not packed.
 
 | One hour | at 500/s | at 1000/s |
 |---|---|---|

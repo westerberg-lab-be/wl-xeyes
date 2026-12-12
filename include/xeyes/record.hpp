@@ -18,6 +18,7 @@
 #include "xeyes/finder.hpp"
 #include "xeyes/live.hpp"
 #include "xeyes/setup.hpp"
+#include "xeyes/space.hpp"
 
 /// The files a session leaves, by `docs/contracts/xeyes-files.md`: one row for every image pulse, what was
 /// refused and why, small patches around P1 and P4, and the video. `wl_xeyes/files.py` reads them.
@@ -37,9 +38,6 @@ struct Places {
   std::string storage_path;  ///< this session's own folder under that root
 };
 
-/// How much video is kept. From full to condensed at any time; never back, for what was let go is gone.
-enum class Keep : std::uint8_t { full, condensed };
-
 struct RecordLimits {
   double minute_s = 60;        ///< a video file's longest
   double start_s = 120;        ///< condensed: the first and the last of a session that are kept,
@@ -51,6 +49,8 @@ struct RecordLimits {
   double fill_s = 10;          ///< the longest stretch without any image that gets its empty rows
   double images_s = 1;         ///< the video held in memory for a slow drive, for each eye
   double retry_s = 1;          ///< how long after a write that failed the next is tried
+  /// The free bytes of the drive a folder is on; nothing if that cannot be told. For tests. `nullptr`: the system's word.
+  std::function<std::optional<std::uint64_t>(const std::string& folder)> free_bytes = nullptr;
   /// Called by each thread of the recorder as it starts. For its priority and cores, and for tests.
   std::function<void()> at_thread_start = nullptr;
 };
@@ -84,6 +84,12 @@ enum class Sent : std::uint8_t { none = 0, sent = 1, not_taken = 2, refused = 3 
 /// Writes one session. **Nothing here waits for a disk**: each call hands over to threads of the recorder's own,
 /// allocates nothing, and what there is no room for is counted, written down as an event, and shown. A disk that
 /// fills or a folder that vanishes ends the writing there, and nothing else.
+///
+/// **As the drive fills it gives up the least first**, by `Setup::space`: it says so, full video becomes condensed, video stops,
+/// then patches. Each is an event. Measurements go on to the last byte.
+///
+/// Until it has written its last it has a lock on the storage's folders, which ends with the program however that ends:
+/// `xeyes-copy` keeps away from a recording as long as it is there.
 class Recorder {
  public:
   struct EyeCounts {
@@ -179,6 +185,8 @@ class Recorder {
   Counts counts() const noexcept;
   /// What cannot be written now and why, for a person; empty when all is well.
   std::string trouble() const;
+  /// How long the drives last, as they were last looked at; and at once, before anything is recorded.
+  Space space() const noexcept;
   /// In step only: whether a simulation that runs faster than the disk should wait a little.
   bool behind() const noexcept;
 

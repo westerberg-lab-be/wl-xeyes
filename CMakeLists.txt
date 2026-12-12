@@ -1,6 +1,6 @@
 # wl-xeyes' C++ runtime. FIND_PACKAGE_ARGS below needs CMake 3.24; Ubuntu 24.04 ships 3.28.
 cmake_minimum_required(VERSION 3.24)
-project(wl_xeyes VERSION 0.0.1 LANGUAGES CXX)
+project(wl_xeyes VERSION 0.0.1 LANGUAGES C CXX)  # C for zstd alone
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -41,12 +41,26 @@ FetchContent_Declare(
   SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(nlohmann_json)
 
+# Packs the video after a session. Pinned by hash; of its library only what packs and unpacks, built here by ourselves, and its own
+# CMake project is not entered. Two licenses are offered, and we take the BSD one (docs/dependencies.md).
+FetchContent_Declare(
+  zstd
+  URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+  URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+  SOURCE_SUBDIR lib)
+FetchContent_MakeAvailable(zstd)
+file(GLOB ZSTD_SOURCES CONFIGURE_DEPENDS ${zstd_SOURCE_DIR}/lib/common/*.c ${zstd_SOURCE_DIR}/lib/compress/*.c ${zstd_SOURCE_DIR}/lib/decompress/*.c)
+add_library(xeyes_zstd STATIC ${ZSTD_SOURCES})
+target_include_directories(xeyes_zstd SYSTEM PUBLIC ${zstd_SOURCE_DIR}/lib)
+target_compile_definitions(xeyes_zstd PRIVATE ZSTD_DISABLE_ASM=1)  # or one more language, for a little speed on one kind of PC
+set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
+
 add_library(xeyes
-  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/finder.cpp src/live.cpp
-  src/pair.cpp src/record.cpp src/record_files.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
+  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/copy.cpp src/finder.cpp src/live.cpp
+  src/packed.cpp src/pair.cpp src/record.cpp src/record_files.cpp src/send.cpp src/space.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(xeyes PUBLIC Threads::Threads)
+target_link_libraries(xeyes PUBLIC Threads::Threads PRIVATE xeyes_zstd)
 target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include ${nlohmann_json_SOURCE_DIR}/include)
 # No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,
 # and from numpy's.
@@ -63,6 +77,11 @@ add_executable(xeyes_track src/xeyes_track.cpp)
 set_target_properties(xeyes_track PROPERTIES OUTPUT_NAME xeyes-track)
 target_link_libraries(xeyes_track PRIVATE xeyes)
 target_compile_options(xeyes_track PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+add_executable(xeyes_copy src/xeyes_copy.cpp)
+set_target_properties(xeyes_copy PROPERTIES OUTPUT_NAME xeyes-copy)
+target_link_libraries(xeyes_copy PRIVATE xeyes)
+target_compile_options(xeyes_copy PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 # What tools/measure_*.py run: both ends of the cable, the rig's and ours.
 add_executable(xeyes_measure src/xeyes_measure.cpp)
@@ -84,7 +103,7 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   add_executable(xeyes_tests
-    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/clock_test.cpp tests/cpp/finder_test.cpp
+    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/clock_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp
     tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/record_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
     tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
@@ -106,4 +125,9 @@ if(BUILD_TESTING)
   add_executable(xeyes_record_tool tests/cpp/record_tool.cpp)
   target_link_libraries(xeyes_record_tool PRIVATE xeyes)
   target_compile_options(xeyes_record_tool PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  # tests/test_copy.py runs this: xeyes-copy as it is, with something going wrong at a call of the system that the test names.
+  add_executable(xeyes_copy_tool src/xeyes_copy.cpp tests/cpp/copy_tool.cpp)
+  target_link_libraries(xeyes_copy_tool PRIVATE xeyes ${CMAKE_DL_LIBS})
+  target_compile_options(xeyes_copy_tool PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

@@ -1,0 +1,48 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+
+/// After a session: each video file made smaller without loss, copied to the lab's storage, read back from there and
+/// compared with the sum that was taken while it was recorded, **and only then removed here**. `xeyes-copy` is this
+/// with a command line; `docs/contracts/xeyes-files.md` says what it leaves in both places.
+///
+/// **At every moment there is the original, whole, or a copy that was checked**, however this program ends and whatever
+/// becomes of the lab's storage. What is in doubt stays, and it is said.
+namespace xeyes {
+
+/// What keeps the copying from starting at all, in words.
+struct CopyError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+struct CopyOptions {
+  std::string from;  ///< one recording's storage folder, or a folder with numbered recordings in it: 1, 2, ...
+  std::string to;    ///< what becomes its place on the lab's storage. Made if it is not there
+  bool keep = false;  ///< copy and check, and remove nothing
+  int threads = 0;    ///< that pack and unpack; 0: half of what this PC has, 8 at most
+  std::function<void(const std::string&)> say = nullptr;  ///< a line for a person
+};
+
+struct CopyCounts {
+  std::uint64_t checked = 0;       ///< files whose copy was read back and is what was recorded
+  std::uint64_t removed = 0;       ///< of those, originals that are gone now
+  std::uint64_t kept = 0;          ///< files that should have gone and did not, each with its reason said
+  std::uint64_t bytes = 0;         ///< of the checked files, as recorded
+  std::uint64_t stored_bytes = 0;  ///< as they lie on the lab's storage
+  std::int64_t copying_ns = 0;     ///< reading, packing, writing
+  std::int64_t checking_ns = 0;    ///< reading back, unpacking, comparing
+  std::string stopped = {};        ///< why it ended early, if it did
+};
+
+/// Throws `CopyError` if it cannot begin: the lab's storage is not there or is not marked as such, a session is being recorded on this
+/// drive, another copy is running, there is nothing that was recorded. Nothing has been changed then.
+CopyCounts copy_recordings(const CopyOptions& options);
+
+/// Says, once and by a person, that this folder is the lab's storage: writes `xeyes-lab-storage.json` there. **A drive that is
+/// not mounted is an empty folder with the right name**, and a copy into it would stay on this PC. Throws `CopyError`.
+void mark_lab_storage(const std::string& folder);
+
+}  // namespace xeyes

@@ -12,6 +12,7 @@ license-files = ["LICENSE"]
 dynamic = ["version"]
 dependencies = [
   "numpy>=2",    # simulated eyes, the lamp's reach, the reference finder; nothing in a session
+  "backports.zstd>=1.0; python_version < '3.14'", # reads packed video; from 3.14 on it is Python's own
 ]
 
 [project.optional-dependencies]

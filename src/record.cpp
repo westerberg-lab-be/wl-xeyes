@@ -1,5 +1,7 @@
 #include "xeyes/record.hpp"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -12,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "held.hpp"
 #include "path.hpp"
 #include "record_files.hpp"
 #include "record_row.hpp"
@@ -376,6 +379,56 @@ class Rows {
   std::array<std::uint64_t, 2> padded_to_{};
 };
 
+// The drives -------------------------------------------------------------------------------------------------
+
+/// Looks at them now and then, on a thread of its own: a drive that stands still may keep whoever asks.
+class Drives {
+ public:
+  Drives(std::array<std::string, 2> folders, const RecordLimits& limits, double look_s)
+      : folders_(std::move(folders)), ask_(limits.free_bytes), look_ns_(static_cast<std::int64_t>(look_s * 1e9)) {
+    look();
+    thread_ = std::thread([this, at_start = limits.at_thread_start] {
+      if (at_start) at_start();
+      while (!over_) {
+        stop_.wait(look_ns_);
+        if (!over_) look();
+      }
+    });
+  }
+  ~Drives() {
+    over_ = true;
+    stop_.call();
+    thread_.join();
+  }
+  /// How often they were looked at.
+  std::uint64_t looks() const noexcept { return looks_.load(std::memory_order_acquire); }
+  double free(std::size_t which) const noexcept { return static_cast<double>(free_[which].load(std::memory_order_relaxed)); }
+
+ private:
+  void look() {
+    for (std::size_t k = 0; k < 2; ++k) {
+      const auto is = ask_ ? ask_(folders_[k]) : room_in(folders_[k]);
+      if (is) free_[k] = *is;  // a folder that is gone is told of by whoever writes there
+    }
+    looks_.fetch_add(1, std::memory_order_release);
+  }
+
+  const std::array<std::string, 2> folders_;  // the storage's, the session's
+  const std::function<std::optional<std::uint64_t>(const std::string&)> ask_;
+  const std::int64_t look_ns_;
+  std::array<std::atomic<std::uint64_t>, 2> free_{std::uint64_t{1} << 62, std::uint64_t{1} << 62};
+  std::atomic<std::uint64_t> looks_{0};
+  std::atomic<bool> over_{false};
+  Wake stop_;
+  std::thread thread_;
+};
+
+/// Whether two folders are on one drive.
+bool together(const fs::path& one, const fs::path& other) {
+  struct stat a, b;
+  return ::stat(one.c_str(), &a) == 0 && ::stat(other.c_str(), &b) == 0 && a.st_dev == b.st_dev;
+}
+
 // Which images are kept -----------------------------------------------------------------------------------
 
 /// Full: every one. Condensed: the first part, the last, and what lies near a blink or a lost stretch. The rest
@@ -598,6 +651,8 @@ struct Recorder::Work final : RowsTell {
         lab(its_lab ? std::move(its_lab) : lab_time(its_clock)),
         rate_hz(setup.eyes[0].camera.rate_hz),
         folder(made(places)),
+        root_held(held_by_recorder(places.storage_root)),
+        held(held_by_recorder(folder.second)),
         id(drawn_at_random()),
         live_bin(folder.first, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
         events(folder.first, "events.jsonl", 0, kLinesRoom, limits.retry_s),
@@ -607,7 +662,11 @@ struct Recorder::Work final : RowsTell {
         left(plan(Eye::left, setup)),
         right(plan(Eye::right, setup)),
         rows(rate_hz, limits, lab, *this),
-        keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}) {
+        keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}),
+        space_limits(setup.space),
+        needs(needed(setup)),
+        condensed_ns(keep == Keep::condensed ? clock.now() : kNotYet),
+        drives({folder.second.string(), folder.first.string()}, limits, setup.space.look_s) {
     describe(places, setup, keep);
     rows.settings(setup.number);
     session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings, &exchanges}, limits.at_thread_start);
@@ -632,6 +691,27 @@ struct Recorder::Work final : RowsTell {
     out.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", id}};
     out.lab = lab;
     out.at_thread_start = limits.at_thread_start;
+    return out;
+  }
+
+  Space::Needs needed(const Setup& setup) const {
+    const auto image = [&](std::size_t k) {
+      const CameraFacts& c = setup.eyes[k].camera;
+      return static_cast<double>(kImageHeaderBytes + static_cast<std::size_t>(c.width * c.height));
+    };
+    const double video = (image(0) + image(1)) * rate_hz;
+    return {.video = video,
+            .patches = static_cast<double>(bytes_of_row<PatchRow>()) * rate_hz,
+            .rows = static_cast<double>(bytes_of_row<Row>()) * rate_hz,
+            .for_now = video * (limits.end_s + 2 * limits.for_now_s),
+            .one_drive = together(folder.first, folder.second)};
+  }
+  /// From any thread.
+  Space space() const noexcept {
+    Space out{.needs = needs, .limits = space_limits, .storage_bytes = drives.free(0), .session_bytes = drives.free(1)};
+    const std::int64_t since = condensed_ns;
+    if (since != kNotYet) out.for_now_there = needs.video * static_cast<double>(clock.now() - since) / 1e9;
+    out.state = std::max(given_up.load(), out.calls_for(since == kNotYet ? Keep::full : Keep::condensed));
     return out;
   }
 
@@ -668,6 +748,12 @@ struct Recorder::Work final : RowsTell {
          {{"kept", keep == Keep::full ? "full" : "condensed"},
           {"condensed", {{"start_s", limits.start_s}, {"end_s", limits.end_s}, {"around_s", limits.around_s}}},
           {"minute_s", limits.minute_s}}},
+        {"space",
+         {{"warn_hours", space_limits.warn_hours},
+          {"condense_minutes", space_limits.condense_minutes},
+          {"patches_hours", space_limits.patches_hours},
+          {"rows_hours", space_limits.rows_hours},
+          {"condensed_part", space_limits.condensed_part}}},
         {"eyes", {{"left", eye_of(setup.eyes[0])}, {"right", eye_of(setup.eyes[1])}}},
         {"closed", nullptr},
     };
@@ -696,13 +782,16 @@ struct Recorder::Work final : RowsTell {
 
   void run() noexcept {
     if (limits.at_thread_start) limits.at_thread_start();
-    tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"}});
+    const Space room = space();
+    tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"},
+                {"hours_left", {{"full", room.hours_left(Keep::full)}, {"condensed", room.hours_left(Keep::condensed)}}}});
     for (;;) {
       const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
       bool busy = take_words();
       busy = take_exchanges() || busy;
       busy = take_notes() || busy;
       const std::int64_t now = real_clock().now();
+      mind_the_space();
       tell_errors();
       if (now - told_ns >= kTellNs) told_ns = now, tell_losses();
       if (last && !busy) break;
@@ -711,6 +800,44 @@ struct Recorder::Work final : RowsTell {
     finish();
     ended.store(true, std::memory_order_release);
     for_owner.call();
+  }
+
+  /// What the room that is left calls for, one step after the other, though they come due together.
+  void mind_the_space() {
+    const std::uint64_t looks = drives.looks();
+    if (looks == seen_looks) return;
+    seen_looks = looks;
+    const Space room = space();
+    const double hours = room.hours_left(keeper.condensed() ? Keep::condensed : Keep::full);
+    const auto due = [&](SpaceState state) { return room.state >= state && given_up < state; };
+    const auto say = [&](NoteWord::Kind kind, std::string_view name, const std::string& why) {
+      NoteWord note;
+      note.kind = kind, note.at_ns = clock.now(), note.value = hours;
+      note.name.set(name), note.why.set(why), note.who.set("automatic");
+      take(note);
+    };
+    const auto number = [](double value) {
+      std::array<char, 32> text;
+      std::snprintf(text.data(), text.size(), "%g", value);
+      return std::string(text.data());
+    };
+    const SpaceLimits& l = space_limits;
+    if (due(SpaceState::low)) {
+      given_up = SpaceState::low;
+      say(NoteWord::Kind::event, "space_low", "room for less than " + number(l.warn_hours) + " h more of this");
+    }
+    if (due(SpaceState::condensed)) {
+      given_up = SpaceState::condensed;
+      say(NoteWord::Kind::condense, "condensed", "room for less than " + number(l.condense_minutes) + " minutes more of full video");
+    }
+    if (due(SpaceState::no_video)) {
+      given_up = SpaceState::no_video;
+      if (!no_video) say(NoteWord::Kind::stop_video, "video_stopped", "what room is left is for " + number(l.patches_hours) + " h of patches and measurements");
+    }
+    if (due(SpaceState::no_patches)) {
+      given_up = SpaceState::no_patches;
+      if (!no_patches) say(NoteWord::Kind::stop_patches, "patches_stopped", needs.one_drive ? "what room is left is for " + number(l.rows_hours) + " h of measurements" : "the drive is full");
+    }
   }
 
   bool take_words() {
@@ -843,12 +970,15 @@ struct Recorder::Work final : RowsTell {
     if (note.kind == NoteWord::Kind::condense) {
       if (keeper.condensed()) return;
       keeper.condense();
+      condensed_ns = note.at_ns;
     } else if (note.kind == NoteWord::Kind::stop_video) {
       keeper.stop();
+      no_video = true;
       line["left_from"] = next_image[0], line["right_from"] = next_image[1];  // the first pulses without
     } else if (note.kind == NoteWord::Kind::stop_patches) {
       line["from_row"] = live_bin_rows + rows.measured_and_open();  // the first row without
       rows.no_patches();
+      no_patches = true;
     }
     put(events, line);
   }
@@ -955,6 +1085,7 @@ struct Recorder::Work final : RowsTell {
     // Not said of a file that is not all there: what was cut is for `check` to name.
     const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
     in_order = rows_whole && write_json(folder.first / "live.json", about) == 0 && kept;
+    held.reset(), root_held.reset();  // nothing more is written: it may be copied
   }
 
   struct Strays {
@@ -967,6 +1098,7 @@ struct Recorder::Work final : RowsTell {
   const LabClock lab;
   const double rate_hz;
   const std::pair<fs::path, fs::path> folder;  // the session's, the storage's
+  Descriptor root_held, held;  // before anything is written
   const std::string id;
   Json about, stored;
 
@@ -977,6 +1109,15 @@ struct Recorder::Work final : RowsTell {
   Video left, right;
   Rows rows;
   Keeper keeper;
+
+  static constexpr std::int64_t kNotYet = std::numeric_limits<std::int64_t>::min();
+  const SpaceLimits space_limits;
+  const Space::Needs needs;
+  std::atomic<std::int64_t> condensed_ns;
+  std::atomic<SpaceState> given_up{SpaceState::enough};
+  Drives drives;
+  std::uint64_t seen_looks = 0;
+  bool no_video = false, no_patches = false;
 
   std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
@@ -1084,6 +1225,8 @@ Recorder::Counts Recorder::counts() const noexcept {
           .notes_lost = w.notes_refused + w.events.lost() + w.settings.lost(),
           .not_noted = w.unheard + w.without_row};
 }
+
+Space Recorder::space() const noexcept { return work_->space(); }
 
 std::string Recorder::trouble() const {
   const Work& w = *work_;

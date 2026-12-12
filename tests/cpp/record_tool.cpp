@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "feed.hpp"
+#include "roomy.hpp"
 #include "xeyes/record.hpp"
 #include "xeyes/track.hpp"
 
@@ -45,7 +46,7 @@ int ended(Recorder& recorder) {
 /// with a letter for each eye (feed.hpp), or a word for the recorder.
 int feed(const std::vector<std::string>& a) {
   const double rate = std::stod(a[5]);
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   if (a.size() > 8) limits.minute_s = std::stod(a[8]);
   SteppedClock clock(1'000'000'000);
   Recorder recorder({a[0], a[1], a[2], a[3]}, plain_setup(rate, std::stoi(a[6]), std::stoi(a[7])),
@@ -70,6 +71,28 @@ int feed(const std::vector<std::string>& a) {
     else if (word == "event") recorder.event({.event = left, .why = right, .value = 2.5, .eye = Eye::left, .pulse = 9});
     else to.pulse(std::stoull(word), left[0], right[0]);
   }
+  return ended(recorder);
+}
+
+/// fill SESSION NAME ROOT UNDER: records to a small drive until even the measurements no longer fit. The same steps as on a real one,
+/// with minutes in place of hours: 64 x 64 pixels 1000 times a second, 8.3 MB/s of video.
+int fill(const std::vector<std::string>& a) {
+  Setup setup = plain_setup(1000, 64, 64);
+  setup.space = {.warn_hours = 4 / 3600.0, .condense_minutes = 2 / 60.0, .patches_hours = 3 / 3600.0, .rows_hours = 10 / 3600.0, .condensed_part = 0.21, .look_s = 0.001};
+  RecordLimits limits;
+  limits.minute_s = 0.5, limits.start_s = 0.2, limits.end_s = 0.4, limits.for_now_s = 0.1, limits.retry_s = 0.01;
+  SteppedClock clock(1'000'000'000);
+  Recorder recorder({a[0], a[1], a[2], a[3]}, setup, Keep::full, limits, clock);
+  Feed to(recorder, clock, 1000, 64, 64);
+  std::uint64_t pulse = 0, room = 0;  // what is free as the first row is refused: at its end the recorder lets go of some
+  for (int more = 2; more > 0 && pulse < 10'000'000;) {
+    for (int k = 0; k < 100; ++k) to.pulse(pulse++, 'g', 'g');
+    while (recorder.behind()) std::this_thread::sleep_for(1ms);
+    std::this_thread::sleep_for(3ms);  // stepped time would outrun the looks at the drive
+    if (recorder.trouble().find("live.bin") == std::string::npos) continue;
+    if (more-- == 2) room = room_in(a[0]).value();
+  }
+  std::printf("pulses %llu, room %llu\n", static_cast<unsigned long long>(pulse), static_cast<unsigned long long>(room));
   return ended(recorder);
 }
 
@@ -154,7 +177,7 @@ int path(const std::vector<std::string>& a) {
   constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
   SteppedClock clock(kStart);
   Listener listener(a[9]);
-  Recorder recorder({a[3], a[4], a[5], a[6]}, setup, Keep::full, {}, clock);
+  Recorder recorder({a[3], a[4], a[5], a[6]}, setup, Keep::full, roomy(), clock);
   const std::uint64_t video = std::stoull(a[7]), patches = std::stoull(a[8]);
   std::array<TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
@@ -198,6 +221,7 @@ int main(int argc, char** argv) {
   const std::vector<std::string> args(argv + 1, argv + argc);
   try {
     if (args.size() >= 9 && args[0] == "feed") return feed({args.begin() + 1, args.end()});
+    if (args.size() == 5 && args[0] == "fill") return fill({args.begin() + 1, args.end()});
     if (args.size() >= 13 && args[0] == "path") return path({args.begin() + 1, args.end()});
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

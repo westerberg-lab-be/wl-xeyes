@@ -10,6 +10,7 @@
 #include "allocations.hpp"
 #include "folder.hpp"
 #include "plain_eye.hpp"
+#include "roomy.hpp"
 #include "socket_pair.hpp"
 #include "xeyes/track.hpp"
 
@@ -64,7 +65,7 @@ Setup small_setup() {
 TEST(NoAlloc, NorWhileRecording) {
   const Folder folder;
   SteppedClock clock(1'000'000'000);
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.at_thread_start = [] { leave_this_thread_out(); };
   Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
   recorder.stop_video("a test");
@@ -136,7 +137,7 @@ TEST(NoAlloc, WithTheRigsClock) {
 TEST(NoAlloc, WithTheRigsClockWhileRecording) {
   const Folder folder;
   SteppedClock clock(1'000'000'000);
-  RecordLimits limits;
+  RecordLimits limits = roomy();
   limits.at_thread_start = [] { leave_this_thread_out(); };
   Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
   recorder.stop_video("a test");

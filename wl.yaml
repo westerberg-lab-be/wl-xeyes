@@ -55,6 +55,11 @@ third_party:
   - name: nlohmann-json
     constraint: "==3.12.0"
     why: Writes the recording's JSON files in C++. Fetched by hash; its headers only.
+  - name: zstd
+    constraint: "==1.5.7"
+    why: >-
+      Packs the video after a session and unpacks it to check the copy. Fetched by
+      hash; built from its own sources, under its BSD license.
   - name: python
     constraint: ">=3.11"
     why: >-
@@ -63,6 +68,9 @@ third_party:
   - name: numpy
     constraint: ">=2"
     why: Simulated eyes, the lamp's reach and the reference finder. Never in a session.
+  - name: backports.zstd
+    constraint: ">=1.0"
+    why: Reads packed video in Python below 3.14, which has it itself.
   - name: coverage
     constraint: ">=7.10"
     why: Tells the mutation tool which tests reach each function. Tests only.
@@ -98,8 +106,8 @@ publishes:
     what: >-
       What a session leaves: one row for every image pulse with both eyes'
       measurements, the reason for each refused number and the number itself; the
-      pixels around P1 and P4; the video, full or condensed; events and
-      settings. The files describe their own columns. Format version 0 until
+      pixels around P1 and P4; the video, full or condensed, as recorded or
+      packed on the lab's storage; events and settings. The files describe their own columns. Format version 0 until
       wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
       1000 and 500 images a second in tests/golden/files-v1/.
   - name: eye-time-messages
