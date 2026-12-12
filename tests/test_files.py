@@ -13,6 +13,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import zlib
 
@@ -22,13 +23,16 @@ import sessions
 from pictures import ROOT, UM, look, program
 from sessions import HIGH, MS, WIDE, alone, record, same, sample_of
 
-from wl_xeyes import files, rawvideo
+from wl_xeyes import files, live, rawvideo, timepeer
 from wl_xeyes.finder import Settings, _Look
 from wl_xeyes.live import Barcode, Flag, Mark
 from wl_xeyes.rawvideo import Eye, Record
 
 IMAGES = 240
+ROW, PATCH = 432, 2344  #: bytes
 CONTRACT = ROOT / "docs" / "contracts" / "xeyes-files.md"
+#: The clock C++ has; on a Mac, Python's own is another.
+OURS = getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC) if sys.platform == "darwin" else time.CLOCK_MONOTONIC
 GOLDEN = ROOT / "tests" / "golden" / "files-v1"
 EYES = (("left", Eye.LEFT), ("right", Eye.RIGHT))
 SIGNALS = [(eye, signal) for eye, _ in EYES for signal in ("fine", "coarse")]
@@ -109,6 +113,13 @@ def test_every_image_has_its_row(tmp_path):
         assert (rows[f"{name}_fine_mark"][sorted(only)] == Mark.LATE).all() and only
     nothing = sorted(dropped[Eye.LEFT] & dropped[Eye.RIGHT])
     assert {500, 501, 502} <= set(nothing)
+    # No rig was asked, and the middle of each exposure is there all the same, by this PC's clock: stepped, from 1 s on.
+    # Not where the left eye's image is missing within half a second of the right camera's return: its clock is not known yet.
+    unknown = [k for k in dropped[Eye.LEFT] if 8000 <= k < 8600]
+    on_time = np.setdiff1d(np.arange(1000, 10_000), [*nothing, *unknown, *late[Eye.LEFT], *late[Eye.RIGHT]])
+    off = np.abs(rows.mid_pc_ns[on_time] - (1_000_000_000 + on_time * MS + 475_000))
+    assert (off <= rows.mid_pc_error_ns[on_time]).all() and rows.mid_pc_error_ns[on_time].max() < MS
+    assert (rows.sample_flags[on_time] & Flag.ARRIVAL_TIME).all()
     assert (rows.sent[nothing] == 0).all() and (rows.mid_ns[nothing] == 0).all()
     assert session.check() == []
 
@@ -146,7 +157,9 @@ def test_a_new_run_starts_its_pulses_over(tmp_path):
     rows = session.rows
     assert rows.run.tolist() == [1] * 200 + [2] * 197
     assert rows.pulse.tolist() == [*range(500, 700), *range(3, 200)]
-    assert [(e["run"], e["pulse"]) for e in session.events if e["event"] == "run"] == [(1, 500), (2, 3)]
+    assert rows.restarts.tolist() == [0] * 200 + [1] * 197
+    assert [(e["run"], e["pulse"], e["why"]) for e in session.events if e["event"] == "run"] == [
+        (1, 500, "the recording began"), (2, 3, "the pulse count started over")]
     strays = [e for e in session.events if e["event"] == "no_row"]
     assert sorted((e["eye"], e["count"], e["first"], e["last"]) for e in strays) == [("left", 1, 3, 3), ("right", 1, 3, 3)]
     assert len(list(session.video(Eye.LEFT))) == 398  # an image with no row is kept all the same
@@ -257,6 +270,152 @@ def test_the_blink_pads_reach_before_and_after(ran, tmp_path):
     assert not session.rows.right_blink_padded.any()
 
 
+# The rig's time -----------------------------------------------------------------------------------------
+
+AHEAD, RATE, TIMED = 37_000_000_000, 200, 2400
+SET = {4050: 20_000, 10_050: -10}  #: the rig's clock: set at this moment by so much, ms. The first is another clock altogether
+
+
+def rigs(ours):
+    """The rig's clock as `SimRig` (`tests/cpp/record_tool.cpp`) has it."""
+    return ours + AHEAD + sum(np.where(ours >= sessions.START_NS + at * MS, by * MS, 0) for at, by in SET.items())
+
+
+@pytest.fixture(scope="module")
+def timed(tmp_path_factory):
+    """12 s at 200/s in step, the rig asked every 0.1 s from 0.3 s on and its clock set twice; and every message sent."""
+    folder = tmp_path_factory.mktemp("timed")
+    dropped = {Eye.LEFT: {700, 701, 1500}, Eye.RIGHT: {701, 1600}}
+    for name, eye in EYES:
+        rawvideo.write(folder / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, k, 50 + k, 5 * k * MS, 950_000, 64, 64, sessions.START_NS + 5 * k * MS, bytes(4096))
+            for k in range(TIMED) if k not in dropped[eye]))
+    settings = sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(RATE)))
+    (folder / "storage").mkdir()
+    run = subprocess.run([program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
+                          folder / "one" / "xeyes", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "100", "300",
+                          *(str(x) for pair in SET.items() for x in pair)], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr + run.stdout
+    raw, messages = (folder / "messages").read_bytes(), []
+    while raw:
+        size = int.from_bytes(raw[:4], "little")
+        messages.append(live.unpack(raw[4 : 4 + size]))
+        raw = raw[4 + size :]
+    return opened(folder), messages
+
+
+def test_the_row_has_the_times_that_went_out_bit_for_bit(timed):
+    """Through a clock that comes, another one altogether, and one set back a little: each row against its message."""
+    session, messages = timed
+    rows = session.rows[session.rows.sent != 0]
+    assert len(rows) == len(messages) == TIMED - 1 == len(session.rows) - 1
+    flags = set()
+    for message, row in zip(messages, rows, strict=True):
+        sample = message.samples[0]
+        assert (row["pulse"], row["run"], row["sent_ns"], row["sent"]) == (sample.pulse, message.run, message.sent_ns, 1)
+        assert (row["mid_ns"], row["mid_error_ns"], row["sample_flags"]) == (sample.mid_ns, sample.error_ns, sample.flags)
+        assert alone(message, sample_of(row)) == alone(message, sample)
+        flags.add(sample.flags & (Flag.CLOCK_TRUSTED | Flag.ARRIVAL_TIME))
+    assert flags == {Flag(0), Flag.CLOCK_TRUSTED, Flag.ARRIVAL_TIME}
+
+
+def test_this_pcs_own_times_are_beside_and_make_the_rigs_again(timed):
+    """With the exchanges and nothing else of ours: what a wrong clock is repaired with."""
+    session, _ = timed
+    rows, met = session.rows, session.exchanges
+    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000  # true, by how the video was made
+    known = rows.mid_pc_ns != 0
+    assert known[110:].sum() == len(rows) - 110 - 1 and not known[:90].any()  # half a second of images; and one pulse nobody saw
+    assert (np.abs(rows.mid_pc_ns - middle)[known] <= rows.mid_pc_error_ns[known]).all() and rows.mid_pc_error_ns[known].max() < MS
+    assert (rows.mid_pc_error_ns[~known] == 0xFFFFFFFF).all()
+    sampled = rows.sent != 0
+    assert (rows.sent_pc_ns[sampled] >= np.maximum(rows.left_arrived_ns, rows.right_arrived_ns)[sampled]).all()
+    assert rows.sent_pc_ns[~sampled].tolist() == [0]
+    assert np.ptp((rows.lab_ns - rows.mid_pc_ns)[known]) == 0, "the lab's time goes by this PC's clock, whatever the rig's does"
+
+    assert len(met) == 117 and (np.diff(met.sequence.astype(np.int64)) == 1).all()
+    assert (met.received_ns == rigs(met.asked_ns + 100_000)).all() and (met.answered_ns == rigs(met.came_ns - 90_000)).all()
+    assert met.came_ns[met.offer == 2].tolist() == [sessions.START_NS + at * MS + 50 * MS for at in SET]
+    # Again, by the plainest rule: how far ahead the rig was in the first exchange that ended after the pulse.
+    ahead = ((met.received_ns - met.asked_ns) + (met.answered_ns - met.came_ns)) // 2
+    after = np.searchsorted(met.came_ns, rows.mid_pc_ns)
+    again = known & (after < len(met)) & (rows.pulse > 200)
+    remade = rows.mid_pc_ns[again] + ahead[after[again]]
+    truth = rigs(middle[again])
+    off = np.abs(remade - truth)
+    assert (off > 200_000).sum() <= 20  # between a clock's being set and the next answer, where no one can know
+    live_off = np.abs(rows.mid_ns[again] - truth)
+    assert (live_off > 200_000).sum() > 20  # and as they were sent, more are
+
+
+def test_another_clock_is_another_run_and_the_pulses_go_on(timed):
+    session, messages = timed
+    rows = session.rows
+    assert (rows.pulse == 50 + np.arange(TIMED)).all() and (rows.restarts == 0).all()
+    assert (rows.left_came == 1).sum() == TIMED - 3 and (rows.right_came == 1).sum() == TIMED - 2
+    changes = np.flatnonzero(np.diff(rows.run)) + 1
+    assert [(e["run"], e["pulse"], e["why"]) for e in session.events if e["event"] == "run"] == [
+        (int(rows.run[0]), 50, "the recording began"),
+        *((int(rows.run[at]), int(rows.pulse[at]), "the rig's clock turned out to be another") for at in changes)]
+    assert changes.tolist() == [60, 820]  # the first answer, and the first after the rig's PC started again
+    assert session.position().tolist() == list(range(TIMED))
+    assert session.check() == []
+
+
+def test_what_may_be_trusted_is_found_from_the_file_alone(timed):
+    """As time-messages.md tells an analysis: not the second before the trust ended or the run changed."""
+    session, _ = timed
+    rows, off = session.rows, np.zeros(TIMED)
+    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000
+    off = np.abs(rows.mid_ns - rigs(middle))
+    trusted, promised = session.trusted, session.promised
+    assert (trusted == ((rows.sample_flags & 2) != 0)).all()
+    broken = trusted & (off > rows.mid_error_ns)
+    assert broken.sum() > 15, "the clock was set, and no answer had come yet"
+    assert not (promised & broken).any() and not (promised & ~trusted).any()
+    doubted = np.flatnonzero(trusted & ~promised)
+    # 1 s before each end, by this PC's clock. The second end is the 10 ms, at 10.1 s.
+    assert doubted.tolist() == [k for k in (*range(620, 820), *range(1820, 2020)) if k != 701]  # which had no image, so no sample
+    assert promised.sum() == 800 and (off[promised] <= rows.mid_error_ns[promised]).all()
+
+
+def test_a_new_run_ends_a_promise_though_the_trust_goes_on(timed):
+    """And what was sent exactly 1 s before counts again; a row with no sample neither ends nor has a promise."""
+    session, _ = timed
+    other = files.open(session.folder)
+    other.__dict__["rows"] = session.rows.copy()  # as if read
+    other.rows["sample_flags"] = np.where(other.rows["sent"] != 0, Flag.CLOCK_TRUSTED, 0)
+    other.rows["run"] = np.where(np.arange(TIMED) < 1300, 1, 2)
+    other.rows["sent_pc_ns"] = np.where(other.rows["sent"] != 0, np.arange(TIMED) * 5 * MS, 0)
+    assert np.flatnonzero(~other.promised).tolist() == [701, *range(1100, 1300)]
+
+
+def test_the_whole_program_records_the_rigs_time(tmp_path):
+    """`xeyes-track --time`, on this PC's clock, against a rig that answers."""
+    for name, eye in EYES:
+        rawvideo.write(tmp_path / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, k, k, 5 * k * MS, 950_000, 64, 64, 1 + 5 * k * MS, bytes(4096)) for k in range(500)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=200.0))
+    peer = timepeer.TimePeer(clock=lambda: time.clock_gettime_ns(OURS) + 3_700_000_000)
+    try:
+        messages, said = record(tmp_path, "one", "--time", "127.0.0.1:{}".format(peer.listen[1]), clock="real")
+    finally:
+        peer.close()
+    session = opened(tmp_path)
+    rows, met = session.rows, session.exchanges
+    by_pulse = {int(row["pulse"]): row for row in rows}
+    assert len(messages) > 300
+    for message in messages:
+        row = by_pulse[message.samples[0].pulse]
+        assert alone(message, sample_of(row)) == alone(message, message.samples[0])
+        assert (row["run"], row["sent_ns"]) == (message.run, message.sent_ns)
+    assert len(met) >= 15 and (met.received_ns <= met.answered_ns).all() and (met.asked_ns < met.came_ns).all()
+    assert np.abs((met.received_ns - met.asked_ns + met.answered_ns - met.came_ns) // 2 - 3_700_000_000).max() < 50 * MS
+    assert f"time exchanges {len(met)}, lost 0" in said
+    assert session.about["eyes"]["left"]["camera"]["image_delay_ms"] == [-0.95, -0.95]  # what was used, not the file's
+    assert session.trusted.any() and session.check() == []
+
+
 # The JSON, the rows and the contract ------------------------------------------------------------------------
 
 
@@ -277,7 +436,7 @@ def test_the_json_describes_every_byte(ran):
         assert (column["unit"] is None or column["unit"]) and column["means"]
         assert not hasattr(np.ndarray, column["name"]), "rows.NAME would be numpy's own"
         assert (column["clock"] in ("rig", "pc", "lab", "camera")) == column["name"].endswith(
-            ("mid_ns", "sent_ns", "lab_ns", "camera_ns", "arrived_ns")), column["name"]
+            ("mid_ns", "sent_ns", "_pc_ns", "lab_ns", "camera_ns", "arrived_ns")), column["name"]
     assert at == size and len(raw) == size * IMAGES
     # A reader of nothing but the JSON, one value at a time.
     kinds = {"u": "uint", "i": "int", "f": "float"}
@@ -308,13 +467,14 @@ def as_described(columns, base=0, strip="") -> list[tuple]:
 
 def test_the_document_lists_the_same_columns(ran):
     session = opened(ran[0])
-    rows, patches = session.about["rows"], session._stored["patches"]
+    rows, patches, met = session.about["rows"], session._stored["patches"], session.about["exchanges"]
     eyes = {side: [c for c in rows["columns"] if c["name"].startswith(side)] for side in ("left_", "right_")}
     shared, eye = in_the_document(f"`live.bin`, {rows['bytes']} bytes a row")
     assert shared == as_described([c for c in rows["columns"] if not c["name"].startswith(("left_", "right_"))])
     for side, columns in eyes.items():
         assert eye == as_described(columns, columns[0]["offset"], side)
     assert in_the_document(f"`patches.bin`, {patches['bytes']} bytes a record") == [as_described(patches["columns"])]
+    assert in_the_document(f"`exchanges.bin`, {met['bytes']} bytes a record") == [as_described(met["columns"])]
 
 
 # Patches ------------------------------------------------------------------------------------------------
@@ -436,21 +596,57 @@ def test_minute_files(tmp_path):
             assert (about["eye"], about["kept"], about["number"]) == (name, "yes", file.number)
             assert (about["images"], about["bytes"], about["crc32"]) == (len(images), len(raw), f"0x{zlib.crc32(raw):08x}")
             for end, image in (("first", images[0]), ("last", images[-1])):
-                row = rows[(rows.run == about["run"]) & (rows.pulse == image.pulse)][0]
+                row = rows[(rows.restarts == about["restarts"]) & (rows.pulse == image.pulse)][0]
                 assert about[end] == {
                     "frame": image.frame, "pulse": image.pulse, "camera_ns": image.camera_ns,
                     "arrived_ns": image.arrived_ns, "lab_ns": about[end]["lab_ns"], "lab_error_ns": 0xFFFFFFFF}
                 # The row's is its first eye's; these two arrive 1 ns apart.
                 assert abs(about[end]["lab_ns"] - int(row["lab_ns"])) <= 1
             assert about["last"]["lab_ns"] - about["first"]["lab_ns"] < 60e9
-            seen += [(about["run"], i.pulse) for i in images]
+            seen += [(about["restarts"], i.pulse) for i in images]
         came = rows[rows[f"{name}_came"] == 1]
-        assert seen == list(zip(came.run.tolist(), came.pulse.tolist(), strict=True))
+        assert seen == list(zip(came.restarts.tolist(), came.pulse.tolist(), strict=True))
         # A minute of the session each: whole ones but for where the run changed and the end.
         assert [about["images"] for about in (f.about for f in videos)] == [
             6000 - len(gaps & set(range(0, 6000))) * (name == "left"), 6000 - len(gaps & set(range(6000, 12_000))) * (name == "left"),
             6000 - len(gaps & set(range(12_000, 18_000))) * (name == "left"), 2000, 4000, 3300]
     assert session.check() == []
+
+
+def test_a_stop_is_found_though_the_run_changed(tmp_path):
+    """The video stopped at a pulse of one run, and another clock gave the pulses after it another run's number."""
+    fed = Fed(tmp_path, rate=20).pulses(range(100)).say("clock 5").pulses(range(100, 200)).say("settled", "stop_video", "settled")
+    session = fed.say("clock 6").pulses(range(200, 300)).end()
+    assert session.rows.run.tolist() == [1] * 100 + [5] * 100 + [6] * 100 and (session.rows.restarts == 0).all()
+    assert kept(session, Eye.LEFT) == list(range(200)) and len(session.video_files(Eye.LEFT)) == 1
+    assert session.check() == []
+
+
+def test_a_stop_is_found_though_the_run_changed_before_it(tmp_path):
+    """The stop is told of in a run that had ended when the last image it wanted came."""
+    fed = Fed(tmp_path, rate=20).pulses(range(100)).say("clock 5").pulses(range(100, 200)).say("settled", "stop_video", "settled")
+    fed.pulses(range(200, 300)).end()
+    path = tmp_path / "one" / "xeyes" / "events.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in lines:
+        if line["event"] == "video_stopped":
+            assert (line["run"], line["left_from"]) == (5, 200)
+            line["run"] = 1
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    (tmp_path / "storage" / "one" / "video" / "left-0001.ximg").unlink()
+    (tmp_path / "storage" / "one" / "video" / "left-0001.json").unlink()
+    assert "video of the left eye: 200 images are not in it, pulses 0 to 199" in opened(tmp_path).check()
+
+
+def test_a_silence_at_which_the_run_changed_is_still_one(tmp_path):
+    """The rig's PC was started again while neither camera gave an image: the pulses went on, 11 s of them without a row."""
+    session = Fed(tmp_path, rate=100).pulses(range(100)).say("clock 5").pulses(range(1200, 1300)).end()
+    assert session.rows.run.tolist() == [1] * 100 + [5] * 100 and (session.rows.restarts == 0).all()
+    assert session.position().tolist() == [*range(100), *range(1200, 1300)]
+    assert session.check() == []
+    events = tmp_path / "one" / "xeyes" / "events.jsonl"
+    events.write_text("".join(line + "\n" for line in events.read_text().splitlines() if "absent" not in line))
+    assert "live.bin: no rows for pulses 100 to 1199 of run 1" in opened(tmp_path).check()
 
 
 # Settings and events -----------------------------------------------------------------------------------------
@@ -491,7 +687,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
             assert run.poll() is None
             time.sleep(0.001)
         wanted = 0 if n < 4 else rng.randrange(1, 1500)  # some before the first row: rows are held back for a while
-        while (folder / "live.bin").stat().st_size < 408 * wanted:
+        while (folder / "live.bin").stat().st_size < ROW * wanted:
             assert run.poll() is None
             time.sleep(0.001)
         time.sleep(rng.uniform(0, 0.02))
@@ -500,7 +696,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
         session = files.open(folder, tmp_path / "storage")
         rows, wrong = session.rows, session.check()
         size = (folder / "live.bin").stat().st_size
-        assert len(rows) == size // 408 and (rows.pulse == np.arange(len(rows))).all()
+        assert len(rows) == size // ROW and (rows.pulse == np.arange(len(rows))).all()
         assert len(rows) == 0 or (rows.left_came == 1).all() and (rows.left_frame == rows.pulse).all()
         where = f"after pulse {len(rows) - 1} of run {rows.run[0]}" if len(rows) else "before the first row"
         assert wrong[0] == f"not closed: the recording stopped without its end, {where}"
@@ -524,20 +720,23 @@ def test_a_cut_is_named_wherever_it_falls(copied):
             file.truncate(to)
 
     whole = np.array(opened(copied).rows)  # a copy: the file under the other is about to be cut
-    for over in (1, 200, 407):
-        cut(folder / "live.bin", 200 * 408 + over)
+    for over in (1, 200, ROW - 1):
+        cut(folder / "live.bin", 200 * ROW + over)
         session = opened(copied)
         assert same(np.asarray(session.rows), np.asarray(whole[:200]))
         assert f"live.bin: cut {over} bytes into row 200" in session.check()
         (folder / "live.bin").write_bytes(whole.tobytes())
     assert opened(copied).check() == []
-    cut(storage / "patches.bin", 100 * 2344 + 3)
+    cut(storage / "patches.bin", 100 * PATCH + 3)
     cut(storage / "video" / "left-0001.ximg", 10 * (48 + WIDE * HIGH) + 60)
     events = (folder / "events.jsonl").read_bytes()
     cut(folder / "events.jsonl", len(events) - 5)
+    (folder / "exchanges.bin").write_bytes(bytes(90))
     session = opened(copied)
     wrong = session.check()
     assert "patches.bin: cut 3 bytes into record 100" in wrong
+    assert "exchanges.bin: cut 10 bytes into record 2" in wrong
+    assert "exchanges.bin: 90 bytes, not the 0 that were written" in wrong
     assert any(w.startswith("patches.bin: none for ") for w in wrong)
     assert f"left-0001.ximg: {10 * (48 + WIDE * HIGH) + 60} bytes, not the {239 * (48 + WIDE * HIGH)} that were written" in wrong
     assert "video of the left eye: 229 images are not in it, pulses 110 to 339" in wrong
@@ -555,11 +754,17 @@ def test_damage_is_found(copied):
         path.write_bytes(raw[:-30] + bytes([raw[-30] ^ 1]) + raw[-29:])
         assert f"{path.name}: {damaged}" in opened(copied).check()
         path.write_bytes(raw)
-    for path in (folder / "settings.jsonl", storage / "patches.bin", storage / "video" / "right-0001.ximg"):
+    for path in (folder / "settings.jsonl", storage / "patches.bin", storage / "video" / "right-0001.ximg", folder / "exchanges.bin"):
         path.rename(copied / "aside")
         assert f"{path.name}: not there" in opened(copied).check()
         (copied / "aside").rename(path)
     assert opened(copied).check() == []
+    about = (folder / "live.json").read_text()
+    (folder / "live.json").write_text(json.dumps(json.loads(about) | {"closed": None}))
+    (folder / "exchanges.bin").rename(copied / "aside")
+    assert "exchanges.bin: not there" in opened(copied).check()
+    (copied / "aside").rename(folder / "exchanges.bin")
+    (folder / "live.json").write_text(about)
 
     def wrong_rows(change):
         rows = np.array(opened(copied).rows)
@@ -582,7 +787,7 @@ def test_damage_is_found(copied):
     assert beside in wrong_rows(lambda rows: rows["right_refused_coarse_x"].__setitem__(9, 1.5))
     path = storage / "patches.bin"
     raw = path.read_bytes()
-    path.write_bytes(raw[2344:4688] + raw[:2344] + raw[4688:])
+    path.write_bytes(raw[PATCH:2 * PATCH] + raw[:PATCH] + raw[2 * PATCH:])
     assert "patches.bin: not in the order of the rows" in opened(copied).check()
     path.write_bytes(raw)
     path = storage / "video" / "left-0001.json"
@@ -600,10 +805,11 @@ def test_damage_is_found(copied):
 def test_what_the_recorder_lost_is_said(copied):
     with (copied / "one" / "xeyes" / "events.jsonl").open("a") as file:
         for line in ({"event": "video_lost", "eye": "left", "count": 3}, {"event": "video_lost", "eye": "left", "count": 4},
-                     {"event": "rows_lost", "count": 2}):
+                     {"event": "rows_lost", "count": 2}, {"event": "exchanges_lost", "count": 5}):
             file.write(json.dumps(line) + "\n")
     wrong = opened(copied).check()
     assert "lost while recording: 7 images of the video, left eye" in wrong and "lost while recording: 2 rows" in wrong
+    assert "lost while recording: 5 exchanges of times with the rig" in wrong
 
 
 def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
@@ -625,8 +831,8 @@ def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     while "cannot write" not in said:
         said += (line := run.stderr.readline())
         assert line, said
-    rows = live.stat().st_size // 408
-    while live.stat().st_size // 408 < rows + 100:
+    rows = live.stat().st_size // ROW
+    while live.stat().st_size // ROW < rows + 100:
         assert run.poll() is None
         time.sleep(0.001)
     run.send_signal(signal.SIGTERM)
@@ -742,6 +948,12 @@ def test_the_golden_session_is_what_it_is_said_to_be(rate):
     what = json.loads((GOLDEN / "what.json").read_text())
     session, period = files.open(GOLDEN / f"{rate}" / "xeyes", GOLDEN / "storage"), 1000 // rate
     assert session.check() == []
+    rig, ms = what["rig"], np.arange(what["seconds"] * rate) * period
+    assert (session.trusted == ((ms >= 500 + period) & (ms < rig["set_at_ms"] + 10))).mean() > 0.97
+    assert (np.flatnonzero(session.promised) * period).max() in range(780, 810) and session.promised.sum() * period > 200
+    assert [e["why"] for e in session.events if e["event"] == "run"] == [
+        "the recording began", "the rig's clock turned out to be another"]
+    assert session.exchanges.came_ns[session.exchanges.offer == 2].tolist() == [sessions.START_NS + (rig["set_at_ms"] + 10) * MS]
     rows, first = session.rows, what["first_pulse"]
     assert session.about["rate_hz"] == rate and len(rows) == what["seconds"] * rate and (rows.sent == 1).all()
     assert (rows.pulse == first + np.arange(len(rows))).all()
@@ -776,7 +988,8 @@ def test_the_golden_session_has_todays_columns(ran):
     """If not: `tools/make_golden_session.py`, and the document, and wl-xpreproc is told."""
     today = opened(ran[0])
     golden = files.open(GOLDEN / "1000" / "xeyes", GOLDEN / "storage")
-    assert golden.about["rows"] == today.about["rows"] and golden.about["version"] == today.about["version"]
+    assert golden.about["rows"] == today.about["rows"] and golden.about["exchanges"] == today.about["exchanges"]
+    assert golden.about["version"] == today.about["version"]
     assert golden._stored["patches"] == today._stored["patches"]
 
 

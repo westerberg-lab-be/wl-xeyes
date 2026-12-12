@@ -22,6 +22,7 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
     live.bin                      one row a pulse
     events.jsonl                  what happened, one line each
     settings.jsonl                every change of a setting, one line each
+    exchanges.bin                 every exchange of times with the rig
 <storage root>/<path>/            outside the session's folder: too large for what archives it
     storage.json                  the same `recording` id, and what a patch record is
     patches.bin                   the pixels around P1 and P4
@@ -55,29 +56,37 @@ the subject's right moves everything to the image's left. `docs/contracts/live-s
 a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
 starts down, earlier than the loss of the pupil that those two numbers were measured from.
 
-## `live.bin`, 408 bytes a row
+## `live.bin`, 432 bytes a row
 
-Pulses rise by 1 from row to row within a run, so a pulse with no image has its row all the same (`came` 0, marks 7). Two
-things only break the rise, and each has its line in `events.jsonl`: a new `run`, when the pulse count started over, and
-`absent`, when neither camera gave an image for more than 10 s.
+Pulses rise by 1 from row to row, so a pulse with no image has its row all the same (`came` 0, marks 7). Two things only break
+the rise, and each has its line in `events.jsonl`: the pulse count started over (`restarts` rises by 1), and `absent`, when
+neither camera gave an image for more than 10 s.
+
+**`run` is not what names a row; `restarts` and `pulse` are.** `run` is the run number the samples carried. It also changes in the
+middle of a count, when the rig's clock turns out to be another than was thought (nearly always once, as the rig first answers). The
+pulses go on then, no row is missing or double, and the event `run` says which of the two it was.
 
 | Offset | Type | Column | Unit | Clock | Meaning |
 |---|---|---|---|---|---|
-| 0 | u64 | `pulse` |  |  | the pulse count: one a row, rising by 1 within a run |
+| 0 | u64 | `pulse` |  |  | the pulse count: one a row, rising by 1 until it starts over |
 | 8 | i64 | `mid_ns` | ns | rig | middle of the exposure, as sent; its arrival where sample_flags has bit 2; 0 without a sample |
-| 16 | i64 | `sent_ns` | ns | rig | when the sample was sent; 0 without one |
-| 24 | i64 | `lab_ns` | ns | lab | the moment of mid_ns on the lab's clock; 0 not known |
-| 32 | u32 | `mid_error_ns` | ns |  | error of mid_ns, plus or minus; 4294967295 unknown |
-| 36 | u32 | `lab_error_ns` | ns |  | error of lab_ns, plus or minus; 4294967295 unknown |
-| 40 | u32 | `run` |  |  | the run number the samples carried. A new one: the pulse count started over |
-| 44 | u32 | `settings` |  |  | the settings number in use; 0 not stated |
-| 48 | u16 | `gap` |  |  | pulses before this one with no sample, as sent |
-| 50 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
-| 51 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
-| 52 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
-| 53 | u8 × 3 | `reserved` |  |  | 0 |
+| 16 | i64 | `sent_ns` | ns | rig | when the sample was sent, as it said; 0 without one |
+| 24 | i64 | `mid_pc_ns` | ns | pc | middle of the exposure on this PC's clock, by the camera's own; 0 not known |
+| 32 | i64 | `sent_pc_ns` | ns | pc | when the sample was sent, on this PC's clock; 0 without one |
+| 40 | i64 | `lab_ns` | ns | lab | the moment of mid_ns on the lab's clock; 0 not known |
+| 48 | u32 | `mid_error_ns` | ns |  | error of mid_ns, plus or minus; 4294967295 unknown |
+| 52 | u32 | `mid_pc_error_ns` | ns |  | error of mid_pc_ns, plus or minus; 4294967295 unknown |
+| 56 | u32 | `lab_error_ns` | ns |  | error of lab_ns, plus or minus; 4294967295 unknown |
+| 60 | u32 | `run` |  |  | the run number the samples carried. A new one: the pulse count started over, or the rig's clock was another |
+| 64 | u32 | `restarts` |  |  | how many times the pulse count had started over: with pulse, it names a row |
+| 68 | u32 | `settings` |  |  | the settings number in use; 0 not stated |
+| 72 | u16 | `gap` |  |  | pulses before this one with no sample, as sent |
+| 74 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
+| 75 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
+| 76 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
+| 77 | u8 × 3 | `reserved` |  |  | 0 |
 
-Then each eye, 176 bytes, the left from byte 56 and the right from byte 232. The names below carry `left_` or `right_` in the file:
+Then each eye, 176 bytes, the left from byte 80 and the right from byte 256. The names below carry `left_` or `right_` in the file:
 
 | Offset | Type | Column | Unit | Clock | Meaning |
 |---|---|---|---|---|---|
@@ -131,13 +140,46 @@ Then each eye, 176 bytes, the left from byte 56 and the right from byte 232. The
 | 174 | u8 | `blink_padded` |  |  | 1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it |
 | 175 | u8 × 1 | `reserved` |  |  | 0 |
 
-**Which time to use.** `mid_ns` and `sent_ns` are what the sample said. **Until the two PCs' clocks are joined (the plan's
-Task 7), `mid_ns` is the time of arrival on this PC, with the error unknown**, and bit 2 of `sample_flags` says so. `lab_ns`
-is this PC's calendar clock at the same moment, whose own error is not known either. To place a session among other recordings
-there are two ways: the barcode line, `barcode` in every row, and `lab_ns`. `live.json`'s `barcode` says which of the
-camera's bits the line is, whether it is inverted, and when in the exposure it is read; null where nobody has said.
+## The rig's time, and what it promises
 
-In a row with no sample (`sent` 0), `mid_ns` and `sent_ns` are 0 and `lab_ns` is the first image's arrival, if one came.
+A row has each time twice: **as it was sent**, on the rig's clock, bit for bit (`mid_ns`, `mid_error_ns`, `sent_ns`, `run`,
+`sample_flags`), and **on this PC's own clock** (`mid_pc_ns`, `mid_pc_error_ns`, `sent_pc_ns`, each eye's `arrived_ns`). What the bits and
+the error mean is in `docs/contracts/time-messages.md`. `sent_ns` is never before `mid_ns` and never runs backward, so it can differ by a
+little from `sent_pc_ns` put on the rig's clock.
+
+**For an analysis, use `mid_ns` only where `files.open(…).promised` is true.** There the middle of the exposure is within `mid_error_ns`.
+`trusted` is the live flag alone, and it can be wrong just before a clock's being set was noticed. A reader of its own takes the same steps:
+
+1. Of the rows with a sample (`sent` not 0), in order, find each one that follows a trusted one and is itself not trusted or has
+   another `run`.
+2. From each, take back the trust of every row whose `sent_pc_ns` is less than 1 s (1,000,000,000 ns) before that row's.
+
+Nothing comes after a file's last second that could show a clock's being set in it. Where that matters, leave that second out too.
+
+In a row with no sample (`sent` 0) all these are 0, the errors are unknown, and `lab_ns` is the first image's arrival, if one came.
+
+**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`, whose own error is not known. To place a session among
+other recordings there are two ways: the barcode line, `barcode` in every row, and `lab_ns`. `live.json`'s `barcode` says which of
+the camera's bits the line is, whether it is inverted, and when in the exposure it is read; null where nobody has said.
+
+## `exchanges.bin`, 40 bytes a record
+
+Every answer of the rig's to a question of ours, ten a second, also one with times no exchange can have. **With them and `mid_pc_ns`
+the rig's time can be worked out again** where `mid_ns` is wrong or has no promise: in the first second, after a clock was set, or
+by a better rule than ours. In one exchange the rig was ahead of this PC by no more than `received_ns − asked_ns`, and by no less
+than `answered_ns − came_ns`.
+
+| Offset | Type | Column | Unit | Clock | Meaning |
+|---|---|---|---|---|---|
+| 0 | i64 | `asked_ns` | ns | pc | when the question left |
+| 8 | i64 | `received_ns` | ns | rig | when the rig had it |
+| 16 | i64 | `answered_ns` | ns | rig | when the rig's answer left |
+| 24 | i64 | `came_ns` | ns | pc | when the answer came |
+| 32 | u32 | `sequence` |  |  | the question's number, rising by 1: one that is missing had no answer |
+| 36 | u8 | `offer` |  |  | 0 used, 1 refused: no exchange can have these times, 2 used, and all before it dropped: a clock was set |
+| 37 | u8 × 3 | `reserved` |  |  | 0 |
+
+A session with no rig to ask has the file, empty.
 
 ## `patches.bin`, 2344 bytes a record
 
@@ -162,8 +204,8 @@ A P4 that was believed, fitted again from its patch, lands where the row says it
 ## `video/`
 
 One file for each minute and eye, as records of `docs/contracts/raw-video.md`, every image whole and as it came. A new file
-also begins with a new run. Beside it, its description: `images`, `bytes`, `crc32`, `run`, and of the first and last image the
-frame number, pulse, the camera's time, the time of arrival on this PC and the lab's time with its error. `kept` is
+also begins when the pulse count starts over. Beside it, its description: `images`, `bytes`, `crc32`, `restarts`, and of the first
+and last image the frame number, pulse, the camera's time, the time of arrival on this PC and the lab's time with its error. `kept` is
 `"for now"` for a file that may still be let go (below).
 
 **Full** keeps every image. **Condensed** keeps both eyes' first and last 2 minutes, and 0.5 s to both sides of every pulse at which
@@ -182,13 +224,13 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `event` | Further fields | When |
 |---|---|---|
 | `opened`, `closed` | `video`: full or condensed | Start and end |
-| `run` | | A run's first pulse |
+| `run` | `why`: "the recording began", "the pulse count started over" or "the rig's clock turned out to be another" | The first pulse of a new run number |
 | `absent` | `first`, `last` | Pulses that have no row |
 | `no_row` | `eye`, `count`, `first`, `last` | Images that have none, at most one line a second |
 | `condensed`, `refused` | `who`, `why` | Full became condensed; the way back was asked for |
 | `video_stopped`, `patches_stopped` | `why`; `left_from`, `right_from` (pulses); `from_row` | Someone, or something, stopped them |
 | `cannot_write`, `writing_again` | `file`, `why` | A disk that is full, a folder that is gone |
-| `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
+| `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
 
 Anything else that is worth a line is added by name (`Recorder::event`), with `why`, `value` and `eye` as needed.
 
@@ -215,7 +257,8 @@ Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits,
 
 | One hour | at 500/s | at 1000/s |
 |---|---|---|
-| `live.bin` | 0.73 GB | 1.47 GB |
+| `live.bin` | 0.78 GB | 1.56 GB |
+| `exchanges.bin` | 1.4 MB | 1.4 MB |
 | `patches.bin`, something found in every image | 4.2 GB | 8.4 GB |
 | Full video, both eyes | 1.79 TB | 3.57 TB |
 

@@ -26,8 +26,10 @@ using live::Mark;
 
 constexpr std::size_t kWords = 8192;             // on the way to the rows: over a second of them at 1000/s
 constexpr std::size_t kNotes = 256;
+constexpr std::size_t kExchanges = 1024;         // over a minute and a half of them
 constexpr std::size_t kRowsRoom = 16 << 20;      // bytes of rows a slow disk may owe: 40 s of them at 1000/s
 constexpr std::size_t kLinesRoom = 1 << 20;
+constexpr std::size_t kExchangesRoom = 1 << 18;  // 11 minutes
 constexpr std::size_t kPatchesRoom = 32 << 20;   // about 14 s
 constexpr std::size_t kLatest = 256;             // how many rows later a measurement still finds its own
 constexpr std::int64_t kTellNs = 1'000'000'000;  // the same trouble is written down at most this often
@@ -35,24 +37,26 @@ constexpr auto kNap = std::chrono::milliseconds(2);
 
 // On the way --------------------------------------------------------------------------------------------
 
+using Counting = Recorder::Counting;
 struct CameWord {
   Eye eye;
   ImageHeader header;
   std::uint64_t place;
-  std::uint32_t run;
+  Counting counting;
 };
 struct MeasuredWord {
   Eye eye;
   ImageHeader header;
-  std::uint32_t run;
+  Counting counting;
   Found found;
   live::EyeSample judged;
   Patches patches;
 };
 struct SampleWord {
   live::Sample sample;
-  std::uint32_t run, settings;
-  std::int64_t sent_ns, at_ns;
+  Counting counting;
+  std::uint32_t settings;
+  Recorder::SampleTimes times;
   Sent sent;
 };
 using Word = std::variant<CameWord, MeasuredWord, SampleWord>;
@@ -161,7 +165,7 @@ class RowsTell {
   virtual void lost(std::int64_t at) = 0;
   /// Everything up to that place has been told.
   virtual void upto(std::int64_t at) = 0;
-  virtual void new_run(std::uint32_t run, std::uint64_t pulse) = 0;
+  virtual void new_run(std::uint32_t run, std::uint64_t pulse, const char* why) = 0;
   /// These pulses of `run` get no row.
   virtual void absent(std::uint32_t run, std::uint64_t first, std::uint64_t last) = 0;
 };
@@ -182,8 +186,8 @@ class Rows {
   std::uint64_t held() const noexcept { return before_ + kLatest; }
 
   /// Whether there is a row for it; if so `at` is its place in the session.
-  bool came(Eye eye, const ImageHeader& header, std::uint32_t run, std::int64_t& at) {
-    Open* open = row_of(run, header.pulse);
+  bool came(Eye eye, const ImageHeader& header, Counting counting, std::int64_t& at) {
+    Open* open = row_of(counting, header.pulse);
     if (!open) return false;
     take(open->row, eye, header);
     at = place(header.pulse);
@@ -191,7 +195,7 @@ class Rows {
   }
 
   bool measured(const MeasuredWord& m) {
-    Open* open = row_of(m.run, m.header.pulse);
+    Open* open = row_of(m.counting, m.header.pulse);
     if (!open) return false;
     const std::size_t k = index(m.eye);
     take(open->row, m.eye, m.header);
@@ -213,11 +217,24 @@ class Rows {
   }
 
   bool sample(const SampleWord& s) {
-    Open* open = row_of(s.run, s.sample.pulse);
+    Open* open = row_of(s.counting, s.sample.pulse);
     if (!open) return false;
+    if (s.counting.run != run_) {
+      // The pulses go on. Images of this one and of some after it have come already, while the run was the old one.
+      run_ = s.counting.run;
+      for (Open& one : rows_) {
+        if (one.row.pulse >= s.sample.pulse) one.row.run = run_;
+      }
+      tell_.new_run(run_, s.sample.pulse, "the rig's clock turned out to be another");
+    }
     Row& row = open->row;
-    row.mid_ns = s.sample.mid_ns, row.mid_error_ns = s.sample.error_ns, row.sent_ns = s.sent_ns;
-    row.lab = lab_(s.at_ns);
+    row.mid_ns = s.sample.mid_ns, row.mid_error_ns = s.sample.error_ns, row.sent_ns = s.times.sent_ns;
+    row.sent_pc_ns = s.times.sent_pc_ns;
+    if (s.times.middle) {
+      row.mid_pc_ns = s.times.middle->ns;
+      row.mid_pc_error_ns = static_cast<std::uint32_t>(std::clamp<std::int64_t>(s.times.middle->error_ns, 0, live::kErrorUnknown));
+    }
+    row.lab = lab_(s.times.at_ns);
     row.settings = settings_ = s.settings;
     row.gap = s.sample.gap, row.flags = s.sample.flags, row.barcode = s.sample.barcode, row.sent = s.sent;
     row.eyes[0].sent = s.sample.left, row.eyes[1].sent = s.sample.right;
@@ -237,9 +254,11 @@ class Rows {
   std::uint64_t measured_and_open() const noexcept { return measured_to_ > first_ ? measured_to_ - first_ : 0; }
 
   /// Whether the rows have not got near that pulse yet.
-  bool far_ahead(std::uint32_t run, std::uint64_t pulse) const noexcept {
-    return started_ && run == run_ && pulse >= next() + kLatest;
+  bool far_ahead(Counting counting, std::uint64_t pulse) const noexcept {
+    return counting.run != 0 && started_ && counting.start == start_ && pulse >= next() + kLatest;
   }
+  /// Whether something of that count ends the one the rows are in.
+  bool starts_over(Counting counting) const noexcept { return counting.run != 0 && started_ && counting.start != start_; }
 
   /// Writes every row there is. Nothing comes after.
   void finish() {
@@ -248,22 +267,25 @@ class Rows {
   /// The session's length, in pulses.
   std::int64_t end() const noexcept { return started_ ? place(next()) : 0; }
   std::uint32_t run() const noexcept { return run_; }
+  std::uint32_t restarts() const noexcept { return restarts_; }
   std::uint64_t newest() const noexcept { return started_ && next() > 0 ? next() - 1 : 0; }
 
  private:
   std::int64_t place(std::uint64_t pulse) const noexcept { return static_cast<std::int64_t>(pulse) + ahead_; }
   std::uint64_t next() const noexcept { return first_ + rows_.size(); }
 
-  Open* row_of(std::uint32_t run, std::uint64_t pulse) {
-    if (run == 0) return nullptr;
-    if (!started_ || run != run_) {
+  Open* row_of(Counting counting, std::uint64_t pulse) {
+    if (counting.run == 0) return nullptr;
+    if (!started_ || counting.start != start_) {
       const std::int64_t at = end();
+      const char* const why = started_ ? "the pulse count started over" : "the recording began";
       finish();
-      started_ = true, wrote_ = false, run_ = run, first_ = told_ = pulse;
+      if (started_) ++restarts_;
+      started_ = true, wrote_ = false, start_ = counting.start, run_ = counting.run, first_ = told_ = pulse;
       ahead_ = at - static_cast<std::int64_t>(pulse);
       padded_to_ = {};
       measured_to_ = 0;
-      tell_.new_run(run, pulse);
+      tell_.new_run(run_, pulse, why);
     }
     if (pulse < first_) {
       // One eye's first image may be told of after the other's, which came later.
@@ -285,7 +307,7 @@ class Rows {
 
   Open empty(std::uint64_t pulse) const {
     Open out{};
-    out.row.pulse = pulse, out.row.run = run_;
+    out.row.pulse = pulse, out.row.run = run_, out.row.restarts = restarts_;
     for (std::size_t k = 0; k < 2; ++k) {
       out.row.eyes[k].blink_padded = pulse < padded_to_[k];
       out.refused[k].fill(kNotFound);
@@ -346,10 +368,10 @@ class Rows {
   RowsTell& tell_;
   std::deque<Open> rows_;
   bool started_ = false, wrote_ = false, no_patches_ = false;
-  std::uint32_t run_ = 0, settings_ = 0;
+  std::uint32_t start_ = 0, run_ = 0, restarts_ = 0, settings_ = 0;
   std::uint64_t first_ = 0;  // the first open row's pulse
-  std::uint64_t told_ = 0;   // the first pulse of this run whose loss, if it is one, is still to be told
-  std::uint64_t measured_to_ = 0;  // after the newest pulse of this run that was measured
+  std::uint64_t told_ = 0;   // the first pulse of this count whose loss, if it is one, is still to be told
+  std::uint64_t measured_to_ = 0;  // after the newest pulse of this count that was measured
   std::int64_t ahead_ = 0;   // a pulse's place in the session, less the pulse
   std::array<std::uint64_t, 2> padded_to_{};
 };
@@ -366,17 +388,17 @@ class Keeper {
         condensed_(condensed),
         videos_(videos) {}
 
-  void image(Eye eye, std::uint64_t place, std::int64_t at, std::uint32_t run, bool placed) {
+  void image(Eye eye, std::uint64_t place, std::int64_t at, std::uint32_t restarts, bool placed) {
     if (place == Recorder::kNoPlace) return;
     const std::size_t k = index(eye);
-    newest_[k] = {true, false, run, at, placed};
-    if (!condensed_ || stopped_) return videos_[k]->decide(place, {!stopped_, false, run, at, placed});
+    newest_[k] = {true, false, restarts, at, placed};
+    if (!condensed_ || stopped_) return videos_[k]->decide(place, {!stopped_, false, restarts, at, placed});
     waiting_[k].push_back({place, newest_[k]});
   }
   /// An image of no row: it goes where the images beside it go.
   void stray(Eye eye, std::uint64_t place) {
     const Fate& near = newest_[index(eye)];
-    image(eye, place, near.at, near.run, false);
+    image(eye, place, near.at, near.restarts, false);
   }
   void lost(std::int64_t at) { lost_.insert(std::upper_bound(lost_.begin(), lost_.end(), at), at); }
   void upto(std::int64_t at) {
@@ -396,7 +418,7 @@ class Keeper {
   void end(std::int64_t at) {
     decide(std::numeric_limits<std::int64_t>::max());
     if (stopped_) at = stopped_at_;
-    for (std::size_t k = 0; k < 2; ++k) videos_[k]->end({!stopped_, false, newest_[k].run, newest_[k].at, false}, at);
+    for (std::size_t k = 0; k < 2; ++k) videos_[k]->end({!stopped_, false, newest_[k].restarts, newest_[k].at, false}, at);
   }
 
  private:
@@ -473,10 +495,12 @@ Json described(const std::string& file) {
 }
 
 Json camera_of(const CameraFacts& c) {
+  const auto& delay = c.image_delay;
   return {{"name", c.name}, {"width_px", c.width}, {"height_px", c.height}, {"pixel_um", c.pixel_um},
           {"um_per_px", c.um_per_px}, {"rate_hz", c.rate_hz}, {"exposure_ms", c.exposure_ms}, {"bits", c.bits},
           {"read_noise_e", c.read_noise_e}, {"well_e", c.well_e}, {"dn_per_e", c.dn_per_e}, {"qe_850", c.qe_850},
-          {"camera_below_deg", c.camera_below_deg}, {"lamp_below_deg", c.lamp_below_deg}};
+          {"camera_below_deg", c.camera_below_deg}, {"lamp_below_deg", c.lamp_below_deg},
+          {"image_delay_ms", delay ? Json{static_cast<double>(delay->least_ns) / 1e6, static_cast<double>(delay->most_ns) / 1e6} : Json(nullptr)}};
 }
 
 Json eye_of(const Setup::OneEye& eye) {
@@ -578,6 +602,7 @@ struct Recorder::Work final : RowsTell {
         live_bin(folder.first, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
         events(folder.first, "events.jsonl", 0, kLinesRoom, limits.retry_s),
         settings(folder.first, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
+        exchanges(folder.first, "exchanges.bin", bytes_of_row<ExchangeRow>(), kExchangesRoom, limits.retry_s),
         patches(folder.second, "patches.bin", bytes_of_row<PatchRow>(), kPatchesRoom, limits.retry_s),
         left(plan(Eye::left, setup)),
         right(plan(Eye::right, setup)),
@@ -585,7 +610,7 @@ struct Recorder::Work final : RowsTell {
         keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}) {
     describe(places, setup, keep);
     rows.settings(setup.number);
-    session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings}, limits.at_thread_start);
+    session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings, &exchanges}, limits.at_thread_start);
     storage_files.emplace(std::vector<Log*>{&patches}, limits.at_thread_start);
     thread = std::thread([this] { run(); });
   }
@@ -625,9 +650,10 @@ struct Recorder::Work final : RowsTell {
         {"settings_number", setup.number},
         {"byte_order", "little"},
         {"rows", described<Row>("live.bin")},
+        {"exchanges", described<ExchangeRow>("exchanges.bin")},
         {"marks", {"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"}},
         {"clocks",
-         {{"rig", "the clock of the PC that runs the task, as the samples carry it. Until sample_flags has bit 1, this PC's own"},
+         {{"rig", "the clock of the PC that runs the task, as the samples carry it; until that PC first answers, this PC's own. sample_flags says when it may be trusted"},
           {"pc", "this PC's, which only counts up: for differences"},
           {"lab", "ns since 1970-01-01 UTC"},
           {"camera", "each camera's own: only differences within one eye mean anything"}}},
@@ -673,8 +699,9 @@ struct Recorder::Work final : RowsTell {
     tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"}});
     for (;;) {
       const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
-      const bool took = take_words();
-      const bool busy = take_notes() || took;
+      bool busy = take_words();
+      busy = take_exchanges() || busy;
+      busy = take_notes() || busy;
       const std::int64_t now = real_clock().now();
       tell_errors();
       if (now - told_ns >= kTellNs) told_ns = now, tell_losses();
@@ -696,6 +723,18 @@ struct Recorder::Work final : RowsTell {
     return any;
   }
 
+  bool take_exchanges() {
+    std::size_t left_over = met.size();
+    const bool any = left_over > 0;
+    for (; left_over > 0; --left_over) {
+      exchange_bytes.resize(bytes_of_row<ExchangeRow>());
+      pack_row(ExchangeRow{met.front()}, exchange_bytes);
+      exchanges.put(exchange_bytes);
+      met.pop();
+    }
+    return any;
+  }
+
   /// The first image after a camera's silence can be told of long before the other eye's images of that silence:
   /// in step, as soon as it is read. It waits here until the rows get near, or something else is there too.
   struct Ahead {
@@ -703,8 +742,8 @@ struct Recorder::Work final : RowsTell {
     std::optional<MeasuredWord> measured;
   };
   void take(const CameWord& w) {
-    if (ahead[index(w.eye)].came) let_in();
-    if (rows.far_ahead(w.run, w.header.pulse)) {
+    if (ahead[index(w.eye)].came || rows.starts_over(w.counting)) let_in();
+    if (rows.far_ahead(w.counting, w.header.pulse)) {
       if (!ahead[1 - index(w.eye)].came) {
         ahead[index(w.eye)].came = w;
         return;
@@ -717,18 +756,18 @@ struct Recorder::Work final : RowsTell {
   void take(const MeasuredWord& w) {
     Ahead& mine = ahead[index(w.eye)];
     // Its image may have come while it still belonged to no run; then this is the first that is heard of it.
-    if (!mine.came && rows.far_ahead(w.run, w.header.pulse)) take(CameWord{w.eye, w.header, Recorder::kNoPlace, w.run});
-    if (mine.came && mine.came->run == w.run && mine.came->header.pulse == w.header.pulse) mine.measured = w;
+    if (!mine.came && rows.far_ahead(w.counting, w.header.pulse)) take(CameWord{w.eye, w.header, Recorder::kNoPlace, w.counting});
+    if (w.counting.run != 0 && mine.came && mine.came->counting.start == w.counting.start && mine.came->header.pulse == w.header.pulse) mine.measured = w;
     else place(w);
   }
   void take(const SampleWord& w) {
-    if (rows.far_ahead(w.run, w.sample.pulse)) let_in();
+    if (rows.starts_over(w.counting) || rows.far_ahead(w.counting, w.sample.pulse)) let_in();
     if (!rows.sample(w)) ++without_row;
     let_in_if_near();
   }
   void let_in_if_near() {
     for (const Ahead& one : ahead) {
-      if (one.came && !rows.far_ahead(one.came->run, one.came->header.pulse)) return let_in();
+      if (one.came && !rows.far_ahead(one.came->counting, one.came->header.pulse)) return let_in();
     }
   }
   void let_in() {
@@ -743,9 +782,9 @@ struct Recorder::Work final : RowsTell {
 
   void place(const CameWord& w) {
     std::int64_t at = 0;
-    if (rows.came(w.eye, w.header, w.run, at)) {
+    if (rows.came(w.eye, w.header, w.counting, at)) {
       next_image[index(w.eye)] = w.header.pulse + 1;
-      keeper.image(w.eye, w.place, at, w.run, true);
+      keeper.image(w.eye, w.place, at, rows.restarts(), true);
       return;
     }
     stray(w.eye, w.header);
@@ -841,7 +880,9 @@ struct Recorder::Work final : RowsTell {
   }
   void lost(std::int64_t at) override { keeper.lost(at); }
   void upto(std::int64_t at) override { keeper.upto(at); }
-  void new_run(std::uint32_t run, std::uint64_t pulse) override { tell_event({{"event", "run"}, {"run", run}, {"pulse", pulse}}); }
+  void new_run(std::uint32_t run, std::uint64_t pulse, const char* why) override {
+    tell_event({{"event", "run"}, {"run", run}, {"pulse", pulse}, {"why", why}});
+  }
   void absent(std::uint32_t run, std::uint64_t first, std::uint64_t last) override {
     tell_event({{"event", "absent"}, {"run", run}, {"first", first}, {"last", last}});
   }
@@ -854,10 +895,10 @@ struct Recorder::Work final : RowsTell {
       if (is != 0) tell_event({{"event", "cannot_write"}, {"file", name}, {"why", reason(is)}});
       else tell_event({{"event", "writing_again"}, {"file", name}});
     };
-    const std::array<const Log*, 4> logs{&live_bin, &events, &settings, &patches};
+    const std::array<const Log*, 5> logs{&live_bin, &events, &settings, &exchanges, &patches};
     for (std::size_t k = 0; k < logs.size(); ++k) file(said_error[k], logs[k]->error(), logs[k]->name());
-    file(said_error[4], left.error(), "video of the left eye");
-    file(said_error[5], right.error(), "video of the right eye");
+    file(said_error[5], left.error(), "video of the left eye");
+    file(said_error[6], right.error(), "video of the right eye");
   }
 
   /// What was lost since it was last told.
@@ -875,6 +916,7 @@ struct Recorder::Work final : RowsTell {
     count(3, right.counts().lost, "video_lost", "right");
     count(4, notes_refused + events.lost() + settings.lost(), "notes_lost");
     count(5, unheard + without_row, "not_noted");
+    count(6, unmet + exchanges.lost(), "exchanges_lost");
     for (const Eye eye : {Eye::left, Eye::right}) {
       Strays& s = strays[index(eye)];
       if (s.count > 0) tell_event({{"event", "no_row"}, {"eye", name_of(eye)}, {"count", s.count}, {"first", s.first}, {"last", s.last}});
@@ -906,11 +948,12 @@ struct Recorder::Work final : RowsTell {
                        {"live.bin", live_bin.sum()},
                        {"events.jsonl", events.sum()},
                        {"settings.jsonl", settings.sum()},
+                       {"exchanges.bin", exchanges.sum()},
                        {"rows", live_bin.items()},
                        {"rows_lost", live_bin.lost()},
                        {"video_kept", keeper.condensed() ? "condensed" : "full"}};
     // Not said of a file that is not all there: what was cut is for `check` to name.
-    const bool rows_whole = live_bin.whole() && events.whole() && settings.whole();
+    const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
     in_order = rows_whole && write_json(folder.first / "live.json", about) == 0 && kept;
   }
 
@@ -928,22 +971,23 @@ struct Recorder::Work final : RowsTell {
   Json about, stored;
 
   Queue<Word, kWords> words;
+  Queue<TimeExchange, kExchanges> met;
   Notes notes;
-  Log live_bin, events, settings, patches;
+  Log live_bin, events, settings, exchanges, patches;
   Video left, right;
   Rows rows;
   Keeper keeper;
 
-  std::vector<std::byte> row_bytes, patch_bytes;
+  std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
   std::array<std::uint64_t, 2> next_image{};  // after the last pulse of which an image came
   std::array<Ahead, 2> ahead{};
   std::array<Strays, 2> strays{};
-  std::array<int, 6> said_error{};
-  std::array<std::uint64_t, 6> said_count{};
+  std::array<int, 7> said_error{};
+  std::array<std::uint64_t, 7> said_count{};
   std::int64_t told_ns = 0;
 
-  std::atomic<std::uint64_t> notes_refused{0}, unheard{0}, without_row{0};
+  std::atomic<std::uint64_t> notes_refused{0}, unmet{0}, unheard{0}, without_row{0};
   std::atomic<bool> closing{false}, ended{false}, in_order{false};
   Wake for_owner;
   std::optional<LogWriter> session_files, storage_files;
@@ -961,18 +1005,22 @@ std::uint64_t Recorder::image(Eye eye, const ImageHeader& header, std::span<cons
   return (eye == Eye::right ? w.right : w.left).put(header, pixels);
 }
 
-void Recorder::came(Eye eye, const ImageHeader& header, std::uint64_t place, std::uint32_t run) noexcept {
-  if (!work_->words.put(CameWord{eye, header, place, run})) not_noted();
+void Recorder::came(Eye eye, const ImageHeader& header, std::uint64_t place, Counting counting) noexcept {
+  if (!work_->words.put(CameWord{eye, header, place, counting})) not_noted();
 }
 
-void Recorder::measured(Eye eye, const ImageHeader& header, std::uint32_t run, const Found& found,
+void Recorder::measured(Eye eye, const ImageHeader& header, Counting counting, const Found& found,
                         const live::EyeSample& judged, const Patches& patches) noexcept {
-  if (!work_->words.put(MeasuredWord{eye, header, run, found, judged, patches})) not_noted();
+  if (!work_->words.put(MeasuredWord{eye, header, counting, found, judged, patches})) not_noted();
 }
 
-void Recorder::sample(const live::Sample& sample, std::uint32_t run, std::uint32_t settings, std::int64_t sent_ns,
-                      std::int64_t at_ns, Sent sent) noexcept {
-  if (!work_->words.put(SampleWord{sample, run, settings, sent_ns, at_ns, sent})) not_noted();
+void Recorder::sample(const live::Sample& sample, Counting counting, std::uint32_t settings, const SampleTimes& times,
+                      Sent sent) noexcept {
+  if (!work_->words.put(SampleWord{sample, counting, settings, times, sent})) not_noted();
+}
+
+void Recorder::exchange(const TimeExchange& exchange) noexcept {
+  if (work_->closing.load(std::memory_order_relaxed) || !work_->met.put(exchange)) ++work_->unmet;
 }
 
 void Recorder::not_noted() noexcept { ++work_->unheard; }
@@ -1030,6 +1078,8 @@ Recorder::Counts Recorder::counts() const noexcept {
           .rows_lost = w.live_bin.lost(),
           .patches = w.patches.items(),
           .patches_lost = w.patches.lost(),
+          .exchanges = w.exchanges.items(),
+          .exchanges_lost = w.unmet + w.exchanges.lost(),
           .eyes = {w.left.counts(), w.right.counts()},
           .notes_lost = w.notes_refused + w.events.lost() + w.settings.lost(),
           .not_noted = w.unheard + w.without_row};
@@ -1041,7 +1091,7 @@ std::string Recorder::trouble() const {
   const auto add = [&out](const std::string& name, int error) {
     if (error != 0) out += (out.empty() ? "" : "; ") + name + ": " + reason(error);
   };
-  for (const Log* log : {&w.live_bin, &w.events, &w.settings, &w.patches}) add(log->name(), log->error());
+  for (const Log* log : {&w.live_bin, &w.events, &w.settings, &w.exchanges, &w.patches}) add(log->name(), log->error());
   add("video of the left eye", w.left.error());
   add("video of the right eye", w.right.error());
   return out;

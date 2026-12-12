@@ -21,7 +21,9 @@ status:
     simulated eye images with their truth in Python, a finder that works on
     those and has seen no real eye, a program that runs it on two simulated
     cameras, through which a simulated wl-xcon session has been played and which
-    records what it measures, and the rules by which wl-xcon joins the two gaze signals.
+    records what it measures, and the rules by which wl-xcon joins the two gaze
+    signals. Each sample can be put on the rig's clock with an error that holds,
+    tried on simulated clocks only.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
@@ -100,6 +102,15 @@ publishes:
       settings. The files describe their own columns. Format version 0 until
       wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
       1000 and 500 images a second in tests/golden/files-v1/.
+  - name: eye-time-messages
+    kind: document
+    at: docs/contracts/time-messages.md
+    stability: provisional
+    what: >-
+      How the eye tracker asks the rig the time and what wl-xcon answers, 32
+      bytes over UDP, and when the time and error in a live sample are a
+      promise. Version 1. A stand-in for the rig is wl_xeyes/timepeer.py. Tried
+      on simulated clocks and on one machine only.
   - name: gaze-joining
     kind: document
     at: docs/contracts/joining.md

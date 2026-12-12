@@ -1,11 +1,11 @@
 {
  "format": "xeyes-video",
  "version": 0,
- "recording": "75a28662f75f838e",
+ "recording": "b2829a6226741c30",
  "file": "right-0001.ximg",
  "eye": "right",
  "number": 1,
- "run": 1,
+ "restarts": 0,
  "kept": "yes",
  "images": 2,
  "image_bytes": 176448,
@@ -16,7 +16,7 @@
   "pulse": 5000,
   "camera_ns": 40001,
   "arrived_ns": 5000000000,
-  "lab_ns": 1797094773055391000,
+  "lab_ns": 1797098469166989000,
   "lab_error_ns": 4294967295
  },
  "last": {
@@ -24,7 +24,7 @@
   "pulse": 5001,
   "camera_ns": 2040001,
   "arrived_ns": 5002000000,
-  "lab_ns": 1797094773057391000,
+  "lab_ns": 1797098469168989000,
   "lab_error_ns": 4294967295
  }
 }

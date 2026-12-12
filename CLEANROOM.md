@@ -43,6 +43,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 | The builder of the plan's Task 3, the finder and the validity rules | 2026-12-12 | The design; Tasks 1 and 2's code; the spike's §3-§8 without §7b.1, §7b.2 and §7b.8 item 6; its `dpi_core.cpp` and `build.sh`. None of the three files above; no OpenIris page or repository; nothing on the web. **To note:** the spike's §7b.5 item 5 and §8 items 1 and 7, which were allowed, quote settings found in the published recording (pupil thresholds, a blur and an erosion radius). None was used, and nothing here thresholds, blurs or erodes | Wrote the finder, its C++ twin, the rules and their tests |
 | The builder of the plan's Task 5, the program and the bridge | 2026-12-12 | The design; Tasks 1 to 4's code and reports; **wl-xcon's `eye.py`**, at its `main` and at its calibration block; its `simeye.py`, `simulate.py`, `calibration.py`, `gaze.py`, `run.py`, `task.py`, `visual_search.py` and some tests, in whole or part. Neither of the other two files above; no OpenIris page or repository; nothing on the web | Wrote the pairing, the sending, the program and the simulated session. Wrote the bridge from `eye.py` alone. Changed nothing in the finder, the validity rules or the simulated eyes, and builds none of Tasks 2, 3 and 12 |
 | The builder of the plan's Task 6, the recorded files | 2026-12-12 | The design; the plan; Tasks 1 to 5's code and reports; wl-xpreproc's answers (`docs/asks/wl-xpreproc.md`) and, in its repository, how it marks a session done and where it keeps one. None of the three files above, and no OpenIris page or repository | Wrote the files' format, what writes and reads them, and their golden sessions |
+| The builder of the plan's Task 7, the clocks | 2026-12-12 | The design; Tasks 1 to 5's code; RFC 5905; chrony.conf(5) 4.6 and clock_gettime(2) 6.19; search results and abstracts on keeping clocks together; wl-xcon's `gaze.py`, `run.py`, `welfare.py` and ADR-0009. None of the three files above; no OpenIris page or repository | Wrote the two clocks, the time messages, their contract and the tools that measure the cable. Changed nothing in the finder, the validity rules or the simulated eyes |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -89,6 +90,15 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | Condensed video: what is not near a loss is written in short files that are let go 2 minutes later | Ours, for the design's §5 | The plan's Task 6, 2026-12-12 |
 | The files' checksum: CRC-32, read 8 bytes at a time | The checksum of zip and zlib; reading by table is general practice, written from memory | The plan's Task 6, 2026-12-12 |
 | Events from any thread: a queue in which each place says whose turn it is | Vyukov's bounded queue, general practice, from memory | The plan's Task 6, 2026-12-12 |
+| Time messages: four times, offset from the middle of the round trip | RFC 5905 (NTP), §8, [doi](https://doi.org/10.17487/RFC5905) | The plan's Task 7, 2026-12-12 |
+| The quickest exchanges are the ones to believe, and half the round trip bounds the error | RFC 5905, §10; earlier in Cristian 1989, [doi](https://doi.org/10.1007/BF01784024), its abstract only | The plan's Task 7, 2026-12-12 |
+| A straight line through the quickest tenth of the last 10 s | Ours, the design's §5. Fitting rate and offset to the quickest is general practice | The plan's Task 7, 2026-12-12 |
+| The stated error: what one exchange of the last second proves by causality, moved to now by the fastest and slowest rate that all of them allow | Ours | The plan's Task 7, 2026-12-12 |
+| Two exchanges that cannot both be true drop everything; 10 agreeing answers to trust again at first, 30 after a disagreement; not trusted after 2 s of silence (the plan's) | Ours | The plan's Task 7, 2026-12-12 |
+| Rates at most 500 parts per million apart, changing by at most 20 in 10 s | Ours, ASSUMED. NTP's own limit for a clock's rate is 500, and it takes 15 for how far a clock wanders (RFC 5905, its example code and §7.2) | The plan's Task 7, 2026-12-12 |
+| The camera's clock from the quickest arrivals, with the way here measured on the bench and stated as at least and at most | Ours | The plan's Task 7, 2026-12-12 |
+| Of two cameras the surer is used, and neither if they disagree | Ours | The plan's Task 7, 2026-12-12 |
+| Times never run backward: half speed until caught up, a new run past half a second | Ours; slowing a clock rather than setting it back is general practice (chrony, NTP) | The plan's Task 7, 2026-12-12 |
 
 ## Exposures
 None.

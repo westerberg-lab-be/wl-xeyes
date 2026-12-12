@@ -50,7 +50,17 @@ std::optional<ImageHeader> unpack_image_header(std::span<const std::byte> data) 
 
 // A camera's numbers -------------------------------------------------------------------------------
 
-/// From `cameras/<model>.toml`, under the same names (`width_px`, `height_px` there). None has a default.
+/// From the end of an exposure to its image in this PC's memory: what the **quickest** image of any half second takes,
+/// at least and at most. Measured on the bench; the time promised for every sample rests on it.
+struct ImageDelay {
+  std::int64_t least_ns;
+  std::int64_t most_ns;
+
+  bool operator==(const ImageDelay&) const = default;
+};
+
+/// From `cameras/<model>.toml`, under the same names (`width_px`, `height_px`, `image_delay_ms` there). None has a
+/// default. `image_delay` alone may be left out, until it is measured: a sample's time is then when its image came.
 struct CameraFacts {
   std::string name;
   std::int64_t width;   ///< px
@@ -66,6 +76,7 @@ struct CameraFacts {
   double qe_850;
   double camera_below_deg;
   double lamp_below_deg;
+  std::optional<ImageDelay> image_delay = std::nullopt;
 
   bool operator==(const CameraFacts&) const = default;
 };

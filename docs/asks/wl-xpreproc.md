@@ -39,10 +39,10 @@ frozen, when you agree. Golden sessions: `tests/golden/files-v1/`, at 1000/s and
 `what.json` there says where. Their rows are whole. Video is cut to the first images and patches to the first half second, which
 the sessions' own events say, so that they fit a repository.
 
-**To agree:** the row (408 bytes), the folder's name `xeyes`, and version 1.
+**To agree:** the row (432 bytes), the folder's name `xeyes`, and version 1.
 
 What differs from, or goes past, what you have seen:
-1. **Two places**, as agreed: `xeyes/` holds `live.json`, `live.bin`, `events.jsonl`, `settings.jsonl`. Video and patches are under
+1. **Two places**, as agreed: `xeyes/` holds `live.json`, `live.bin`, `events.jsonl`, `settings.jsonl`, `exchanges.bin`. Video and patches are under
    a named storage root. `live.json` gives its name and the path under it (`storage`). The two share a random `recording` id,
    for each session's storage to be recognized.
 2. **`live.json` is written twice**, at opening with `closed: null` and at closing with each file's size and checksum. Nothing in
@@ -54,10 +54,15 @@ What differs from, or goes past, what you have seen:
    `*_fine_*`. Whether you take up late ones is yours to choose.
 5. **`*_blink_padded`** is a column of its own, with 50 and 80 ms as you had them, measured from our earlier start of a blink.
    **Use it or your own pads, not both.** The marks have none.
-6. **Pulses start over with a new `run`**, and a silence of both cameras of more than 10 s has no rows, only an event (`absent`).
-   Everywhere else every pulse has its row. So place rows by `run` and `pulse`, not by counting them.
+6. **`restarts` and `pulse` name a row**, not `run` and not the row's number. `restarts` rises when the pulse count starts over. A
+   silence of both cameras of more than 10 s has no rows, only an event (`absent`). Everywhere else every pulse has its row. `run`,
+   the number the samples carried, also changes in mid-count when the rig's clock turns out to be another.
 7. `barcode` in `live.json` says which bit, whether inverted, and when in the exposure it is read; null until a camera is chosen.
-8. `mid_ns` is the time of arrival until our Task 7, and `sample_flags` bit 2 says so.
+8. **`mid_ns` is the middle of the exposure on the rig's clock, and not every row's is promised.** Use it where `files.open(…).promised` is true:
+   the rows trusted live, less the second before the trust ended or the run number changed. `docs/contracts/xeyes-files.md` has the rule in
+   two steps, for a reader of your own. The golden sessions hold both: no rig for 0.1 s, trust from 0.5 s, and a clock that is set at 1.79 s.
+9. **This PC's own times are beside the rig's** (`mid_pc_ns`, `sent_pc_ns`), and every exchange of times with the rig is in **`exchanges.bin`**,
+   so a wrong clock can be repaired afterward. With `live.json`'s other files it belongs under DONE.
 
 **Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
 ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.

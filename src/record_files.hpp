@@ -127,9 +127,9 @@ class LogWriter {
 struct Fate {
   bool write = true;
   bool for_now = false;  ///< only until it is older than the last part that is kept
-  std::uint32_t run = 0;
+  std::uint32_t restarts = 0;  ///< of the pulse count
   std::int64_t at = 0;  ///< its place in the session, in pulses from the first row
-  bool placed = true;   ///< false: `run` and `at` are those of the images beside it, for it belongs to no row
+  bool placed = true;   ///< false: `restarts` and `at` are those of the images beside it, for it belongs to no row
 };
 
 /// One eye's video: images into memory, and by a thread of its own to files of a minute each, or less.
@@ -181,12 +181,12 @@ class Video {
   struct File {
     std::uint64_t number = 0;
     bool for_now = false;
-    std::uint32_t run = 0;
+    std::uint32_t restarts = 0;
     std::int64_t first_at = 0, last_at = 0;
     std::uint64_t images = 0;
     Crc32 crc;
     ImageHeader first, last;
-    std::optional<std::int64_t> ahead;  // the place in the session less the pulse: one number in a run
+    std::optional<std::int64_t> ahead;  // the place in the session less the pulse: one number until the count starts over
     bool described = false;
   };
 

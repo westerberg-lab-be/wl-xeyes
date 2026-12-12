@@ -66,3 +66,24 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
 **The 50 ms wait before an answer is scored is welfare item 3** (the design, §7): reward comes 50 ms later, and a trial can
 end as "blink" with neither reward nor error. wl-xcon builds it, in its welfare-reviewed code, and **the PI reviews it before
 any animal**. Nothing of it is here.
+
+## 3. Answering time messages (the design's §5)
+
+Not sent yet. [The contract](../contracts/time-messages.md), with an example in bytes. `wl_xeyes/timepeer.py` is a whole answerer in
+about 30 lines and may be copied. What was read there first: `gaze.py`, `run.py`, `welfare.py` and ADR-0009, on 2026-12-12.
+
+1. **Say which clock `poll(at)` is on, and make it the rig PC's `CLOCK_MONOTONIC`**, in Python `time.monotonic()`. Today `at` is
+   `started_at + frame * frame_period`, session time, and `started_at` is 0.0: nothing ties it to a clock another PC can ask. A
+   session on our samples needs `started_at` to be that clock's reading at frame 0, **and `frame * frame_period` to be held against the
+   real flips**, or the two drift apart. Not the welfare code's clock, `CLOCK_BOOTTIME`, and not lab time, which can be set.
+2. **Answer each question from that clock, on UDP,** at a port of its own. Read the clock right after the message is received, and again
+   right before the answer is sent. **Not once a frame:** a question that waits for the next refresh makes every sample's error up to a
+   frame wide. A small thread or process of its own, blocked on its socket, is enough: ten questions a second, 32 bytes. Any process
+   on that PC reads the same clock.
+3. **Read the flags as [the table](../contracts/time-messages.md#what-a-sample-says) has them.** Only bit 1 is a promise. Without it, wl-xcon decides
+   whether a trial may go on, and shows it.
+4. **A new run number is another clock or another count.** Forget the samples before it, as already asked in part 1.
+5. **In the record,** keep each sample's `error_ns` and flags. An analysis leaves out the second before a trust that ends, or before a
+   new run.
+
+If the answers stop, the samples go on, and say so after 2 s. So this can be built after part 1.

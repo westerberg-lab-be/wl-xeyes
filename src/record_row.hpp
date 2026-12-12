@@ -12,7 +12,7 @@
 #include "xeyes/live.hpp"
 #include "xeyes/record.hpp"
 
-/// One row of `live.bin` and one record of `patches.bin`. **The columns are listed once, here**: what writes a
+/// One row of `live.bin`, and one record of `patches.bin` and of `exchanges.bin`. **The columns are listed once, here**: what writes a
 /// row and what describes it in `live.json` walk the same list, so they cannot disagree.
 namespace xeyes {
 
@@ -43,9 +43,10 @@ struct EyeRow {
 struct Row {
   std::uint64_t pulse = 0;
   std::int64_t mid_ns = 0, sent_ns = 0;
+  std::int64_t mid_pc_ns = 0, sent_pc_ns = 0;
   LabTime lab;
-  std::uint32_t mid_error_ns = live::kErrorUnknown;
-  std::uint32_t run = 0, settings = 0;
+  std::uint32_t mid_error_ns = live::kErrorUnknown, mid_pc_error_ns = live::kErrorUnknown;
+  std::uint32_t run = 0, restarts = 0, settings = 0;
   std::uint16_t gap = 0;
   Sent sent = Sent::none;
   std::uint8_t flags = 0;
@@ -122,14 +123,19 @@ void eye_columns(Visit&& visit, std::string_view eye, const EyeRow& e) {
 template <class Visit>
 void columns(Visit&& visit, const Row& row) {
   const auto one = [&](Column column, const auto& value) { visit(std::string_view(), column, value); };
-  one({"pulse", "", "", "the pulse count: one a row, rising by 1 within a run"}, row.pulse);
+  one({"pulse", "", "", "the pulse count: one a row, rising by 1 until it starts over"}, row.pulse);
   one({"mid_ns", "ns", "rig", "middle of the exposure, as sent; its arrival where sample_flags has bit 2; 0 without a sample"},
       row.mid_ns);
-  one({"sent_ns", "ns", "rig", "when the sample was sent; 0 without one"}, row.sent_ns);
+  one({"sent_ns", "ns", "rig", "when the sample was sent, as it said; 0 without one"}, row.sent_ns);
+  one({"mid_pc_ns", "ns", "pc", "middle of the exposure on this PC's clock, by the camera's own; 0 not known"}, row.mid_pc_ns);
+  one({"sent_pc_ns", "ns", "pc", "when the sample was sent, on this PC's clock; 0 without one"}, row.sent_pc_ns);
   one({"lab_ns", "ns", "lab", "the moment of mid_ns on the lab's clock; 0 not known"}, row.lab.ns);
   one({"mid_error_ns", "ns", "", "error of mid_ns, plus or minus; 4294967295 unknown"}, row.mid_error_ns);
+  one({"mid_pc_error_ns", "ns", "", "error of mid_pc_ns, plus or minus; 4294967295 unknown"}, row.mid_pc_error_ns);
   one({"lab_error_ns", "ns", "", "error of lab_ns, plus or minus; 4294967295 unknown"}, row.lab.error_ns);
-  one({"run", "", "", "the run number the samples carried. A new one: the pulse count started over"}, row.run);
+  one({"run", "", "", "the run number the samples carried. A new one: the pulse count started over, or the rig's clock was another"},
+      row.run);
+  one({"restarts", "", "", "how many times the pulse count had started over: with pulse, it names a row"}, row.restarts);
   one({"settings", "", "", "the settings number in use; 0 not stated"}, row.settings);
   one({"gap", "", "", "pulses before this one with no sample, as sent"}, row.gap);
   one({"sent", "", "", "0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format"},
@@ -169,7 +175,25 @@ void columns(Visit&& visit, const PatchRow& row) {
   }
 }
 
-/// How many bytes a row of either kind takes.
+/// One record of `exchanges.bin`.
+struct ExchangeRow {
+  TimeExchange is;
+};
+
+template <class Visit>
+void columns(Visit&& visit, const ExchangeRow& row) {
+  const auto one = [&](Column column, const auto& value) { visit(std::string_view(), column, value); };
+  one({"asked_ns", "ns", "pc", "when the question left"}, row.is.sent);
+  one({"received_ns", "ns", "rig", "when the rig had it"}, row.is.received);
+  one({"answered_ns", "ns", "rig", "when the rig's answer left"}, row.is.answered);
+  one({"came_ns", "ns", "pc", "when the answer came"}, row.is.came);
+  one({"sequence", "", "", "the question's number, rising by 1: one that is missing had no answer"}, row.is.sequence);
+  one({"offer", "", "", "0 used, 1 refused: no exchange can have these times, 2 used, and all before it dropped: a clock was set"},
+      row.is.offer);
+  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 3>{});
+}
+
+/// How many bytes a row of any kind takes.
 template <class R>
 std::size_t bytes_of_row() {
   std::size_t bytes = 0;

@@ -16,6 +16,7 @@
 
 #include "folder.hpp"
 #include "plain_eye.hpp"
+#include "rows.hpp"
 #include "socket_pair.hpp"
 
 namespace xeyes {
@@ -281,15 +282,11 @@ struct Recorded {
     while (!recorder.wait(1s)) {
     }
     EXPECT_TRUE(recorder.closed());
-    const std::string bytes = text(folder.session() / "live.bin");
+    const RowsOnDisk there(folder.session());
     std::vector<Row> out;
-    for (std::size_t at = 0; at + 408 <= bytes.size(); at += 408) {
-      Row row{};
-      std::memcpy(&row.pulse, bytes.data() + at, 8);
-      std::memcpy(&row.run, bytes.data() + at + 40, 4);
-      row.left = bytes[at + 56 + 166] != 0, row.right = bytes[at + 232 + 166] != 0;
-      row.sent = static_cast<Sent>(bytes[at + 50]);
-      out.push_back(row);
+    for (std::size_t k = 0; k < there.size(); ++k) {
+      out.push_back({there.at<std::uint32_t>(k, "run"), there.at(k, "pulse"), there.at(k, "left_came") == 1,
+                     there.at(k, "right_came") == 1, there.at<Sent>(k, "sent")});
     }
     return out;
   }

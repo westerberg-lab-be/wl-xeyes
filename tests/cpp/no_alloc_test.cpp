@@ -2,7 +2,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "allocations.hpp"
@@ -52,15 +54,19 @@ TEST(NoAlloc, TenThousandImagesFromTheFirstOn) {
   through_every_thread(10'000, nullptr, clock);
 }
 
+Setup small_setup() {
+  Setup setup;
+  for (auto& eye : setup.eyes) eye.camera = {"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
+  return setup;
+}
+
 /// The recorder's own threads, which write files, may ask. Its video is stopped at once: an image is 136 kB.
 TEST(NoAlloc, NorWhileRecording) {
   const Folder folder;
   SteppedClock clock(1'000'000'000);
-  struct Setup setup;
-  for (auto& eye : setup.eyes) eye.camera = {"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
   RecordLimits limits;
   limits.at_thread_start = [] { leave_this_thread_out(); };
-  Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
+  Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
   recorder.stop_video("a test");
   through_every_thread(2'000, &recorder, clock);
   recorder.close();
@@ -68,6 +74,81 @@ TEST(NoAlloc, NorWhileRecording) {
   }
   EXPECT_TRUE(recorder.closed());
   EXPECT_EQ(recorder.counts().rows, 2'000U);
+}
+
+/// The same with the rig asked the time and every sample put on its clock: the asking thread is one of the path's.
+void with_the_rigs_clock(Recorder* recorder, SteppedClock& clock) {
+  constexpr std::uint64_t kImages = 2'000;
+  const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25, ImageDelay{-950'000, -950'000}};
+  const std::vector<Picture> pictures{eye(), eye(203, 168)};
+  UdpEnd listener;
+
+  UdpEnd rig;
+  std::atomic<bool> over{false};
+  std::thread answering([&] {  // a rig whose clock stands still, to the tracker's time in step
+    std::array<std::byte, 64> bytes;
+    sockaddr_in from{};
+    while (!over) {
+      socklen_t size = sizeof from;
+      const ssize_t got = recvfrom(rig.fd(), bytes.data(), bytes.size(), MSG_DONTWAIT, reinterpret_cast<sockaddr*>(&from), &size);
+      auto question = got < 0 ? std::nullopt : unpack_time(std::span(bytes).first(static_cast<std::size_t>(got)));
+      if (!question) {
+        std::this_thread::sleep_for(1ms);
+        continue;
+      }
+      question->received = question->answered = question->sent;
+      const auto answer = pack(*question);
+      sendto(rig.fd(), answer.data(), answer.size(), 0, reinterpret_cast<const sockaddr*>(&from), size);
+    }
+  });
+  std::function<void(const TimeExchange&)> each;
+  if (recorder) each = [recorder](const TimeExchange& exchange) { recorder->exchange(exchange); };
+  RigClock asking("127.0.0.1:" + std::to_string(rig.port()), each);
+  asking.start();
+  while (asking.counts().answered == 0) std::this_thread::yield();
+
+  std::atomic<std::size_t> at_first{0};
+  const auto camera = [&] { return std::make_unique<SimCamera>(facts, pictures, 1000, Faults{.die_at = kImages}, clock); };
+  Tracker tracker({camera(), {}, {}}, {camera(), {}, {}},
+                  std::make_unique<Sender>("127.0.0.1:" + std::to_string(listener.port()), live::Message{}), 1,
+                  {.in_step = true, .clock = clock, .rig_time = &asking.map(), .before_finding = [&](Eye, std::uint64_t) {
+                     std::size_t none = 0;
+                     at_first.compare_exchange_strong(none, allocations());
+                   }, .recorder = recorder});
+  tracker.start();
+  const std::uint64_t asked = asking.counts().asked;
+  while (!tracker.wait(10s) || asking.counts().asked < asked + 2) {
+  }
+  const std::size_t at_last = allocations();
+  EXPECT_EQ(at_last, at_first.load());
+  EXPECT_EQ(tracker.counts().send.refused, 0U);
+  EXPECT_EQ(listener.take()->samples[0].flags & live::kArrivalTime, live::kArrivalTime) << "half a second of images first";
+  over = true;
+  answering.join();
+}
+
+TEST(NoAlloc, WithTheRigsClock) {
+  SteppedClock clock(1'000'000'000);
+  with_the_rigs_clock(nullptr, clock);
+}
+
+/// Both at once, as a session runs: for the thread sanitizer too.
+TEST(NoAlloc, WithTheRigsClockWhileRecording) {
+  const Folder folder;
+  SteppedClock clock(1'000'000'000);
+  RecordLimits limits;
+  limits.at_thread_start = [] { leave_this_thread_out(); };
+  Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
+  recorder.stop_video("a test");
+  with_the_rigs_clock(&recorder, clock);
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  EXPECT_TRUE(recorder.closed());
+  const auto counts = recorder.counts();
+  EXPECT_EQ(counts.rows, 2'000U);
+  EXPECT_GE(counts.exchanges, 2U);
+  EXPECT_EQ(counts.rows_lost + counts.exchanges_lost + counts.not_noted, 0U);
 }
 
 }  // namespace

@@ -293,7 +293,7 @@ void Video::failed(int error) noexcept {
 
 bool Video::open_for(const Fate& fate) noexcept {
   const std::int64_t length = fate.for_now ? plan_.for_now : plan_.minute;
-  if (open_ && (now_.run != fate.run || now_.for_now != fate.for_now ||
+  if (open_ && (now_.restarts != fate.restarts || now_.for_now != fate.for_now ||
                 part(fate.at, length) != part(now_.first_at, length))) {
     finish_file();
   }
@@ -301,7 +301,7 @@ bool Video::open_for(const Fate& fate) noexcept {
   now_ = {};
   now_.number = numbers_ + 1;
   now_.for_now = fate.for_now;
-  now_.run = fate.run;
+  now_.restarts = fate.restarts;
   now_.first_at = fate.at;
   file_.reset(::open(path(now_, ".ximg").c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644));
   if (!file_) {
@@ -365,7 +365,7 @@ void Video::describe(File& file) noexcept {
   about["file"] = path(file, ".ximg").filename().string();
   about["eye"] = plan_.eye == Eye::left ? "left" : "right";
   about["number"] = file.number;
-  about["run"] = file.run;
+  about["restarts"] = file.restarts;
   about["kept"] = file.for_now ? "for now" : "yes";
   about["images"] = file.images;
   about["image_bytes"] = record_bytes_;

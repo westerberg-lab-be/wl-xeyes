@@ -1,19 +1,19 @@
 {
  "format": "xeyes-files",
  "version": 0,
- "recording": "b36d56ee522ea59b",
+ "recording": "d34493f57e3cda88",
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
- "opened_lab_ns": 1797094756114113000,
+ "opened_lab_ns": 1797098457396356000,
  "rate_hz": 1000.0,
  "setup": 3,
  "settings_number": 14,
  "byte_order": "little",
  "rows": {
   "file": "live.bin",
-  "bytes": 408,
+  "bytes": 432,
   "columns": [
    {
     "name": "pulse",
@@ -21,7 +21,7 @@
     "offset": 0,
     "unit": null,
     "clock": null,
-    "means": "the pulse count: one a row, rising by 1 within a run"
+    "means": "the pulse count: one a row, rising by 1 until it starts over"
    },
    {
     "name": "mid_ns",
@@ -37,12 +37,28 @@
     "offset": 16,
     "unit": "ns",
     "clock": "rig",
-    "means": "when the sample was sent; 0 without one"
+    "means": "when the sample was sent, as it said; 0 without one"
+   },
+   {
+    "name": "mid_pc_ns",
+    "type": "i64",
+    "offset": 24,
+    "unit": "ns",
+    "clock": "pc",
+    "means": "middle of the exposure on this PC's clock, by the camera's own; 0 not known"
+   },
+   {
+    "name": "sent_pc_ns",
+    "type": "i64",
+    "offset": 32,
+    "unit": "ns",
+    "clock": "pc",
+    "means": "when the sample was sent, on this PC's clock; 0 without one"
    },
    {
     "name": "lab_ns",
     "type": "i64",
-    "offset": 24,
+    "offset": 40,
     "unit": "ns",
     "clock": "lab",
     "means": "the moment of mid_ns on the lab's clock; 0 not known"
@@ -50,15 +66,23 @@
    {
     "name": "mid_error_ns",
     "type": "u32",
-    "offset": 32,
+    "offset": 48,
     "unit": "ns",
     "clock": null,
     "means": "error of mid_ns, plus or minus; 4294967295 unknown"
    },
    {
+    "name": "mid_pc_error_ns",
+    "type": "u32",
+    "offset": 52,
+    "unit": "ns",
+    "clock": null,
+    "means": "error of mid_pc_ns, plus or minus; 4294967295 unknown"
+   },
+   {
     "name": "lab_error_ns",
     "type": "u32",
-    "offset": 36,
+    "offset": 56,
     "unit": "ns",
     "clock": null,
     "means": "error of lab_ns, plus or minus; 4294967295 unknown"
@@ -66,15 +90,23 @@
    {
     "name": "run",
     "type": "u32",
-    "offset": 40,
+    "offset": 60,
     "unit": null,
     "clock": null,
-    "means": "the run number the samples carried. A new one: the pulse count started over"
+    "means": "the run number the samples carried. A new one: the pulse count started over, or the rig's clock was another"
+   },
+   {
+    "name": "restarts",
+    "type": "u32",
+    "offset": 64,
+    "unit": null,
+    "clock": null,
+    "means": "how many times the pulse count had started over: with pulse, it names a row"
    },
    {
     "name": "settings",
     "type": "u32",
-    "offset": 44,
+    "offset": 68,
     "unit": null,
     "clock": null,
     "means": "the settings number in use; 0 not stated"
@@ -82,7 +114,7 @@
    {
     "name": "gap",
     "type": "u16",
-    "offset": 48,
+    "offset": 72,
     "unit": null,
     "clock": null,
     "means": "pulses before this one with no sample, as sent"
@@ -90,7 +122,7 @@
    {
     "name": "sent",
     "type": "u8",
-    "offset": 50,
+    "offset": 74,
     "unit": null,
     "clock": null,
     "means": "0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format"
@@ -98,7 +130,7 @@
    {
     "name": "sample_flags",
     "type": "u8",
-    "offset": 51,
+    "offset": 75,
     "unit": null,
     "clock": null,
     "means": "as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time"
@@ -106,7 +138,7 @@
    {
     "name": "barcode",
     "type": "u8",
-    "offset": 52,
+    "offset": 76,
     "unit": null,
     "clock": null,
     "means": "the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ"
@@ -117,7 +149,7 @@
     "shape": [
      3
     ],
-    "offset": 53,
+    "offset": 77,
     "unit": null,
     "clock": null,
     "means": "0"
@@ -125,7 +157,7 @@
    {
     "name": "left_frame",
     "type": "u64",
-    "offset": 56,
+    "offset": 80,
     "unit": null,
     "clock": null,
     "means": "the camera's frame number, if an image came"
@@ -133,7 +165,7 @@
    {
     "name": "left_camera_ns",
     "type": "i64",
-    "offset": 64,
+    "offset": 88,
     "unit": "ns",
     "clock": "camera",
     "means": "start of the exposure"
@@ -141,7 +173,7 @@
    {
     "name": "left_arrived_ns",
     "type": "i64",
-    "offset": 72,
+    "offset": 96,
     "unit": "ns",
     "clock": "pc",
     "means": "when the image arrived; 0 not known"
@@ -149,7 +181,7 @@
    {
     "name": "left_exposure_ns",
     "type": "u32",
-    "offset": 80,
+    "offset": 104,
     "unit": "ns",
     "clock": null,
     "means": "how long the exposure was"
@@ -157,7 +189,7 @@
    {
     "name": "left_fine_x",
     "type": "f32",
-    "offset": 84,
+    "offset": 108,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as sent: a number only where fine_mark is good"
@@ -165,7 +197,7 @@
    {
     "name": "left_fine_y",
     "type": "f32",
-    "offset": 88,
+    "offset": 112,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as sent, down"
@@ -173,7 +205,7 @@
    {
     "name": "left_coarse_x",
     "type": "f32",
-    "offset": 92,
+    "offset": 116,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as sent: a number only where coarse_mark is good"
@@ -181,7 +213,7 @@
    {
     "name": "left_coarse_y",
     "type": "f32",
-    "offset": 96,
+    "offset": 120,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as sent, down"
@@ -189,7 +221,7 @@
    {
     "name": "left_fine_confidence",
     "type": "f32",
-    "offset": 100,
+    "offset": 124,
     "unit": null,
     "clock": null,
     "means": "0 to 1, as sent"
@@ -197,7 +229,7 @@
    {
     "name": "left_coarse_confidence",
     "type": "f32",
-    "offset": 104,
+    "offset": 128,
     "unit": null,
     "clock": null,
     "means": "0 to 1, as sent"
@@ -205,7 +237,7 @@
    {
     "name": "left_pupil_mm",
     "type": "f32",
-    "offset": 108,
+    "offset": 132,
     "unit": "mm",
     "clock": null,
     "means": "the pupil's long axis, as sent"
@@ -213,7 +245,7 @@
    {
     "name": "left_lid_upper_mm",
     "type": "f32",
-    "offset": 112,
+    "offset": 136,
     "unit": "mm",
     "clock": null,
     "means": "upper lid from the pupil's center, up positive, as sent"
@@ -221,7 +253,7 @@
    {
     "name": "left_lid_lower_mm",
     "type": "f32",
-    "offset": 116,
+    "offset": 140,
     "unit": "mm",
     "clock": null,
     "means": "lower lid from the pupil's center, up positive, as sent"
@@ -229,7 +261,7 @@
    {
     "name": "left_torsion_deg",
     "type": "f32",
-    "offset": 120,
+    "offset": 144,
     "unit": "deg",
     "clock": null,
     "means": "not measured yet: NaN"
@@ -237,7 +269,7 @@
    {
     "name": "left_p1_x",
     "type": "f32",
-    "offset": 124,
+    "offset": 148,
     "unit": "px",
     "clock": null,
     "means": "P1 as sent"
@@ -245,7 +277,7 @@
    {
     "name": "left_p1_y",
     "type": "f32",
-    "offset": 128,
+    "offset": 152,
     "unit": "px",
     "clock": null,
     "means": "P1 as sent, down"
@@ -253,7 +285,7 @@
    {
     "name": "left_refused_fine_x",
     "type": "f32",
-    "offset": 132,
+    "offset": 156,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as found, only where fine_mark is NOT good: judged_fine_mark says why"
@@ -261,7 +293,7 @@
    {
     "name": "left_refused_fine_y",
     "type": "f32",
-    "offset": 136,
+    "offset": 160,
     "unit": "px",
     "clock": null,
     "means": "the same, down"
@@ -269,7 +301,7 @@
    {
     "name": "left_refused_coarse_x",
     "type": "f32",
-    "offset": 140,
+    "offset": 164,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as found, only where coarse_mark is NOT good"
@@ -277,7 +309,7 @@
    {
     "name": "left_refused_coarse_y",
     "type": "f32",
-    "offset": 144,
+    "offset": 168,
     "unit": "px",
     "clock": null,
     "means": "the same, down"
@@ -285,7 +317,7 @@
    {
     "name": "left_found_p1_x",
     "type": "f32",
-    "offset": 148,
+    "offset": 172,
     "unit": "px",
     "clock": null,
     "means": "P1 as found, believed or not"
@@ -293,7 +325,7 @@
    {
     "name": "left_found_p1_y",
     "type": "f32",
-    "offset": 152,
+    "offset": 176,
     "unit": "px",
     "clock": null,
     "means": "P1 as found, believed or not, down"
@@ -301,7 +333,7 @@
    {
     "name": "left_found_p1_height",
     "type": "f32",
-    "offset": 156,
+    "offset": 180,
     "unit": "gray level",
     "clock": null,
     "means": "its brightest above its background"
@@ -309,7 +341,7 @@
    {
     "name": "left_found_p1_sigma_px",
     "type": "f32",
-    "offset": 160,
+    "offset": 184,
     "unit": "px",
     "clock": null,
     "means": "its width, SD"
@@ -317,7 +349,7 @@
    {
     "name": "left_found_p1_misfit",
     "type": "f32",
-    "offset": 164,
+    "offset": 188,
     "unit": null,
     "clock": null,
     "means": "what the fit left, in noises"
@@ -325,7 +357,7 @@
    {
     "name": "left_found_p4_x",
     "type": "f32",
-    "offset": 168,
+    "offset": 192,
     "unit": "px",
     "clock": null,
     "means": "P4 as found, believed or not"
@@ -333,7 +365,7 @@
    {
     "name": "left_found_p4_y",
     "type": "f32",
-    "offset": 172,
+    "offset": 196,
     "unit": "px",
     "clock": null,
     "means": "P4 as found, believed or not, down"
@@ -341,7 +373,7 @@
    {
     "name": "left_found_p4_height",
     "type": "f32",
-    "offset": 176,
+    "offset": 200,
     "unit": "gray level",
     "clock": null,
     "means": "its brightest above its background"
@@ -349,7 +381,7 @@
    {
     "name": "left_found_p4_sigma_px",
     "type": "f32",
-    "offset": 180,
+    "offset": 204,
     "unit": "px",
     "clock": null,
     "means": "its width, SD"
@@ -357,7 +389,7 @@
    {
     "name": "left_found_p4_misfit",
     "type": "f32",
-    "offset": 184,
+    "offset": 208,
     "unit": null,
     "clock": null,
     "means": "what the fit left, in noises"
@@ -365,7 +397,7 @@
    {
     "name": "left_found_pupil_x",
     "type": "f32",
-    "offset": 188,
+    "offset": 212,
     "unit": "px",
     "clock": null,
     "means": "the pupil's center as found, believed or not"
@@ -373,7 +405,7 @@
    {
     "name": "left_found_pupil_y",
     "type": "f32",
-    "offset": 192,
+    "offset": 216,
     "unit": "px",
     "clock": null,
     "means": "the pupil's center as found, believed or not, down"
@@ -381,7 +413,7 @@
    {
     "name": "left_found_long_px",
     "type": "f32",
-    "offset": 196,
+    "offset": 220,
     "unit": "px",
     "clock": null,
     "means": "the pupil's long axis, its full width"
@@ -389,7 +421,7 @@
    {
     "name": "left_found_short_px",
     "type": "f32",
-    "offset": 200,
+    "offset": 224,
     "unit": "px",
     "clock": null,
     "means": "the pupil's short axis, its full width"
@@ -397,7 +429,7 @@
    {
     "name": "left_found_angle_rad",
     "type": "f32",
-    "offset": 204,
+    "offset": 228,
     "unit": "rad",
     "clock": null,
     "means": "the long axis from the image's x, toward down"
@@ -405,7 +437,7 @@
    {
     "name": "left_found_noise_dn",
     "type": "f32",
-    "offset": 208,
+    "offset": 232,
     "unit": "gray level",
     "clock": null,
     "means": "the image's noise in the dark pupil, SD"
@@ -413,7 +445,7 @@
    {
     "name": "left_found_lid_upper_mm",
     "type": "f32",
-    "offset": 212,
+    "offset": 236,
     "unit": "mm",
     "clock": null,
     "means": "upper lid from the pupil's center, as found"
@@ -421,7 +453,7 @@
    {
     "name": "left_found_lid_lower_mm",
     "type": "f32",
-    "offset": 216,
+    "offset": 240,
     "unit": "mm",
     "clock": null,
     "means": "lower lid from the pupil's center, as found"
@@ -429,7 +461,7 @@
    {
     "name": "left_found_rays",
     "type": "u16",
-    "offset": 220,
+    "offset": 244,
     "unit": null,
     "clock": null,
     "means": "how many points of the pupil's edge were used"
@@ -437,7 +469,7 @@
    {
     "name": "left_came",
     "type": "u8",
-    "offset": 222,
+    "offset": 246,
     "unit": null,
     "clock": null,
     "means": "1 if this eye's image of this pulse came"
@@ -445,7 +477,7 @@
    {
     "name": "left_fine_mark",
     "type": "u8",
-    "offset": 223,
+    "offset": 247,
     "unit": null,
     "clock": null,
     "means": "the live mark of fine, as sent; see marks"
@@ -453,7 +485,7 @@
    {
     "name": "left_coarse_mark",
     "type": "u8",
-    "offset": 224,
+    "offset": 248,
     "unit": null,
     "clock": null,
     "means": "the live mark of coarse, as sent; see marks"
@@ -461,7 +493,7 @@
    {
     "name": "left_judged_fine_mark",
     "type": "u8",
-    "offset": 225,
+    "offset": 249,
     "unit": null,
     "clock": null,
     "means": "what the image itself says of fine, though it came late; late: nobody looked"
@@ -469,7 +501,7 @@
    {
     "name": "left_judged_coarse_mark",
     "type": "u8",
-    "offset": 226,
+    "offset": 250,
     "unit": null,
     "clock": null,
     "means": "what the image itself says of coarse, though it came late"
@@ -477,7 +509,7 @@
    {
     "name": "left_said_by",
     "type": "u8",
-    "offset": 227,
+    "offset": 251,
     "unit": null,
     "clock": null,
     "means": "1 measured, 2 inferred"
@@ -485,7 +517,7 @@
    {
     "name": "left_lamp",
     "type": "u8",
-    "offset": 228,
+    "offset": 252,
     "unit": null,
     "clock": null,
     "means": "lamp number"
@@ -493,7 +525,7 @@
    {
     "name": "left_barcode",
     "type": "u8",
-    "offset": 229,
+    "offset": 253,
     "unit": null,
     "clock": null,
     "means": "the barcode line as this camera read it: 0 low, 1 high, 2 unknown"
@@ -501,7 +533,7 @@
    {
     "name": "left_blink_padded",
     "type": "u8",
-    "offset": 230,
+    "offset": 254,
     "unit": null,
     "clock": null,
     "means": "1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it"
@@ -512,7 +544,7 @@
     "shape": [
      1
     ],
-    "offset": 231,
+    "offset": 255,
     "unit": null,
     "clock": null,
     "means": "0"
@@ -520,7 +552,7 @@
    {
     "name": "right_frame",
     "type": "u64",
-    "offset": 232,
+    "offset": 256,
     "unit": null,
     "clock": null,
     "means": "the camera's frame number, if an image came"
@@ -528,7 +560,7 @@
    {
     "name": "right_camera_ns",
     "type": "i64",
-    "offset": 240,
+    "offset": 264,
     "unit": "ns",
     "clock": "camera",
     "means": "start of the exposure"
@@ -536,7 +568,7 @@
    {
     "name": "right_arrived_ns",
     "type": "i64",
-    "offset": 248,
+    "offset": 272,
     "unit": "ns",
     "clock": "pc",
     "means": "when the image arrived; 0 not known"
@@ -544,7 +576,7 @@
    {
     "name": "right_exposure_ns",
     "type": "u32",
-    "offset": 256,
+    "offset": 280,
     "unit": "ns",
     "clock": null,
     "means": "how long the exposure was"
@@ -552,7 +584,7 @@
    {
     "name": "right_fine_x",
     "type": "f32",
-    "offset": 260,
+    "offset": 284,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as sent: a number only where fine_mark is good"
@@ -560,7 +592,7 @@
    {
     "name": "right_fine_y",
     "type": "f32",
-    "offset": 264,
+    "offset": 288,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as sent, down"
@@ -568,7 +600,7 @@
    {
     "name": "right_coarse_x",
     "type": "f32",
-    "offset": 268,
+    "offset": 292,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as sent: a number only where coarse_mark is good"
@@ -576,7 +608,7 @@
    {
     "name": "right_coarse_y",
     "type": "f32",
-    "offset": 272,
+    "offset": 296,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as sent, down"
@@ -584,7 +616,7 @@
    {
     "name": "right_fine_confidence",
     "type": "f32",
-    "offset": 276,
+    "offset": 300,
     "unit": null,
     "clock": null,
     "means": "0 to 1, as sent"
@@ -592,7 +624,7 @@
    {
     "name": "right_coarse_confidence",
     "type": "f32",
-    "offset": 280,
+    "offset": 304,
     "unit": null,
     "clock": null,
     "means": "0 to 1, as sent"
@@ -600,7 +632,7 @@
    {
     "name": "right_pupil_mm",
     "type": "f32",
-    "offset": 284,
+    "offset": 308,
     "unit": "mm",
     "clock": null,
     "means": "the pupil's long axis, as sent"
@@ -608,7 +640,7 @@
    {
     "name": "right_lid_upper_mm",
     "type": "f32",
-    "offset": 288,
+    "offset": 312,
     "unit": "mm",
     "clock": null,
     "means": "upper lid from the pupil's center, up positive, as sent"
@@ -616,7 +648,7 @@
    {
     "name": "right_lid_lower_mm",
     "type": "f32",
-    "offset": 292,
+    "offset": 316,
     "unit": "mm",
     "clock": null,
     "means": "lower lid from the pupil's center, up positive, as sent"
@@ -624,7 +656,7 @@
    {
     "name": "right_torsion_deg",
     "type": "f32",
-    "offset": 296,
+    "offset": 320,
     "unit": "deg",
     "clock": null,
     "means": "not measured yet: NaN"
@@ -632,7 +664,7 @@
    {
     "name": "right_p1_x",
     "type": "f32",
-    "offset": 300,
+    "offset": 324,
     "unit": "px",
     "clock": null,
     "means": "P1 as sent"
@@ -640,7 +672,7 @@
    {
     "name": "right_p1_y",
     "type": "f32",
-    "offset": 304,
+    "offset": 328,
     "unit": "px",
     "clock": null,
     "means": "P1 as sent, down"
@@ -648,7 +680,7 @@
    {
     "name": "right_refused_fine_x",
     "type": "f32",
-    "offset": 308,
+    "offset": 332,
     "unit": "px",
     "clock": null,
     "means": "P1 - P4 as found, only where fine_mark is NOT good: judged_fine_mark says why"
@@ -656,7 +688,7 @@
    {
     "name": "right_refused_fine_y",
     "type": "f32",
-    "offset": 312,
+    "offset": 336,
     "unit": "px",
     "clock": null,
     "means": "the same, down"
@@ -664,7 +696,7 @@
    {
     "name": "right_refused_coarse_x",
     "type": "f32",
-    "offset": 316,
+    "offset": 340,
     "unit": "px",
     "clock": null,
     "means": "pupil - P1 as found, only where coarse_mark is NOT good"
@@ -672,7 +704,7 @@
    {
     "name": "right_refused_coarse_y",
     "type": "f32",
-    "offset": 320,
+    "offset": 344,
     "unit": "px",
     "clock": null,
     "means": "the same, down"
@@ -680,7 +712,7 @@
    {
     "name": "right_found_p1_x",
     "type": "f32",
-    "offset": 324,
+    "offset": 348,
     "unit": "px",
     "clock": null,
     "means": "P1 as found, believed or not"
@@ -688,7 +720,7 @@
    {
     "name": "right_found_p1_y",
     "type": "f32",
-    "offset": 328,
+    "offset": 352,
     "unit": "px",
     "clock": null,
     "means": "P1 as found, believed or not, down"
@@ -696,7 +728,7 @@
    {
     "name": "right_found_p1_height",
     "type": "f32",
-    "offset": 332,
+    "offset": 356,
     "unit": "gray level",
     "clock": null,
     "means": "its brightest above its background"
@@ -704,7 +736,7 @@
    {
     "name": "right_found_p1_sigma_px",
     "type": "f32",
-    "offset": 336,
+    "offset": 360,
     "unit": "px",
     "clock": null,
     "means": "its width, SD"
@@ -712,7 +744,7 @@
    {
     "name": "right_found_p1_misfit",
     "type": "f32",
-    "offset": 340,
+    "offset": 364,
     "unit": null,
     "clock": null,
     "means": "what the fit left, in noises"
@@ -720,7 +752,7 @@
    {
     "name": "right_found_p4_x",
     "type": "f32",
-    "offset": 344,
+    "offset": 368,
     "unit": "px",
     "clock": null,
     "means": "P4 as found, believed or not"
@@ -728,7 +760,7 @@
    {
     "name": "right_found_p4_y",
     "type": "f32",
-    "offset": 348,
+    "offset": 372,
     "unit": "px",
     "clock": null,
     "means": "P4 as found, believed or not, down"
@@ -736,7 +768,7 @@
    {
     "name": "right_found_p4_height",
     "type": "f32",
-    "offset": 352,
+    "offset": 376,
     "unit": "gray level",
     "clock": null,
     "means": "its brightest above its background"
@@ -744,7 +776,7 @@
    {
     "name": "right_found_p4_sigma_px",
     "type": "f32",
-    "offset": 356,
+    "offset": 380,
     "unit": "px",
     "clock": null,
     "means": "its width, SD"
@@ -752,7 +784,7 @@
    {
     "name": "right_found_p4_misfit",
     "type": "f32",
-    "offset": 360,
+    "offset": 384,
     "unit": null,
     "clock": null,
     "means": "what the fit left, in noises"
@@ -760,7 +792,7 @@
    {
     "name": "right_found_pupil_x",
     "type": "f32",
-    "offset": 364,
+    "offset": 388,
     "unit": "px",
     "clock": null,
     "means": "the pupil's center as found, believed or not"
@@ -768,7 +800,7 @@
    {
     "name": "right_found_pupil_y",
     "type": "f32",
-    "offset": 368,
+    "offset": 392,
     "unit": "px",
     "clock": null,
     "means": "the pupil's center as found, believed or not, down"
@@ -776,7 +808,7 @@
    {
     "name": "right_found_long_px",
     "type": "f32",
-    "offset": 372,
+    "offset": 396,
     "unit": "px",
     "clock": null,
     "means": "the pupil's long axis, its full width"
@@ -784,7 +816,7 @@
    {
     "name": "right_found_short_px",
     "type": "f32",
-    "offset": 376,
+    "offset": 400,
     "unit": "px",
     "clock": null,
     "means": "the pupil's short axis, its full width"
@@ -792,7 +824,7 @@
    {
     "name": "right_found_angle_rad",
     "type": "f32",
-    "offset": 380,
+    "offset": 404,
     "unit": "rad",
     "clock": null,
     "means": "the long axis from the image's x, toward down"
@@ -800,7 +832,7 @@
    {
     "name": "right_found_noise_dn",
     "type": "f32",
-    "offset": 384,
+    "offset": 408,
     "unit": "gray level",
     "clock": null,
     "means": "the image's noise in the dark pupil, SD"
@@ -808,7 +840,7 @@
    {
     "name": "right_found_lid_upper_mm",
     "type": "f32",
-    "offset": 388,
+    "offset": 412,
     "unit": "mm",
     "clock": null,
     "means": "upper lid from the pupil's center, as found"
@@ -816,7 +848,7 @@
    {
     "name": "right_found_lid_lower_mm",
     "type": "f32",
-    "offset": 392,
+    "offset": 416,
     "unit": "mm",
     "clock": null,
     "means": "lower lid from the pupil's center, as found"
@@ -824,7 +856,7 @@
    {
     "name": "right_found_rays",
     "type": "u16",
-    "offset": 396,
+    "offset": 420,
     "unit": null,
     "clock": null,
     "means": "how many points of the pupil's edge were used"
@@ -832,7 +864,7 @@
    {
     "name": "right_came",
     "type": "u8",
-    "offset": 398,
+    "offset": 422,
     "unit": null,
     "clock": null,
     "means": "1 if this eye's image of this pulse came"
@@ -840,7 +872,7 @@
    {
     "name": "right_fine_mark",
     "type": "u8",
-    "offset": 399,
+    "offset": 423,
     "unit": null,
     "clock": null,
     "means": "the live mark of fine, as sent; see marks"
@@ -848,7 +880,7 @@
    {
     "name": "right_coarse_mark",
     "type": "u8",
-    "offset": 400,
+    "offset": 424,
     "unit": null,
     "clock": null,
     "means": "the live mark of coarse, as sent; see marks"
@@ -856,7 +888,7 @@
    {
     "name": "right_judged_fine_mark",
     "type": "u8",
-    "offset": 401,
+    "offset": 425,
     "unit": null,
     "clock": null,
     "means": "what the image itself says of fine, though it came late; late: nobody looked"
@@ -864,7 +896,7 @@
    {
     "name": "right_judged_coarse_mark",
     "type": "u8",
-    "offset": 402,
+    "offset": 426,
     "unit": null,
     "clock": null,
     "means": "what the image itself says of coarse, though it came late"
@@ -872,7 +904,7 @@
    {
     "name": "right_said_by",
     "type": "u8",
-    "offset": 403,
+    "offset": 427,
     "unit": null,
     "clock": null,
     "means": "1 measured, 2 inferred"
@@ -880,7 +912,7 @@
    {
     "name": "right_lamp",
     "type": "u8",
-    "offset": 404,
+    "offset": 428,
     "unit": null,
     "clock": null,
     "means": "lamp number"
@@ -888,7 +920,7 @@
    {
     "name": "right_barcode",
     "type": "u8",
-    "offset": 405,
+    "offset": 429,
     "unit": null,
     "clock": null,
     "means": "the barcode line as this camera read it: 0 low, 1 high, 2 unknown"
@@ -896,7 +928,7 @@
    {
     "name": "right_blink_padded",
     "type": "u8",
-    "offset": 406,
+    "offset": 430,
     "unit": null,
     "clock": null,
     "means": "1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it"
@@ -907,7 +939,72 @@
     "shape": [
      1
     ],
-    "offset": 407,
+    "offset": 431,
+    "unit": null,
+    "clock": null,
+    "means": "0"
+   }
+  ]
+ },
+ "exchanges": {
+  "file": "exchanges.bin",
+  "bytes": 40,
+  "columns": [
+   {
+    "name": "asked_ns",
+    "type": "i64",
+    "offset": 0,
+    "unit": "ns",
+    "clock": "pc",
+    "means": "when the question left"
+   },
+   {
+    "name": "received_ns",
+    "type": "i64",
+    "offset": 8,
+    "unit": "ns",
+    "clock": "rig",
+    "means": "when the rig had it"
+   },
+   {
+    "name": "answered_ns",
+    "type": "i64",
+    "offset": 16,
+    "unit": "ns",
+    "clock": "rig",
+    "means": "when the rig's answer left"
+   },
+   {
+    "name": "came_ns",
+    "type": "i64",
+    "offset": 24,
+    "unit": "ns",
+    "clock": "pc",
+    "means": "when the answer came"
+   },
+   {
+    "name": "sequence",
+    "type": "u32",
+    "offset": 32,
+    "unit": null,
+    "clock": null,
+    "means": "the question's number, rising by 1: one that is missing had no answer"
+   },
+   {
+    "name": "offer",
+    "type": "u8",
+    "offset": 36,
+    "unit": null,
+    "clock": null,
+    "means": "0 used, 1 refused: no exchange can have these times, 2 used, and all before it dropped: a clock was set"
+   },
+   {
+    "name": "reserved",
+    "type": "u8",
+    "shape": [
+     3
+    ],
+    "offset": 37,
     "unit": null,
     "clock": null,
     "means": "0"
@@ -925,7 +1022,7 @@
   "no image"
  ],
  "clocks": {
-  "rig": "the clock of the PC that runs the task, as the samples carry it. Until sample_flags has bit 1, this PC's own",
+  "rig": "the clock of the PC that runs the task, as the samples carry it; until that PC first answers, this PC's own. sample_flags says when it may be trusted",
   "pc": "this PC's, which only counts up: for differences",
   "lab": "ns since 1970-01-01 UTC",
   "camera": "each camera's own: only differences within one eye mean anything"
@@ -969,7 +1066,11 @@
     "dn_per_e": 0.1,
     "qe_850": 0.2,
     "camera_below_deg": 35.0,
-    "lamp_below_deg": 25.0
+    "lamp_below_deg": 25.0,
+    "image_delay_ms": [
+     -0.95,
+     -0.95
+    ]
    },
    "settings": {
     "blink_ends_ms": 10.0,
@@ -1029,7 +1130,11 @@
     "dn_per_e": 0.1,
     "qe_850": 0.2,
     "camera_below_deg": 35.0,
-    "lamp_below_deg": 25.0
+    "lamp_below_deg": 25.0,
+    "image_delay_ms": [
+     -0.95,
+     -0.95
+    ]
    },
    "settings": {
     "blink_ends_ms": 10.0,
@@ -1076,18 +1181,22 @@
   }
  },
  "closed": {
-  "lab_ns": 1797094762113113000,
+  "lab_ns": 1797098459395356000,
   "live.bin": {
-   "bytes": 816000,
-   "crc32": "0xb0f7f412"
+   "bytes": 864000,
+   "crc32": "0x898a3584"
   },
   "events.jsonl": {
-   "bytes": 510,
-   "crc32": "0x6471246f"
+   "bytes": 680,
+   "crc32": "0x08926cbe"
   },
   "settings.jsonl": {
    "bytes": 0,
    "crc32": "0x00000000"
+  },
+  "exchanges.bin": {
+   "bytes": 3800,
+   "crc32": "0xa81d4b0e"
   },
   "rows": 2000,
   "rows_lost": 0,

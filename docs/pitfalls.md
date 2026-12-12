@@ -63,18 +63,28 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
   counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
   starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
+- **P22. A clock's error cannot be read off how quickly the answers came.** A cable with one way always 2 ms slower looks as steady as a
+  good one, and the offset is 1 ms wrong. *We:* the stated error is what causality alone proves, and is tested with one way slower.
+- **P23. An old answer vouches for a clock that has since been set.** The best of 10 s of answers may be 9 s old. *We:* the error rests
+  on one answer of the last second, and any two that cannot both be true drop everything.
+- **P24. How long an image takes to arrive cannot be learned from arrivals,** only how much longer than the quickest. *We:* it is
+  measured on the bench and stated in the camera's file. Without it every sample says "arrival time".
+- **P25. The monotonic clock is not steady.** It cannot be set, but a time service changes its rate. *We:* ask for a slow one
+  (`docs/asks/wl-stack.md`), and count every answer that disagrees. On a Mac, Python's `time.monotonic` and C++'s `steady_clock` are two
+  different clocks: a test that compares them needs `CLOCK_MONOTONIC_RAW`.
 
-- **P22. After a silence, one camera's next image is far ahead of the other eye.** In step it is read at once, 2 s before
+- **P26. After a silence, one camera's next image is far ahead of the other eye.** In step it is read at once, 2 s before
   the other eye gets there, and a recorder that follows the newest pulse has by then written those rows as "no image". *We:* an
   image far ahead waits until the rows get near it, or something else is there too.
-- **P23. A pulse does not name an image.** After a new run the same pulses come again. *We:* the files pair a pulse with its run,
-  and an image with its camera's frame number or time.
+- **P27. A pulse does not name an image.** When the pulse count starts over the same pulses come again. *We:* the files pair a pulse
+  with how often the count had started over (`restarts`), and an image with its camera's frame number or time. **Not with the
+  run number:** that changes in mid-count too, when the rig's clock turns out to be another.
 
 ## In the files
-- **P24. A number without its mark gets used.** *We:* `fine_*` and `coarse_*` are numbers only where the mark is good, and what was
+- **P28. A number without its mark gets used.** *We:* `fine_*` and `coarse_*` are numbers only where the mark is good, and what was
   refused is in columns of its own, named so. And no column has a name that numpy's arrays use: `rows.flags` would be
   numpy's own, without an error.
-- **P25. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
+- **P29. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
   says how many bytes are left over. After a full disk the same row is finished, not begun again, or every later one would be shifted.
 
 ## In the repository

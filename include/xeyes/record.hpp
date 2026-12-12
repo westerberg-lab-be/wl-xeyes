@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "xeyes/camera.hpp"
+#include "xeyes/clock.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/live.hpp"
 #include "xeyes/setup.hpp"
@@ -61,7 +62,7 @@ struct LabTime {
 };
 /// The lab's time of a moment on the program's clock.
 using LabClock = std::function<LabTime(std::int64_t)>;
-/// By this PC's own calendar clock, whose error nobody states yet (the plan's Task 7). For a clock a test
+/// By this PC's own calendar clock, whose error nobody states yet. For a clock a test
 /// moves: as if it had started at the calendar's time of this call.
 LabClock lab_time(const Clock& clock);
 
@@ -95,6 +96,8 @@ class Recorder {
     std::uint64_t rows_lost = 0;
     std::uint64_t patches = 0;
     std::uint64_t patches_lost = 0;
+    std::uint64_t exchanges = 0;  ///< of times with the rig
+    std::uint64_t exchanges_lost = 0;
     std::array<EyeCounts, 2> eyes;
     std::uint64_t notes_lost = 0;  ///< events and settings' changes
     std::uint64_t not_noted = 0;   ///< images, measurements and samples that came to no row
@@ -117,16 +120,33 @@ class Recorder {
   std::uint64_t image(Eye eye, const ImageHeader& header, std::span<const std::uint8_t> pixels) noexcept;
 
   // From one thread, the one that pairs, in the order things happen.
-  /// That image belongs to this pulse of `run`; or, with `run` 0, to no run being paired.
-  void came(Eye eye, const ImageHeader& header, std::uint64_t place, std::uint32_t run) noexcept;
-  /// What was found in it, in time or not, before its sample if in time. `run` as for `came`.
-  void measured(Eye eye, const ImageHeader& header, std::uint32_t run, const Found& found, const live::EyeSample& judged,
+  /// Which count of pulses something belongs to, and the run number samples carry now. **The two are not the same:**
+  /// a count that starts over is a new run, and so is a rig's clock that turns out to be another, while the pulses go on.
+  struct Counting {
+    std::uint32_t start = 0;  ///< rises each time the pulse count starts over
+    std::uint32_t run = 0;    ///< 0: this count is not being paired
+  };
+  /// That image belongs to this pulse of that count.
+  void came(Eye eye, const ImageHeader& header, std::uint64_t place, Counting counting) noexcept;
+  /// What was found in it, in time or not, before its sample if in time.
+  void measured(Eye eye, const ImageHeader& header, Counting counting, const Found& found, const live::EyeSample& judged,
                 const Patches& patches) noexcept;
-  /// A sample as it was sent. `at_ns` is the moment of its `mid_ns` on the program's clock.
-  void sample(const live::Sample& sample, std::uint32_t run, std::uint32_t settings, std::int64_t sent_ns,
-              std::int64_t at_ns, Sent sent) noexcept;
+  /// When a sample was, beside what it says itself. All but `sent_ns` are on the program's clock.
+  struct SampleTimes {
+    std::int64_t sent_ns = 0;     ///< as the message said it
+    std::int64_t at_ns = 0;       ///< the moment of its `mid_ns`
+    std::int64_t sent_pc_ns = 0;
+    std::optional<CameraClock::Middle> middle = std::nullopt;  ///< of the exposure, if this PC can tell it
+  };
+  /// A sample as it was sent.
+  void sample(const live::Sample& sample, Counting counting, std::uint32_t settings, const SampleTimes& times,
+              Sent sent) noexcept;
   /// Something was not handed over for want of room on the way here.
   void not_noted() noexcept;
+
+  // From one thread, the one that asks the rig the time.
+  /// An exchange of times: with them all, the rig's time of every row can be worked out again.
+  void exchange(const TimeExchange& exchange) noexcept;
 
   // From any thread.
   struct Note {

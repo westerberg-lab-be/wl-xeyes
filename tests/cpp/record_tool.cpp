@@ -1,15 +1,23 @@
 // The recorder for tests/test_files.py and tools/make_golden_session.py: driven line by line, or through the
 // whole path with the video stopped early.
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "feed.hpp"
@@ -49,7 +57,9 @@ int feed(const std::vector<std::string>& a) {
     std::istringstream in(line);
     std::string word, left, right, third;
     in >> word >> left >> right;
-    if (word == "run") to.run = static_cast<std::uint32_t>(std::stoul(left));
+    if (word == "run") to.start_over(static_cast<std::uint32_t>(std::stoul(left)));
+    else if (word == "clock") to.another_clock(static_cast<std::uint32_t>(std::stoul(left)));
+    else if (word == "exchange") recorder.exchange({.sequence = static_cast<std::uint32_t>(std::stoul(left)), .sent = 1, .received = 2, .answered = 3, .came = 4});
     else if (word == "stray") to.stray(left == "right" ? Eye::right : Eye::left, std::stoull(right));
     else if (word == "settled") to.settled(a[0]);
     else if (word == "condense") recorder.condense("a test");
@@ -63,11 +73,87 @@ int feed(const std::vector<std::string>& a) {
   return ended(recorder);
 }
 
-/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES: two videos in step through the tracker, as their
-/// records say, with video kept of the first VIDEO pulses and patches of the first PATCHES.
+/// A rig that answers in step, 37 s ahead, by a clock that is set now and then.
+class SimRig {
+ public:
+  /// ASK_MS FROM_MS [AT_MS BY_MS]...: asked so often, answering from then on, and set by so much at each moment; all from the
+  /// first image.
+  SimRig(const std::vector<std::string>& a, std::int64_t start, Recorder& recorder)
+      : every_(ms(a[0])), next_(start + ms(a[1])), recorder_(recorder) {
+    for (std::size_t k = 2; k + 1 < a.size(); k += 2) sets_.push_back({start + ms(a[k]), ms(a[k + 1])});
+  }
+  void at(std::int64_t now) {
+    if (now < next_) return;
+    next_ += every_;
+    auto question = *unpack_time(asker_.ask(now - 200'000));
+    question.received = time(now - 100'000), question.answered = time(now - 90'000);
+    if (asker_.answer(pack(question), now)) map.give(asker_.clocks().map());
+    recorder_.exchange(*asker_.exchange());
+  }
+  NewestMap map;
+
+ private:
+  static std::int64_t ms(const std::string& text) { return std::stoll(text) * 1'000'000; }
+  std::int64_t time(std::int64_t ours) const {
+    std::int64_t out = ours + 37'000'000'000;
+    for (const auto& [at, by] : sets_) out += ours >= at ? by : 0;
+    return out;
+  }
+  const std::int64_t every_;
+  std::int64_t next_;
+  std::vector<std::pair<std::int64_t, std::int64_t>> sets_;
+  Recorder& recorder_;
+  TimeAsker asker_{1};
+};
+
+/// Every message that comes to a socket, to a file: its length in 4 bytes, and it.
+class Listener {
+ public:
+  explicit Listener(const std::string& file) : out_(file, std::ios::binary) {
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, ends_.data()) != 0) throw std::runtime_error("no sockets");
+    thread_ = std::thread([this] {
+      std::array<char, 4096> bytes;
+      for (;;) {
+        const bool last = over_;
+        const ssize_t got = recv(ends_[1], bytes.data(), bytes.size(), MSG_DONTWAIT);
+        if (got < 0 && last) return;
+        if (got < 0) {
+          std::this_thread::sleep_for(20us);
+          continue;
+        }
+        const auto size = static_cast<std::uint32_t>(got);
+        out_.write(reinterpret_cast<const char*>(&size), 4).write(bytes.data(), got);
+        ++read;
+      }
+    });
+  }
+  ~Listener() {
+    over_ = true;
+    thread_.join();
+    close(ends_[1]);
+  }
+  int give() const { return ends_[0]; }
+  std::atomic<std::uint64_t> read{0};
+
+ private:
+  std::array<int, 2> ends_{};
+  std::ofstream out_;
+  std::atomic<bool> over_{false};
+  std::thread thread_;
+};
+
+/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES RIG...: two videos in step through the tracker, as
+/// their records say, with video kept of the first VIDEO pulses and patches of the first PATCHES. What was sent goes to the
+/// file MESSAGES; RIG is `SimRig`'s.
 int path(const std::vector<std::string>& a) {
-  const Setup setup = load_setup(a[2]);
-  SteppedClock clock(1'000'000'000);
+  Setup setup = load_setup(a[2]);
+  for (auto& eye : setup.eyes) {  // as `xeyes-track` has a file's images
+    const std::int64_t at_once = -std::llround(eye.camera.exposure_ms * 1e6);
+    eye.camera.image_delay = {at_once, at_once};
+  }
+  constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
+  SteppedClock clock(kStart);
+  Listener listener(a[9]);
   Recorder recorder({a[3], a[4], a[5], a[6]}, setup, Keep::full, {}, clock);
   const std::uint64_t video = std::stoull(a[7]), patches = std::stoull(a[8]);
   std::array<TrackedEye, 2> eyes;
@@ -77,10 +163,15 @@ int path(const std::vector<std::string>& a) {
   }
   live::Message header;
   header.setup = setup.setup, header.settings = setup.number;
+  SimRig rig({a.begin() + 10, a.end()}, kStart, recorder);
   std::uint64_t first = 0;
+  std::atomic<const Tracker*> running{nullptr};
   const auto before = [&](Eye eye, std::uint64_t pulse) {
     if (eye == Eye::right) return;
+    const Tracker* const sends = running;
+    while (sends && sends->counts().send.sent > listener.read + 3) std::this_thread::sleep_for(20us);  // few fit a socket
     if (first == 0) first = pulse;
+    rig.at(kStart + std::llround(static_cast<double>(pulse - first) * 1e9 / setup.eyes[0].camera.rate_hz));
     if (pulse != first + video && pulse != first + patches) return;
     if (pulse == first + video) recorder.stop_video("shortened, to keep the example small");
     if (pulse == first + patches) recorder.stop_patches("shortened, to keep the example small");
@@ -92,9 +183,9 @@ int path(const std::vector<std::string>& a) {
       text.assign(std::istreambuf_iterator<char>(in), {});
     }
   };
-  // Nobody listens at the port of nothing: what is sent is of no interest here.
-  Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<Sender>("127.0.0.1:9", header), 1,
-                  {.in_step = true, .clock = clock, .before_finding = before, .recorder = &recorder});
+  Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<Sender>(listener.give(), header), 1,
+                  {.in_step = true, .clock = clock, .rig_time = &rig.map, .before_finding = before, .recorder = &recorder});
+  running = &tracker;
   tracker.start();
   while (!tracker.wait(1s)) {
   }
@@ -107,7 +198,7 @@ int main(int argc, char** argv) {
   const std::vector<std::string> args(argv + 1, argv + argc);
   try {
     if (args.size() >= 9 && args[0] == "feed") return feed({args.begin() + 1, args.end()});
-    if (args.size() == 10 && args[0] == "path") return path({args.begin() + 1, args.end()});
+    if (args.size() >= 13 && args[0] == "path") return path({args.begin() + 1, args.end()});
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
     return 1;

@@ -19,12 +19,14 @@ from pathlib import Path
 import numpy as np
 
 from wl_xeyes import rawvideo
-from wl_xeyes.live import Mark
+from wl_xeyes.live import Flag, Mark
 from wl_xeyes.rawvideo import Eye, Record
 
 FORMAT = "xeyes-files"
 #: 0 until wl-xpreproc has agreed to the format (`docs/asks/wl-xpreproc.md`).
 FORMAT_VERSION = 0
+#: How long before the trust in the rig's clock ended no sample counts as promised (`docs/contracts/time-messages.md`).
+DOUBTED_NS = 1_000_000_000
 
 _IMAGE_HEADER = [
     ("magic", "S4"), ("version", "<u2"), ("eye", "u1"), ("barcode", "u1"), ("frame", "<u8"), ("pulse", "<u8"),
@@ -130,6 +132,28 @@ class Session:
         return _rows_of(self.folder / "live.bin", dtype_of(self.about["rows"])).view(np.recarray)
 
     @cached_property
+    def exchanges(self) -> np.recarray:
+        """Every exchange of times with the rig: what `mid_ns` was made with, and can be made with again from `mid_pc_ns`."""
+        return _rows_of(self.folder / "exchanges.bin", dtype_of(self.about["exchanges"])).view(np.recarray)
+
+    @cached_property
+    def trusted(self) -> np.ndarray:
+        """Which rows' samples said that their time may be trusted, as they said it live."""
+        return (self.rows["sample_flags"] & Flag.CLOCK_TRUSTED) != 0
+
+    @cached_property
+    def promised(self) -> np.ndarray:
+        """**Which rows' `mid_ns` is right within `mid_error_ns`: the mask for an analysis.** Those that were trusted, less
+        the second before the trust ended or the run number changed: a clock that was set shows only in the next answer,
+        so the last samples before it may be wrong and not know (`docs/contracts/time-messages.md`)."""
+        out, sampled = self.trusted.copy(), np.flatnonzero(self.rows["sent"])
+        trusted, run, sent = out[sampled], self.rows["run"][sampled], self.rows["sent_pc_ns"][sampled]
+        ends = np.flatnonzero(trusted[:-1] & (~trusted[1:] | (run[1:] != run[:-1]))) + 1
+        for end in ends:
+            out[sampled[np.searchsorted(sent, sent[end] - DOUBTED_NS) : end]] = False
+        return out
+
+    @cached_property
     def settings(self) -> list[dict]:
         """Each change of a setting, in order."""
         return _lines(self.folder / "settings.jsonl")[0]
@@ -195,10 +219,10 @@ class Session:
                 continue  # `check` names it
 
     def position(self) -> np.ndarray:
-        """Each row's place in the session, in pulses from the first: pulses start over with a run."""
-        run, pulse = self.rows["run"], self.rows["pulse"].astype(np.int64)
-        step = np.where(run[1:] == run[:-1], pulse[1:] - pulse[:-1], 1)
-        return np.r_[0, step.cumsum()][: len(run)]
+        """Each row's place in the session, in pulses from the first, though the pulse count starts over."""
+        restarts, pulse = self.rows["restarts"], self.rows["pulse"].astype(np.int64)
+        step = np.where(restarts[1:] == restarts[:-1], pulse[1:] - pulse[:-1], 1)
+        return np.r_[0, step.cumsum()][: len(pulse)]
 
     # What is wrong -------------------------------------------------------------------------------------
 
@@ -227,7 +251,12 @@ class Session:
             wrong.append(f"live.bin: cut {over} bytes into row {len(rows)}")
         for name in ("events.jsonl", "settings.jsonl"):
             wrong += _lines(self.folder / name)[1]
-        for name in ("live.bin", "events.jsonl", "settings.jsonl") if closed else ():
+        met = self.folder / "exchanges.bin"
+        if not met.is_file():
+            wrong.append("exchanges.bin: not there")
+        elif over := met.stat().st_size % self.about["exchanges"]["bytes"]:
+            wrong.append(f"exchanges.bin: cut {over} bytes into record {len(self.exchanges)}")
+        for name in ("live.bin", "events.jsonl", "settings.jsonl", "exchanges.bin") if closed else ():
             wrong += _sum_differs(self.folder / name, closed[name])
         return wrong
 
@@ -237,7 +266,7 @@ class Session:
             return wrong
         run, pulse = rows["run"], rows["pulse"]
         told = {(e["run"], e["first"], e["last"]) for e in self.events if e.get("event") == "absent"}
-        same = run[1:] == run[:-1]
+        same = rows["restarts"][1:] == rows["restarts"][:-1]
         for at in np.flatnonzero(same & (pulse[1:] != pulse[:-1] + 1)):
             before, after = int(pulse[at]), int(pulse[at + 1])
             if after <= before:
@@ -258,7 +287,8 @@ class Session:
     def _check_losses(self) -> list[str]:
         """What the recorder itself said it could not write."""
         names = {"rows_lost": "rows", "patches_lost": "patches", "video_lost": "images of the video",
-                 "notes_lost": "events or settings' changes", "not_noted": "words on images or samples"}
+                 "notes_lost": "events or settings' changes", "not_noted": "words on images or samples",
+                 "exchanges_lost": "exchanges of times with the rig"}
         lost: dict[str, int] = {}
         for event in self.events:
             if event.get("event") in names:
@@ -321,7 +351,7 @@ class Session:
         wanted[self._video_stops(side):] = False
         if any(e.get("event") == "condensed" for e in self.events) or self.about["video"]["kept"] == "condensed":
             wanted &= self.condensed_keeps()
-        # An image is known by its pulse and its camera's time: pulses repeat after a new run.
+        # An image is known by its pulse and its camera's time: pulses repeat once their count starts over.
         images = np.stack([rows["pulse"].astype(np.int64), rows[f"{side}_camera_ns"]], 1)
         pair = [("pulse", "i8"), ("camera_ns", "i8")]
         in_video = np.isin(images.copy().view(pair).ravel(), have.copy().view(pair).ravel())
@@ -336,7 +366,10 @@ class Session:
         for event in self.events:
             if event.get("event") == "video_stopped":
                 run = np.flatnonzero(self.rows["run"] == event["run"])
-                return int(run[0] + np.searchsorted(self.rows["pulse"][run], event[f"{side}_from"])) if len(run) else 0
+                if not len(run):
+                    return 0
+                count = np.flatnonzero(self.rows["restarts"] == self.rows["restarts"][run[0]])  # its pulses rise, whatever the run
+                return int(count[0] + np.searchsorted(self.rows["pulse"][count], event[f"{side}_from"]))
         return len(self.rows)
 
     def condensed_keeps(self) -> np.ndarray:

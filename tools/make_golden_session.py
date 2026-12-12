@@ -3,7 +3,8 @@
     python tools/make_golden_session.py
 
 In each eye are one blink, one loss of P4 alone, one image that never came and one that came late, and on the barcode
-line two codes. `what.json` says where. The video is cut short after a few images and the patches after half a second,
+line two codes. A simulated rig answers time messages, more often than a real one is asked, and near the end its clock is
+set. `what.json` says where. The video is cut short after a few images and the patches after half a second,
 as the sessions' own events say, so that the files fit a repository; the rows are all there. For whoever reads these
 files (`docs/contracts/xeyes-files.md`), and for `tests/test_files.py`. A new one differs in its times and its number.
 """
@@ -32,6 +33,9 @@ EYES = {
     "left": {"shut_ms": [150, 170], "p4_lost_ms": [330, 342], "dropped_ms": 400, "late_ms": 440},
     "right": {"shut_ms": [190, 210], "p4_lost_ms": [350, 360], "dropped_ms": 420, "late_ms": 460},
 }
+#: The rig's clock is 37 s ahead, and set on by 50 ms at 1790 ms: the answer at 1800 ms shows it. Trust needs half a second of
+#: images and ten answers, so it is there from about 500 ms until then; the second before its end does not count (`promised`).
+RIG = {"ahead_ms": 37_000, "asked_every_ms": 20, "answers_from_ms": 100, "set_at_ms": 1790, "set_by_ms": 50}
 BARCODES = [{"starts_ms": 500, "value": 305419896}, {"starts_ms": 1500, "value": 305419897}]
 
 
@@ -64,9 +68,10 @@ def main() -> None:
             subprocess.run([
                 program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
                 GOLDEN / f"{rate}" / "xeyes", "example", GOLDEN / "storage", f"{rate}", str(VIDEO_IMAGES),
-                str(PATCHES_MS // period)], check=True)
+                str(PATCHES_MS // period), folder / "messages", *(str(RIG[name]) for name in (
+                    "asked_every_ms", "answers_from_ms", "set_at_ms", "set_by_ms"))], check=True)
     what = {"seconds": SECONDS, "first_pulse": FIRST_PULSE, "video_images": VIDEO_IMAGES, "patches_ms": PATCHES_MS,
-            "eyes": EYES, "barcodes": BARCODES}
+            "eyes": EYES, "barcodes": BARCODES, "rig": RIG}
     (GOLDEN / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
 
 

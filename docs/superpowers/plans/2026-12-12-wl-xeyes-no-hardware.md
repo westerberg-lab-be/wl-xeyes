@@ -436,7 +436,8 @@ logged. `files.open(folder) -> Session` with `rows` (a numpy record array), `set
 (*As built:* `Recorder(places, setup, keep, limits)`, for there are two places: the session's `xeyes/` folder, and the storage
 root's name, where it is, and a path under it, with no default. The path says in order what it knows of each pulse: `image`,
 `came`, `measured`, `sample`. `condense`, `stop_video` and `stop_patches` are new, and `wait`, `counts`, `trouble` and `behind`.
-`Tracker` has it as `Options::recorder`, `xeyes-track` as `--record`. `files.open(folder, storage)` is told where the root is.)
+`Tracker` has it as `Options::recorder`, `xeyes-track` as `--record`. `files.open(folder, storage)` is told where the root is. With Task 7's clocks a word also carries how often the pulse count
+started over, beside the run; `exchange` keeps the rig's answers, and `Session.promised` says which rows' times hold.)
 
 **Tests**
 - `test_every_image_has_its_row`: 10 s at 1000/s with drops, late eyes and one dead camera for 2 s: 10,000 rows, pulses 0-9999, each missing image marked so.
@@ -468,6 +469,9 @@ stand-in for the rig), `tools/measure_path.py`, `measure_clock.py`, `measure_tra
 offset and rate from the quickest tenth of the exchanges in the last 10 s; the error never less than half the quickest
 round trip. `CameraClock`: camera time to this PC's, from the quickest arrivals. The middle of the exposure is its start plus
 half its length.
+(*As built:* the stated error is what one exchange of the last second proves, not the quickest of 10 s, which could be older than a step.
+`TimeAsker` and `RigClock` ask, `Onward` keeps times from running backward. **An image's way from the camera to memory cannot be found from
+arrivals**: the camera file states it, `image_delay_ms`, and without it samples stay at arrival time. `xeyes-track` takes `--time HOST:PORT`.)
 
 **Tests**, on a simulated cable
 - `the_offset_is_found`: offset 3.7 s, rates 40 parts per million apart, delays 50-300 µs with one in a hundred at 5 ms: after 5 s the true offset is inside the stated error, always, over 10 minutes.
@@ -475,6 +479,8 @@ half its length.
 - `the_rigs_clock_stepping_is_seen`: 10 ms: trusted is off within 1 s and back with the new offset within 5.
 - `the_middle_of_the_exposure`: start 1,000,000 ns, 950,000 long: 1,475,000.
 - `test_lost_and_swapped_messages`: 10% lost, 5% out of order: Task 1's `Reader` gives each sample once, in order.
+
+(*As built:* after a step the samples of the next 0.1 s, until an answer shows it, are still marked trusted: nothing on this PC could know.)
 
 **Waits:** the two-PC records need two Linux PCs and a cable. Until then the records are loopback on one machine, and say so.
 **Commit:** `Give every sample the rig's time, and its error`

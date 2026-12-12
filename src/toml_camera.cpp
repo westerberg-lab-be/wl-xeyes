@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <type_traits>
 
@@ -34,6 +35,20 @@ class Values {
       }
       if (!(std::isfinite(static_cast<double>(value)) && value > 0)) fail(std::string(name) + " is not above 0");
     }
+  }
+
+  /// Two numbers in ms, the first no more than the second and neither below 0; or nothing, if left out.
+  std::optional<ImageDelay> delay(std::string_view name) {
+    asked_.insert(std::string(name));
+    const toml::node* node = table_.get(name);
+    if (!node) return std::nullopt;
+    const toml::array* list = node->as_array();
+    const auto number = [&](std::size_t k) { return list->get(k)->is_number() ? list->get(k)->value<double>() : std::nullopt; };
+    const auto least = list && list->size() == 2 ? number(0) : std::nullopt, most = least ? number(1) : std::nullopt;
+    if (!most || !(*least >= 0 && *least <= *most && *most < 1000)) {
+      fail(std::string(name) + " is not two numbers of ms, at least and at most");
+    }
+    return ImageDelay{std::llround(*least * 1e6), std::llround(*most * 1e6)};
   }
 
   /// A name nobody asked for is a misspelling, or a number somebody thinks is used.
@@ -71,6 +86,7 @@ CameraFacts load_camera(const std::string& path) {
   values.read("qe_850", facts.qe_850);
   values.read("camera_below_deg", facts.camera_below_deg);
   values.read("lamp_below_deg", facts.lamp_below_deg);
+  facts.image_delay = values.delay("image_delay_ms");
   values.refuse_the_rest();
   return facts;
 }

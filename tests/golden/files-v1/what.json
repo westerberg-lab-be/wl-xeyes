@@ -38,5 +38,12 @@
    "starts_ms": 1500,
    "value": 305419897
   }
- ]
+ ],
+ "rig": {
+  "ahead_ms": 37000,
+  "asked_every_ms": 20,
+  "answers_from_ms": 100,
+  "set_at_ms": 1790,
+  "set_by_ms": 50
+ }
 }

@@ -78,7 +78,11 @@ in a row cost nothing.
 - **Pixels** are full-sensor pixels, x right, y **down**, a pixel's center at an integer. `um_per_px`
   turns them into µm at the eye. Lids are in mm and **up** positive.
 - **P1 travels too**, so a reader can rebuild P4 (`p1 − fine`) and the pupil's center (`p1 + coarse`).
-- **The pulse count only rises within a run.** A tracker whose count starts over draws a new run number.
+- **The pulse count only rises within a run.** A tracker whose count starts over draws a new run number, and so
+  does one that finds the rig's clock to be another.
+- **How far to believe a time** is said by `error_ns` and flag bits 1 and 2 together, and only bit 1 is a promise:
+  [time-messages.md](time-messages.md#what-a-sample-says) has every case. wl-xeyes never sets bits 1 and 2 at once, and the error is
+  unknown exactly when bit 2 is set. Times never run backward within a run.
 - **NaN means not measured, or not stated.** A NaN is always written `00 00 c0 7f`.
 
 ## What is refused

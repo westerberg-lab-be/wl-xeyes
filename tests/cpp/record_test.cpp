@@ -15,6 +15,7 @@
 #include "allocations.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
+#include "rows.hpp"
 
 namespace xeyes {
 namespace {
@@ -93,18 +94,20 @@ TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   for (std::uint64_t p = 0; p < kPulses; ++p) rig.feed.pulse(p, 'g', 'g');
   bool room = true;
   for (int k = 0; k < 1000; ++k) room = rig.recorder.event({.event = "still"});
+  for (int k = 0; k < 2000; ++k) rig.recorder.exchange({});
   EXPECT_FALSE(room);
   const auto held = rig.recorder.counts();
   EXPECT_GT(held.eyes[0].lost, kPulses / 2);
   EXPECT_GT(held.not_noted, 0U);
   EXPECT_GT(held.notes_lost, 0U);
+  EXPECT_GT(held.exchanges_lost, 0U);
   EXPECT_TRUE(rig.recorder.behind());
   gate.open();
   EXPECT_TRUE(rig.end());
   const auto counts = rig.recorder.counts();
   for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images + eye.lost, kPulses) << "every image is in the video or counted";
   const std::string events = text(folder.session() / "events.jsonl");
-  for (const char* said : {"\"video_lost\"", "\"not_noted\"", "\"notes_lost\""}) {
+  for (const char* said : {"\"video_lost\"", "\"not_noted\"", "\"notes_lost\"", "\"exchanges_lost\""}) {
     EXPECT_NE(events.find(said), std::string::npos) << said;
   }
 }
@@ -124,6 +127,7 @@ TEST(Recorder, the_callers_side_allocates_nothing) {
       rig.recorder.condense("a test");
       rig.recorder.keep_all("a test");
       rig.recorder.stop_video("a test");
+      rig.recorder.exchange({});
     }
     rig.recorder.counts();
   }
@@ -167,7 +171,7 @@ TEST(Recorder, a_disk_that_fills_costs_only_what_did_not_fit) {
   EXPECT_TRUE(rig.end());
   const auto counts = rig.recorder.counts();
   EXPECT_EQ(counts.rows, 6000U);
-  EXPECT_EQ(fs::file_size(folder.session() / "live.bin"), 6000U * 408);
+  EXPECT_EQ(fs::file_size(folder.session() / "live.bin"), 6000U * bytes_of_row<Row>());
   for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images + eye.lost, 6000U);
   EXPECT_EQ(rig.recorder.trouble(), "");
   for (const auto& file : fs::directory_iterator(folder.storage() / "video")) {
@@ -189,7 +193,7 @@ TEST(Recorder, a_disk_that_stays_full_ends_the_writing_and_is_not_called_whole) 
   rig.pulses(0, 2000);
   EXPECT_FALSE(rig.end());
   const auto counts = rig.recorder.counts();
-  EXPECT_EQ(counts.rows, 245U);
+  EXPECT_EQ(counts.rows, 100'000 / bytes_of_row<Row>());
   EXPECT_EQ(counts.rows + counts.rows_lost, 2000U);
   EXPECT_EQ(text(folder.session() / "live.json").find("\"closed\": {"), std::string::npos);
 }
@@ -233,6 +237,101 @@ TEST(Recorder, a_session_folder_that_vanishes_leaves_the_video) {
   for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images, 3000U);
 }
 
+/// What the tracker says of an image, a measurement and a sample, one by one.
+struct Words {
+  Recorder& to;
+  static ImageHeader header(Eye eye, std::uint64_t pulse) {
+    ImageHeader out;
+    out.eye = eye, out.frame = out.pulse = pulse, out.arrived_ns = static_cast<std::int64_t>(pulse + 1) * 1'000'000;
+    return out;
+  }
+  void came(Eye eye, std::uint64_t pulse, Recorder::Counting counting) const {
+    to.came(eye, header(eye, pulse), Recorder::kNoPlace, counting);
+  }
+  void measured(Eye eye, std::uint64_t pulse, Recorder::Counting counting) const {
+    to.measured(eye, header(eye, pulse), counting, Feed::found(pulse), Feed::judged('g', pulse), Feed::patches(pulse));
+  }
+  void sample(std::uint64_t pulse, Recorder::Counting counting) const {
+    live::Sample out;
+    out.pulse = pulse;
+    to.sample(out, counting, 14, {}, Sent::sent);
+  }
+};
+
+/// The rig's clock was another: the run number changes while the pulses go on, and images of the pulses to come have
+/// been told of already. Each row keeps its images and has the run its sample was sent with.
+TEST(Recorder, a_run_that_changes_while_the_pulses_go_on_takes_their_images_along) {
+  const Folder folder;
+  Rig rig(folder);
+  const Words tell{rig.recorder};
+  const Recorder::Counting before{0, 11}, after{0, 12}, over{1, 13};
+  for (std::uint64_t p = 0; p < 13; ++p) {
+    for (const Eye eye : {Eye::left, Eye::right}) tell.came(eye, p, before);
+  }
+  for (std::uint64_t p = 0; p < 13; ++p) {
+    tell.measured(Eye::left, p, p <= 10 ? before : after);
+    if (p != 9) tell.measured(Eye::right, p, p <= 10 ? before : after);
+    tell.sample(p, p < 10 ? before : after);
+  }
+  tell.measured(Eye::right, 9, after);  // too late, of a pulse from before
+  tell.came(Eye::left, 5, over);
+  tell.sample(5, over);
+  EXPECT_TRUE(rig.end());
+
+  const RowsOnDisk rows(folder.session());
+  ASSERT_EQ(rows.size(), 14U) << "one row a pulse";
+  for (std::size_t k = 0; k < 13; ++k) {
+    EXPECT_EQ(rows.at(k, "pulse"), k);
+    EXPECT_EQ(rows.at(k, "run"), k < 10 ? 11U : 12U) << k;
+    EXPECT_EQ(rows.at(k, "restarts"), 0U) << k;
+    EXPECT_EQ(rows.at(k, "sent"), 1U) << k;
+    for (const char* name : {"left_came", "right_came"}) EXPECT_EQ(rows.at(k, name), 1U) << k;
+    for (const char* name : {"left_judged_fine_mark", "right_judged_fine_mark"}) EXPECT_EQ(rows.at(k, name), 0U) << k;
+  }
+  EXPECT_EQ(rows.at(13, "pulse"), 5U);
+  EXPECT_EQ(rows.at(13, "run"), 13U);
+  EXPECT_EQ(rows.at(13, "restarts"), 1U);
+  EXPECT_EQ(rig.recorder.counts().not_noted, 0U);
+  const std::string events = text(folder.session() / "events.jsonl");
+  EXPECT_NE(events.find(R"("run":12,"pulse":10,"event":"run","why":"the rig's clock turned out to be another")"), std::string::npos) << events;
+  EXPECT_NE(events.find(R"("run":13,"pulse":5,"event":"run","why":"the pulse count started over")"), std::string::npos) << events;
+}
+
+/// One camera was silent and its next image is told of far ahead, so it waits; then the count starts over. It belongs
+/// to the old count, which is not gone back to.
+TEST(Recorder, what_waits_far_ahead_goes_before_a_count_that_starts_over) {
+  const Folder folder;
+  Rig rig(folder);
+  const Words tell{rig.recorder};
+  for (std::uint64_t p = 0; p < 10; ++p) tell.came(Eye::left, p, {0, 1}), tell.sample(p, {0, 1});
+  tell.came(Eye::left, 5000, {0, 1});
+  for (std::uint64_t p = 0; p < 10; ++p) tell.came(Eye::right, p, {1, 2}), tell.sample(p, {1, 2});
+  EXPECT_TRUE(rig.end());
+  const RowsOnDisk rows(folder.session());
+  ASSERT_EQ(rows.size(), 5011U);
+  EXPECT_EQ(rows.at(5000, "pulse"), 5000U);
+  EXPECT_EQ(rows.at(5000, "left_came"), 1U);
+  for (std::size_t k = 0; k < rows.size(); ++k) ASSERT_EQ(rows.at(k, "restarts"), k > 5000) << k;
+}
+
+TEST(Recorder, every_exchange_of_times_is_kept_from_a_thread_of_its_own) {
+  const Folder folder;
+  Rig rig(folder);
+  std::thread asking([&] {
+    for (std::uint32_t k = 0; k < 3000; ++k) {
+      rig.recorder.exchange({.sequence = k, .sent = 1, .received = 2, .answered = 3, .came = 4});
+      if (k % 500 == 499) std::this_thread::sleep_for(20ms);
+    }
+  });
+  rig.pulses(0, 2000);
+  asking.join();
+  EXPECT_TRUE(rig.end());
+  const auto counts = rig.recorder.counts();
+  EXPECT_EQ(counts.exchanges + counts.exchanges_lost, 3000U);
+  EXPECT_GE(counts.exchanges, 1000U);
+  EXPECT_EQ(fs::file_size(folder.session() / "exchanges.bin"), counts.exchanges * bytes_of_row<ExchangeRow>());
+}
+
 /// Or a condensed session would fill the disk as a full one does, until its end.
 TEST(Recorder, condensed_lets_go_while_the_session_runs) {
   const Folder folder;
@@ -258,7 +357,7 @@ TEST(Recorder, left_without_a_word_it_still_closes) {
     Rig rig(folder);
     rig.pulses(0, 500);
   }
-  EXPECT_EQ(fs::file_size(folder.session() / "live.bin"), 500U * 408);
+  EXPECT_EQ(fs::file_size(folder.session() / "live.bin"), 500U * bytes_of_row<Row>());
   EXPECT_NE(text(folder.session() / "live.json").find("\"closed\": {"), std::string::npos);
 }
 

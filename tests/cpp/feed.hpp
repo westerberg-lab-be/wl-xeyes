@@ -33,38 +33,46 @@ class Feed {
       : recorder_(recorder), clock_(clock), period_ns_(static_cast<std::int64_t>(1e9 / rate_hz)), wide_(wide), high_(high),
         pixels_(static_cast<std::size_t>(wide * high)) {}
 
-  std::uint32_t run = 1;
+  Recorder::Counting counting{0, 1};
+  /// The pulse count starts over, or only the run number changes and the pulses go on.
+  void start_over(std::uint32_t run) { counting = {counting.start + 1, run}, last_.reset(); }
+  void another_clock(std::uint32_t run) { counting.run = run; }
+
+  /// What the sample of a pulse says of time, and what this PC knew: each a number of its own.
+  static Recorder::SampleTimes times(std::int64_t at) {
+    return {.sent_ns = at + 100, .at_ns = at, .sent_pc_ns = at + 50, .middle = CameraClock::Middle{at - 475'000, 1234}};
+  }
 
   void pulse(std::uint64_t pulse, char left, char right) {
     const std::int64_t at = 2'000'000'000 + static_cast<std::int64_t>(count_++) * period_ns_;
     clock_.wait_until(at);
     live::Sample sample;
     sample.pulse = pulse, sample.mid_ns = at, sample.flags = live::kArrivalTime, sample.barcode = live::Barcode::high;
-    if (last_ && run == last_run_) sample.gap = static_cast<std::uint16_t>(pulse - *last_ - 1);
+    if (last_) sample.gap = static_cast<std::uint16_t>(pulse - *last_ - 1);
     bool any = false;
     const std::array<char, 2> eyes{left, right};
     std::array<ImageHeader, 2> headers;
     for (std::size_t k = 0; k < 2; ++k) {
       live::EyeSample& eye = k == 0 ? sample.left : sample.right;
       if (eyes[k] == 'd') continue;
-      headers[k] = image(side(k), pulse, at + static_cast<std::int64_t>(k), run);
+      headers[k] = image(side(k), pulse, at + static_cast<std::int64_t>(k), counting);
       eye.fine_mark = eye.coarse_mark = live::Mark::late;
       if (eyes[k] == 'p' || eyes[k] == 'l') continue;
       eye = judged(eyes[k], pulse);
-      recorder_.measured(side(k), headers[k], run, found(pulse), eye, patches(pulse));
+      recorder_.measured(side(k), headers[k], counting, found(pulse), eye, patches(pulse));
       any = true;
     }
     if (any) {
-      recorder_.sample(sample, run, 14, at + 100, at, Sent::sent);
-      last_ = pulse, last_run_ = run;
+      recorder_.sample(sample, counting, 14, times(at), Sent::sent);
+      last_ = pulse;
     }
     for (std::size_t k = 0; k < 2; ++k) {
-      if (eyes[k] == 'l') recorder_.measured(side(k), headers[k], run, found(pulse), judged('g', pulse), patches(pulse));
+      if (eyes[k] == 'l') recorder_.measured(side(k), headers[k], counting, found(pulse), judged('g', pulse), patches(pulse));
     }
   }
 
   /// An image that belongs to no run being paired.
-  void stray(Eye eye, std::uint64_t pulse) { image(eye, pulse, 1'500'000'000, 0); }
+  void stray(Eye eye, std::uint64_t pulse) { image(eye, pulse, 1'500'000'000, {counting.start, 0}); }
 
   /// Until everything said so far is done. A pass takes what images gave and then the events: so the event of a
   /// pass that began after another's has everything before that behind it.
@@ -112,7 +120,7 @@ class Feed {
  private:
   static Eye side(std::size_t k) { return k == 0 ? Eye::left : Eye::right; }
 
-  ImageHeader image(Eye eye, std::uint64_t pulse, std::int64_t at, std::uint32_t of_run) {
+  ImageHeader image(Eye eye, std::uint64_t pulse, std::int64_t at, Recorder::Counting of) {
     ImageHeader header;
     header.eye = eye, header.barcode = live::Barcode::high;
     header.frame = 1000 + ++frames_[eye == Eye::right], header.pulse = pulse;
@@ -120,7 +128,7 @@ class Feed {
     header.width = static_cast<std::uint16_t>(wide_), header.height = static_cast<std::uint16_t>(high_);
     pixels_[0] = static_cast<std::uint8_t>(pulse);
     const std::uint64_t place = recorder_.image(eye, header, pixels_);
-    recorder_.came(eye, header, place, of_run);
+    recorder_.came(eye, header, place, of);
     return header;
   }
 
@@ -133,7 +141,6 @@ class Feed {
   int settled_ = 0;
   std::array<std::uint64_t, 2> frames_{};
   std::optional<std::uint64_t> last_;
-  std::uint32_t last_run_ = 0;
 };
 
 }  // namespace xeyes
