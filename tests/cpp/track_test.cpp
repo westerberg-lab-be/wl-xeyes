@@ -134,14 +134,16 @@ struct AtTheEnd {
 };
 
 TEST(Tracker, the_newest_image_first) {
-  // The clock stands still, so no eye is late for the time this takes. Both finders are held at image 0.
+  // The clock stands still, so no eye is late for the time this takes. Both finders are held at image 0, and again at the
+  // newest until image 0's sample is out: one that had both found before the other had its first would make that one late.
   SteppedClock still(7'000 * kMs);
-  Gate gate;
+  Gate gate, first_is_out;
   std::atomic<int> held{0};
   Rig rig({.clock = still, .before_finding = [&](Eye, std::uint64_t pulse) {
              if (pulse == 0) ++held, gate.pass();
+             else first_is_out.pass();
            }});
-  const AtTheEnd opened{gate};
+  const AtTheEnd opened{gate}, and_this{first_is_out};
   const Picture old = eye(), newest = eye(230, 150);
   rig.both(0, 1 * kMs, old);
   ASSERT_TRUE(comes([&] { return held >= 2; }));
@@ -149,7 +151,10 @@ TEST(Tracker, the_newest_image_first) {
   ASSERT_TRUE(comes([&] { return rig.images(Eye::left) >= 6 && rig.images(Eye::right) >= 6; }));
   gate.open();
 
-  ASSERT_EQ(rig.message()->samples[0].pulse, 0U);
+  const auto first = rig.message();
+  ASSERT_TRUE(first);
+  ASSERT_EQ(first->samples[0].pulse, 0U);
+  first_is_out.open();
   const auto next = rig.message();
   ASSERT_TRUE(next);
   const Sample& sample = next->samples[0];
@@ -170,7 +175,9 @@ TEST(Tracker, one_eye_passed_over_is_late_and_the_other_goes_on) {
   SteppedClock still(7'000 * kMs);
   Gate gate;
   std::atomic<int> held{0};
+  std::atomic<std::uint64_t> left_at{0};
   Rig rig({.clock = still, .before_finding = [&](Eye eye, std::uint64_t pulse) {
+             if (eye == Eye::left) left_at = pulse;
              if (eye == Eye::right && pulse == 0) ++held, gate.pass();
            }});
   const AtTheEnd opened{gate};
@@ -181,7 +188,7 @@ TEST(Tracker, one_eye_passed_over_is_late_and_the_other_goes_on) {
   ASSERT_TRUE(comes([&] { return rig.images(Eye::right) >= 4; }));
   for (std::uint64_t pulse = 1; pulse <= 3; ++pulse) {
     rig.left->give(pulse, kMs, picture);
-    ASSERT_TRUE(comes([&] { return rig.images(Eye::left) >= pulse; }));
+    ASSERT_TRUE(comes([&] { return left_at == pulse; })) << "taken up, or the next would pass it over";
     if (pulse == 1) continue;
     const auto message = rig.message();  // each is let go as the left eye's next comes
     ASSERT_TRUE(message);
@@ -372,7 +379,13 @@ TEST(Tracker, images_that_belong_to_no_run_are_counted_in_the_events) {
 /// Otherwise one wrong count from one camera would cost the other eye for the rest of the day.
 TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
   SteppedClock clock;
-  Rig rig({.in_step = true, .clock = clock});
+  // Both images of 902's moment come at once. The left one, with the wrong count, is heard of first here: the other way round the
+  // right eye's 902 would still belong to the old count, and all would be one pulse later.
+  std::atomic<const Tracker*> running{nullptr};
+  Rig rig({.in_step = true, .clock = clock, .before_finding = [&](Eye eye, std::uint64_t pulse) {
+             if (eye == Eye::right && pulse == 902) comes([&] { return running && running.load()->counts().new_runs == 1; });
+           }});
+  running = rig.tracker.get();
   const Picture picture = eye();
   for (std::uint64_t pulse = 900; pulse < 1000; ++pulse) {
     rig.left->give(pulse == 902 ? 3 : pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
