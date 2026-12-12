@@ -39,6 +39,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 | The builder of the plan's Task 1, the live sample | 2026-12-12 | The design; Task 1 of wl-xcon's calibration-block plan, for the names of its reasons; it quotes a few field names of the message wl-xcon reads. None of the files above, and no OpenIris page or repository | Wrote the live sample's format and code, with nothing from that message |
 | Task 2's builder (simulated eyes, the lamp's reach) | 2026-12-12 | The design; the spike's §5, §7b.8 and `synth.py`; Wu et al. 2023; Atchison and Charman 2024. None of the three files above; no OpenIris page or repository | May build what uses the simulated eyes |
 | The builder of the plan's Task 4, the cameras | 2026-12-12 | The design; the plan; Task 1's code and report; Task 2's `cameras.py`, for what it refuses. None of the files above, and no OpenIris page or repository | Wrote the camera interface, its three back ends and the raw video format |
+| The builder of the plan's Task 9, joining and the fast rule | 2026-12-12 | The design; Tasks 1 and 2's code; wl-xcon's `saccade.py` whole, and parts of `gaze.py` and `task.py`; Kimmel et al. 2012 and Drewes et al. 2014, as a reading tool reported them; the abstracts of Wildenmann and Schaeffel 2013 and Schweitzer and Rolfs 2020. None of the three files above, and no OpenIris page or repository | Wrote the rules, their contract and their trials |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -63,6 +64,11 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | The eye the lamp's reach is traced through: four surfaces and a graded lens | Atchison and Charman 2024, [doi](https://doi.org/10.1111/opo.13406), Table 1, relaxed and normal-sighted; a misprint in its lens index is corrected, as `wl_xeyes/reach.py` says | Task 2's builder, 2026-12-12 |
 | The middle of rotation 13.8 mm behind the cornea; the published P4 travel the trace is checked against | Wu et al. 2023 (its methods), the first after Fry and Hill 1962 | Task 2's builder, 2026-12-12 |
 | How the trace finds its rays: Snell's law, fourth-order steps through the lens, Newton's method | Ours, general optics | 2026-12-12 |
+| Joining fine and coarse: the mean difference of the last 0.5 s, held still on coarse; fine again after 50 ms of good | Ours, the design's §4.5 | The plan's Task 9, 2026-12-12 |
+| What the design left open there: a whole image lost does not end fine, up to 50 ms; a P4 that did not last is left out of the mean; a first fine sample is given at once; times that do not go forward | Ours | The plan's Task 9, 2026-12-12 |
+| The fast rule: 3 speeds running above 60°/s, or 2 samples past a line | Ours, the design's §4.5. Both kinds are standard, and their weakness (false alarms from a fixed speed, lateness from a line) is in Schweitzer and Rolfs 2020, [doi](https://doi.org/10.3758/s13428-019-01304-3) | The plan's Task 9 (its abstract), 2026-12-12 |
+| A speed is the true visual angle between two samples; a movement fires once, until as many slow speeds run | Ours; the angle as in wl-xcon's `saccade.py` | The plan's Task 9, 2026-12-12 |
+| How far a pupil's center moves as it changes size, for the trial of coarse gaze | Wildenmann and Schaeffel 2013, [doi](https://doi.org/10.1111/opo.12086); beside it Kimmel et al. 2012, [doi](https://doi.org/10.3389/fnbeh.2012.00049), and Drewes et al. 2014, [doi](https://doi.org/10.1371/journal.pone.0111197) | The plan's Task 9 (the first's abstract), 2026-12-12 |
 
 ## Exposures
 None.

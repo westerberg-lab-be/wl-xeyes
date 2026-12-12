@@ -18,13 +18,18 @@ nothing has been measured.**
   no hardware: simulated with faults on request, played from a file, and pushed image by image through a
   socket. `docs/contracts/raw-video.md` is the record they share, read and written in Python by
   `wl_xeyes/rawvideo.py`. A camera's numbers come from its toml file, and none has a default.
+- **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
+  `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
+  simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
+  before scoring is welfare item 3: wl-xcon builds it, and the PI reviews it before any animal.
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
   `docs/decisions.md`. The four studies behind it: `docs/research/`.
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
 - **pytest needs the C++ built first**, in `build/` or where `XEYES_BUILD` says: it runs C++'s reading of
   each message and each video beside Python's (`xeyes_live_echo`, `xeyes_raw_echo`).
+- **`pytest -q` leaves out tests marked `long`.** The full check runs them too: `pytest -q -m "long or not long"`.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered; wl-xcon's has not been sent yet.
+  answered; wl-xcon's two parts have not been sent yet.
 
 ## What is next
 
