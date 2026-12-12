@@ -21,7 +21,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 - **XY-001** Write the setup recipe for the tracker PC, with real-time priority, reserved cores and lab time. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: the PC
 - **XY-002** Build the first camera back end, Aravis, as an optional part. — 2026-12-12, [design §4.1](superpowers/specs/2026-12-12-wl-xeyes-design.md#41-pieces) — waits on: one bench camera, and the PI's yes to the library's license
-- **XY-003** Write the eye box's firmware and board, with its levels last. — 2026-12-12, [design §3.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#33-the-eye-box-trigger-levels-protection) — waits on: the camera
+- **XY-003** Write the eye box's firmware and board, with its levels last, to what wl-sync needs of it. — 2026-12-12, [what wl-sync agreed](asks/wl-sync.md) — waits on: the camera
 - **XY-004** Drive the slides, with power cut while recording and a person's confirmation before a move. — 2026-12-12, [design §3.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#34-motors-and-mounts) — waits on: one slide, and the PI's welfare review before any animal
 - **XY-005** Measure torsion from the iris, into the sample's empty field. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: the first working version
 - **XY-006** Send the voltage copy through the ACCES box. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: the tracker passing
