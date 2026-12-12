@@ -23,8 +23,11 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
    folder, or are listed by path, size and checksum. **The PI's decision, with the NAS plan.**
 2. **Nothing DONE lists may change afterward.** Compressing the minute files and adding `improved/<n>/`
    both would. Either DONE waits for the compression, or those files are not under it.
-   Our proposal: `xeyes/` holds the measurements, closed and marked DONE when the session ends; video,
-   patches and `improved/` live beside it, each with its own checksums.
+   Our proposal, which wl-xpreproc accepts: `xeyes/` holds the measurements, closed and marked DONE when
+   the session ends. Video, patches and `improved/` live **outside the whole session folder**, since its
+   archive copies every file under that folder, listed or not: a separate tree keyed by the same session
+   id. `xeyes/` says where they are, as a path relative to a named storage root, never a machine's path.
+   Their checksums stay with them, as they are not final when DONE is written.
 
 ## The golden session it needs
 At 1000/s and at 500/s. In each eye: one blink, one loss of P4 alone, one dropped frame, one late sample.
