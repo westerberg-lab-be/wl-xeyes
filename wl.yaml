@@ -17,8 +17,8 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded: a C++ library with one function, a Python package that imports,
-    and their tests. No camera is chosen. This block is kept short on purpose;
+    Scaffolded: a C++ library with one function, simulated eye images with their
+    truth in Python, and their tests. No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
@@ -48,6 +48,12 @@ third_party:
     why: >-
       Simulated eyes, the reference finder, tests and the comparison report.
       The floor wl-xcon has. Nothing in Python runs during a session.
+  - name: numpy
+    constraint: ">=2"
+    why: Simulated eyes, the lamp's reach and the reference finder. Never in a session.
+  - name: coverage
+    constraint: ">=7.10"
+    why: Tells the mutation tool which tests reach each function. Tests only.
 
 requires: []
 

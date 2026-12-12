@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-017.**
+**Next free ID: XY-018.**
 
 ## Brainstorms queued for the PI
 
@@ -26,6 +26,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-005** Measure torsion from the iris, into the sample's empty field. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: the first working version
 - **XY-006** Send the voltage copy through the ACCES box. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: the tracker passing
 - **XY-007** Add a second lamp above the screen, 20-30 degrees to one side. — 2026-12-12, [design §3.7](superpowers/specs/2026-12-12-wl-xeyes-design.md#37-later-a-second-lamp-above-the-screen) — waits on: one lamp working on an animal
+- **XY-017** Trace the lamp's reach through a macaque's own four-surface eye, Lapuerta and Schein 1995. — 2026-12-12, [the record](measurements/simulation/2026-12-12-lamp-reach.md#how-much-that-hangs-on-the-cornea) — waits on: the paper's full text, which could not be read here
 
 ## Deferred defects
 

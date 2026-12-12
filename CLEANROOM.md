@@ -36,6 +36,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 |---|---|---|---|
 | The session that wrote the design | 2026-12-12 | Papers; wl-xcon's `eye.py`; the spike | Wrote no code |
 | The session that set up this repository and wrote the plan | 2026-12-12 | The design and studies; the spike; wl-xcon's `eye.py`; the first 40 lines of `openiris-dpi.md`; wl-xpreproc's `ohdpi.py`. No OpenIris page or repository | Writes no finder, validity or simulated-eye code. The plan's Task 3 is drawn from the design's §4.3-4.4 and the table below |
+| Task 2's builder (simulated eyes, the lamp's reach) | 2026-12-12 | The design; the spike's §5, §7b.8 and `synth.py`; Wu et al. 2023; Atchison and Charman 2024. None of the three files above; no OpenIris page or repository | May build what uses the simulated eyes |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -50,6 +51,14 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | Predict P4's place from P1 and the pupil's center with a small per-animal model | Ours | 2026-12-12 |
 | Every validity rule, the blink rule included | Ours; the 50 ms and 80 ms pads are wl-xpreproc's | 2026-12-12 |
 | The simulated eye's noise and P4 jitter | The spike, §7b.8 | 2026-12-12 |
+| The simulated eye: how far each part moves, its layout, brightness and spot widths | The spike's §5 and its `synth.py`, from Wu et al. 2023 and published figures | Task 2's builder, 2026-12-12 |
+| The pupil drawn as a flat disc seen at a slant; lids as parabolas through two fixed corners; `p4_snr` read off the brightest pixel; where the extras sit | Ours | 2026-12-12 |
+| The picture is not mirrored: looking to the subject's right moves everything to its left | Ours, from where the camera stands | 2026-12-12 |
+| Drift speed, blink rate and how long a blink covers the pupil | The spike, §7b.8 | Task 2's builder, 2026-12-12 |
+| Saccade duration and path, fixation length, lid speed | Ours, ASSUMED from general literature | 2026-12-12 |
+| The eye the lamp's reach is traced through: four surfaces and a graded lens | Atchison and Charman 2024, [doi](https://doi.org/10.1111/opo.13406), Table 1, relaxed and normal-sighted; a misprint in its lens index is corrected, as `wl_xeyes/reach.py` says | Task 2's builder, 2026-12-12 |
+| The middle of rotation 13.8 mm behind the cornea; the published P4 travel the trace is checked against | Wu et al. 2023 (its methods), the first after Fry and Hill 1962 | Task 2's builder, 2026-12-12 |
+| How the trace finds its rays: Snell's law, fourth-order steps through the lens, Newton's method | Ours, general optics | 2026-12-12 |
 
 ## Exposures
 None.

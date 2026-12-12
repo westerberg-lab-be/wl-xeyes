@@ -122,6 +122,7 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 - **Lost: the two upper corners, and with the safe margin the top 1-2° all the way across.** At eye level and below, the whole width is kept. Within 20° of center the safe share is 93%.
 - **The precise signal** covers less. In the same simple model it reaches all gaze within 10° with a 5 mm pupil, but only about 6° up with a 3.4 mm one (87% of the 10° circle). Bright backgrounds make small pupils. The published tracker claims 10°; only an animal will tell.
 - The calibration measures the real limits, and the console warns when a task's targets lie past them.
+- *Traced 2026-12-12* ([record](../../measurements/simulation/2026-12-12-lamp-reach.md), a simulation): through a published human eye, whose cornea flattens toward its edge, the safe share is **76%**, not 83%, and 89% at the very edge. Corneas of other plausible shapes give 71-86% safe. P4 is seen over 96% of the gaze within 10° with a 5 mm pupil, but only 44% with a 3.4 mm one, not 87%.
 
 **Eye safety at 850 nm (ARITHMETIC; limits from ICNIRP 2013, written for people; no macaque limit was found).** The PI allows a working level up to 0.9 of the limit for the cornea and lens, 100 W/m² for 1000 s or longer (eqn 21).
 

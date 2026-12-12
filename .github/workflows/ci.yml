@@ -6,8 +6,8 @@ name: ci
 #   - a newer push to the same ref cancels the older run;
 #   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per
 #     branch, just before its merge is asked for. It is never cancelled by a push.
-# No mutation job runs here. Checks are shown able to fail by hand, or in the full check once the
-# plan's Task 2 adds the tool.
+# Mutation runs in the full check only: `tools/mutation_gate.py` breaks each Python function in turn
+# and the tests must notice. C++ checks are shown able to fail by hand.
 #
 # A pull request from a branch of this repository has already run as a push, so only a fork's runs.
 
@@ -69,3 +69,17 @@ jobs:
       - run: pytest -q
         env:
           WLXE_REQUIRE_XCON: "1"
+
+  mutation:
+    # Part of the full check, never of a push. One job: the suite is short, and the gate runs each
+    # broken function's own tests first. It changes files in place, so it has a checkout of its own.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: python tools/mutation_gate.py --all

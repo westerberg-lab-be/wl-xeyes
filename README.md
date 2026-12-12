@@ -7,8 +7,8 @@ reflections of an infrared lamp in every image, and sends every result to
 good, because". The two reflections are P1, from the front of the cornea, and P4, from the back of
 the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 
-**Status: scaffolded.** A C++ library with one function, a Python package that imports, and their
-tests. **No camera is chosen, and nothing here has been measured:** every speed and precision in the
+**Status: scaffolded.** A C++ library with one function, simulated eye images with their truth in
+Python, and their tests. Nothing finds an eye yet. **No camera is chosen, and nothing here has been measured:** every speed and precision in the
 design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no
 hardware `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
