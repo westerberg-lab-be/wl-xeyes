@@ -438,6 +438,8 @@ logged. `files.open(folder) -> Session` with `rows` (a numpy record array), `set
 - `test_a_killed_program_leaves_a_readable_session`: killed at 20 random moments: every whole row reads, and `check` names what is cut.
 - `test_a_closed_session_is_never_changed`: opening to write again raises.
 
+**Read first:** `docs/asks/wl-xpreproc.md`, its answers of 2026-12-12. They settle the folder's name and the blink pads (theirs), and say what the golden session must hold.
+
 **Ask, `docs/asks/wl-xpreproc.md`:** agree the rows, the folder's name and version 1 **before it is frozen** (they asked to see
 the row first); build the reader against the golden session; take pupil − P1 as a second raw definition; state sample-count
 rules in ms (XY-014); read the file's blink pads, or their own, but not both; the voltage copy comes last, so barcode and lab
