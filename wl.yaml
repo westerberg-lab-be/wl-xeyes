@@ -17,8 +17,8 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded: a C++ library with one function, a Python package that imports,
-    and their tests. No camera is chosen. This block is kept short on purpose;
+    Scaffolded, with the live sample's format fixed in C++ and Python. Nothing
+    finds an eye yet. No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
@@ -62,5 +62,15 @@ consumes:
       wl-xpreproc places the eye file on the session's clock. This package
       records the line and decodes it only to check it.
 
-# No `publishes` yet: the live sample's format and the `xeyes/` file format are
-# the plan's Tasks 1 and 6, and each is declared here by the task that writes it.
+# The `xeyes/` file format is the plan's Task 6, and is declared here by it.
+publishes:
+  - name: eye-live-sample
+    kind: document
+    at: docs/contracts/live-sample.md
+    stability: provisional
+    what: >-
+      What an eye tracker sends wl-xcon for every image pulse, byte by byte:
+      both eyes' P1 - P4 and pupil - P1 with a mark saying good or why not, the
+      middle of the exposure and its error. Format version 1, at most 728 bytes
+      a message. Golden files in tests/golden/live-v1/. wl-xcon owns the format
+      once it adopts it (docs/asks/wl-xcon.md); provisional until then.

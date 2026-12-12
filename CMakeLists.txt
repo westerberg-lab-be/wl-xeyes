@@ -17,7 +17,7 @@ if(XEYES_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(xeyes src/version.cpp)
+add_library(xeyes src/live.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
@@ -37,8 +37,13 @@ if(BUILD_TESTING)
   FetchContent_MakeAvailable(googletest)
   include(GoogleTest)
 
-  add_executable(xeyes_tests tests/cpp/version_test.cpp)
+  add_executable(xeyes_tests tests/cpp/allocations.cpp tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
   gtest_discover_tests(xeyes_tests)
+
+  # tests/test_live.py runs this: C++'s reading of each message, beside Python's.
+  add_executable(xeyes_live_echo tests/cpp/live_echo.cpp)
+  target_link_libraries(xeyes_live_echo PRIVATE xeyes)
+  target_compile_options(xeyes_live_echo PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
