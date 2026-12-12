@@ -23,7 +23,7 @@ a calibrated meter on yours.
 ## Working on it
 
 Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
-system has none. The first configure downloads GoogleTest, pinned by hash.
+system has none. The first configure downloads GoogleTest and toml++, pinned by hash.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
