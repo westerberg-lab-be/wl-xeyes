@@ -1,0 +1,66 @@
+# wl-xeyes, created 2026-12-12 on the PI's approval of its design that day. It
+# was "P10" inside wl-xcon. It takes the eye cameras from wl-xcamacq, which
+# keeps the behavior cameras only.
+schema: 1
+slug: wl-xeyes
+class: application
+lifecycle: scaffolded
+visibility: public
+remote: https://github.com/westerberg-lab-be/wl-xeyes.git
+
+summary: >-
+  The lab's own dual-Purkinje eye tracker. On its own Linux PC it runs two eye
+  cameras, finds each eye's pupil and two lamp reflections (P1 and P4) in every
+  image, and sends every result to wl-xcon with its time and an honest "good"
+  or "not good, because". It also records the measurements and the video for
+  wl-xpreproc. Written from published papers only.
+
+status:
+  phase: >-
+    Scaffolded: a C++ library with one function, a Python package that imports,
+    and their tests. No camera is chosen. This block is kept short on purpose;
+    where the build is lives in docs/CHECKPOINT.md.
+  next: >-
+    See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
+  describes: HEAD
+
+# The eye computer of a rig. This package's is a Linux PC of its own, not bought
+# yet (XY-001).
+runs_on: [rig/eye]
+builds_on: [dws, mws]
+
+third_party:
+  - name: cpp-compiler
+    constraint: "C++20"
+    why: >-
+      The runtime's language. CI builds with Ubuntu 24.04's g++ on every push
+      and with its clang++ as well in the full check.
+  - name: cmake
+    constraint: ">=3.24"
+    why: >-
+      Builds the C++ side. 3.24 is the first with FIND_PACKAGE_ARGS, which lets
+      an installed GoogleTest serve in place of the download.
+  - name: googletest
+    constraint: ">=1.18"
+    why: The C++ tests. Fetched by hash when not installed; never shipped.
+  - name: python
+    constraint: ">=3.11"
+    why: >-
+      Simulated eyes, the reference finder, tests and the comparison report.
+      The floor wl-xcon has. Nothing in Python runs during a session.
+
+requires: []
+
+consumes:
+  - name: session-id
+    why: >-
+      Recordings go in the session's folder, under the identity the sync box
+      minted for it.
+  - name: barcode-codec
+    why: >-
+      Every frame carries the state of the sync box's barcode line, which is how
+      wl-xpreproc places the eye file on the session's clock. This package
+      records the line and decodes it only to check it.
+
+# No `publishes` yet: the live sample's format and the `xeyes/` file format are
+# the plan's Tasks 1 and 6, and each is declared here by the task that writes it.

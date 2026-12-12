@@ -1,0 +1,19 @@
+# Environments and build output
+.venv/
+__pycache__/
+*.egg-info/
+/build*/
+dist/
+.pytest_cache/
+
+# Neighboring checkouts, inside the repository where CI (or a worktree) puts them
+/wl-xcon/
+/wl-xpreproc/
+
+# Recordings and simulated video: never in git
+*.bin
+!/tests/golden/**/*.bin
+/recordings/
+
+# Plans' ledgers and drafts: working state, never the record
+.superpowers/

@@ -1,0 +1,43 @@
+# Pitfalls
+
+Failures this package is designed against, and lessons that cost something to learn. One entry each:
+what goes wrong, then what we do. Add one when a lesson would cost the next session something.
+
+## In the images
+- **P1. Every blink gives a P4.** The published method has no rule for "there is no P4": it takes the
+  brightest small thing left. On the published system's own recording a P4 is reported through every
+  blink (wl-xcon's spike, §7b.3). *We:* validity is its own piece, and a refused position is never
+  sent as a position.
+- **P2. Thresholding a small spot steps between pixels.** P4 is about 1 pixel wide at 30 µm per
+  pixel. *We:* fit a shape, and test at positions between pixels, not only on them.
+- **P3. A glint on a lid or tear looks like P1.** With one lamp there is no second P1 to check
+  against. *We:* width, roundness and reach tests, simulated glints, and the first hour of real video
+  labeled by hand.
+- **P4. A half-closed lid still shows a round dark patch.** The published method is fooled by half
+  blinks (spike §7.5). *We:* blink marks come from the lids and the pupil's covered edge.
+
+## In the arithmetic
+- **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
+  pixel, true at 16-17 µm per pixel, for a camera at 30 µm, where it is 12.5 sideways and 15.3 up-down.
+  Its precision was 1.8 times too good. *We:* every conversion carries its µm per pixel and the
+  camera's angle.
+- **P6. "Within 0.02 pixel" cannot be asked of a dim spot.** At P4 24 times the noise, no method can do
+  better than about 0.037 pixel on one image, or 0.045 once P4's own photon noise counts. *We:* judge the
+  finder against the best possible fit at each brightness, photon noise included, not one number.
+- **P7. Noise needs its bandwidth.** 1000 images/s carry twice the bandwidth of 500, so the same light
+  looks noisier per sample. *We:* compare at the same bandwidth, or average down first.
+- **P8. A maker's lowest noise and largest well are usually two modes.** 2.5 electrons printed beside
+  a 100,000-electron well do not belong together. *We:* ask for both numbers in the same mode, at the
+  rate we need.
+- **P9. A color camera sees nothing at 850 nm.** It has an infrared-blocking filter. Order the mono.
+
+## In time
+- **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time
+  and its error. Arrival time is labeled arrival time.
+- **P11. Sample counts are durations in disguise.** Rules set as "8 samples" at 500/s mean half the
+  time at 1000/s. *We:* durations are in ms everywhere here, and the neighbors are asked to follow.
+- **P12. A laptop's speed is not a rig's.** *We:* each measurement record names its machine.
+
+## In the repository
+- **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
+  in `tools/` has a record under `docs/measurements/`.

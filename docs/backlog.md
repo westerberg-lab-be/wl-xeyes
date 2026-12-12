@@ -1,0 +1,47 @@
+# Backlog
+
+Every open idea and to-do for wl-xeyes, one line each. It holds only what is open: git history is the record of what closed. **The reasoning stays where it arose** (the design, a plan, a review) and is linked, never restated here.
+
+**Rules.**
+1. **An item goes in at the moment it is deferred**, by whoever defers it.
+2. **When a plan finishes, its ledger's open deferred findings move here** before the ledger is deleted.
+3. **Closing an item removes its line**, in the commit that does the work, whose message names the ID ("closes XY-007"). IDs are never reused.
+4. **Not for decisions.** A question that is the PI's to decide is asked when it arises (CLAUDE.md, "Ask, do not file"), never queued here. A date or a purchase is the PI's too.
+5. **Session start reads it**, after `docs/CHECKPOINT.md`, which points here.
+
+**Adding one.** Take the next free ID below and raise it by one in the same commit. Write one line in the section of its kind:
+`- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
+No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
+
+**Next free ID: XY-017.**
+
+## Brainstorms queued for the PI
+
+## Features not yet planned
+
+- **XY-001** Write the setup recipe for the tracker PC, with real-time priority, reserved cores and lab time. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: the PC
+- **XY-002** Build the first camera back end, Aravis, as an optional part. — 2026-12-12, [design §4.1](superpowers/specs/2026-12-12-wl-xeyes-design.md#41-pieces) — waits on: one bench camera, and the PI's yes to the library's license
+- **XY-003** Write the eye box's firmware and board, with its levels last. — 2026-12-12, [design §3.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#33-the-eye-box-trigger-levels-protection) — waits on: the camera
+- **XY-004** Drive the slides, with power cut while recording and a person's confirmation before a move. — 2026-12-12, [design §3.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#34-motors-and-mounts) — waits on: one slide, and the PI's welfare review before any animal
+- **XY-005** Measure torsion from the iris, into the sample's empty field. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: the first working version
+- **XY-006** Send the voltage copy through the ACCES box. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: the tracker passing
+- **XY-007** Add a second lamp above the screen, 20-30 degrees to one side. — 2026-12-12, [design §3.7](superpowers/specs/2026-12-12-wl-xeyes-design.md#37-later-a-second-lamp-above-the-screen) — waits on: one lamp working on an animal
+
+## Deferred defects
+
+## Debt
+
+## Needs the rig
+
+- **XY-008** Re-set the finder's patch size and the validity limits on real images. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: a bench camera, the lamp and the model eye
+- **XY-009** Redo the lamp's 0.88 sum with the real meter's certificate, and set and seal both current limits. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: the lamp and a calibrated meter, then the PI's welfare review
+- **XY-010** Measure what lossless compression saves on real eye images. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: a bench camera
+- **XY-011** Make the cardboard mock-up of the lamp between screen and camera lens, and of its beam past the stereoscope's near mirror. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a person at the rig's measurements
+- **XY-012** Find out whether OpenIris can read our video, or we its, from a separate session. — 2026-12-12, [design §8](superpowers/specs/2026-12-12-wl-xeyes-design.md#8-passing-ours-against-openiris) — waits on: the Blackfly pair
+
+## Waiting on another repository
+
+- **XY-013** wl-sync tests 1000 falling edges a second on its eye frame-time input. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-sync
+- **XY-014** wl-xpreproc restates its sample-count rules in ms, for 1000 a second. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xpreproc
+- **XY-015** wl-xcamacq moves the behavior cameras, lamps and filters to 940 nm. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xcamacq
+- **XY-016** The NAS has the size and link the recordings need. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: wl-stack

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wl-xeyes"
+description = "The lab's own dual-Purkinje eye tracker: the Python side (simulation, tests, comparison)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",   # the suite
+  "pyyaml>=6",   # tests/test_skeleton.py reads wl.yaml
+  "cmake>=3.24", # the C++ build, where the system has none
+  "ninja",       # the C++ build, where the system has none
+]
+
+[tool.setuptools]
+packages = ["wl_xeyes"]
+
+[tool.setuptools.dynamic]
+version = { attr = "wl_xeyes.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

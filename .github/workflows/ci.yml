@@ -1,0 +1,71 @@
+name: ci
+
+# **Small on purpose.** The organization's repositories share one pool of 60 job slots, and the PI
+# wants CI use kept down (2026-12-08). So:
+#   - a push runs ONE job: build and test on Linux;
+#   - a newer push to the same ref cancels the older run;
+#   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per
+#     branch, just before its merge is asked for. It is never cancelled by a push.
+# No mutation job runs here. Checks are shown able to fail by hand, or in the full check once the
+# plan's Task 2 adds the tool.
+#
+# A pull request from a branch of this repository has already run as a push, so only a fork's runs.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  test:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - run: pytest -q
+
+  full:
+    # Both compilers; the sanitizers on one of them; both ends of the Python range.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cxx: g++, python: "3.11", sanitize: "ON" }
+          - { cxx: clang++, python: "3.13", sanitize: "OFF" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: westerberg-lab-be/wl-xcon
+          ref: main
+          path: wl-xcon
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - run: pytest -q
+        env:
+          WLXE_REQUIRE_XCON: "1"

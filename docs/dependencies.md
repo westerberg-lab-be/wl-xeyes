@@ -1,0 +1,38 @@
+# Dependencies
+
+One line per dependency: what it is for, its license, and where and when the license was read. A new
+one needs a one-line reason where it is declared, a `third_party` entry in `wl.yaml`, and a line here,
+in the same commit. A license not read from the project's own files is marked UNVERIFIED. Copyleft or
+closed licenses also need the PI's yes.
+
+## To build and test (nothing here ships)
+
+- **A C++20 compiler** — the design's language for everything that runs. CI uses Ubuntu 24.04's g++ and clang++. Built here with Apple clang 21 on a development Mac.
+- **CMake** (`>=3.24`) — the usual C++ build tool, and the one GoogleTest and Aravis' users meet most. 3.24 for `FIND_PACKAGE_ARGS`. License: `Apache-2.0 AND BSD-3-Clause`, the `License-Expression` of the cmake 4.5.1 wheel, read 2026-12-12.
+- **Ninja** — runs the build; optional, any CMake generator works. License: Apache-2.0, the `License-Expression` of the ninja 1.13.2 wheel, read 2026-12-12.
+- **GoogleTest** (`1.18.0`, pinned by SHA-256) — the C++ tests. Chosen because CTest finds its tests by itself and it is widely kept up; released 2026-08-10. License: the three-clause BSD text in its `LICENSE`, read from the release archive 2026-12-12.
+- **Python** (`>=3.11`) — simulation, the reference finder, tests, `compare`; never in a session. License: Python Software Foundation License Version 2, as wl-xonline's record of 2026-12-06 says.
+- **setuptools** (`>=77`) — builds the Python package; 77 for the `license` expression. License: MIT, the `license_expression` PyPI shows for 84.2.1, read 2026-12-12.
+- **pytest** (`>=8`) — the Python tests. License: MIT, the `License-Expression` of the 9.2.0 wheel, read 2026-12-12.
+- **PyYAML** (`>=6`) — a test reads `wl.yaml`. License: MIT, the `License` field of the 6.0.4 wheel, read 2026-12-12.
+- **wl-manifest** (a pinned commit) — checks `wl.yaml` in CI. A lab package.
+
+## Expected by the plan, not used yet
+
+Each is added by the task that first needs it. Licenses read 2026-12-12 from each project's own
+repository, or from PyPI where that is said.
+
+| Library | For | License |
+|---|---|---|
+| numpy | Simulated eyes; the reference finder | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` (PyPI, 2.5.5) |
+| libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
+| msgpack (C++) | Control messages | Boost Software License 1.0. Whether 9.0.0 can be built without Boost is UNVERIFIED |
+| nlohmann/json | `.json` and `.jsonl` files | MIT |
+| zstd | Compression after a session, if it wins the test on images | BSD; the same project also offers the GPL, which we would not take |
+| **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
+| A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |
+
+## Could not be verified
+
+- That the workflow runs on GitHub: it has not been pushed. The same steps were run by hand (`docs/CHECKPOINT.md`).
+- GoogleTest's and CMake's behavior on any Linux but Ubuntu 24.04.

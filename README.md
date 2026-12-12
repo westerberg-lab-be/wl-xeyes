@@ -1,0 +1,40 @@
+# wl-xeyes
+
+The lab's own eye tracker, for head-fixed macaques (a separate rig for people comes later, with the
+same software). On its own Linux PC it runs two eye cameras, finds each eye's pupil and two
+reflections of an infrared lamp in every image, and sends every result to
+[wl-xcon](https://github.com/westerberg-lab-be/wl-xcon) with its time and an honest "good" or "not
+good, because". The two reflections are P1, from the front of the cornea, and P4, from the back of
+the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
+
+**Status: scaffolded.** A C++ library with one function, a Python package that imports, and their
+tests. **No camera is chosen, and nothing here has been measured:** every speed and precision in the
+design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
+`docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no
+hardware `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
+
+It is written from published papers only. No one who writes it opens the source, wiki, README or
+tutorials of OpenIris or OpenIrisDPI: see `CLEANROOM.md`.
+
+**Not a medical device, and not eye-safety advice.** It is used with an infrared lamp near the eyes.
+The design's light limits are arithmetic for one lamp and one rig, and hold only after a reading with
+a calibrated meter on yours.
+
+## Working on it
+
+Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
+system has none. The first configure downloads GoogleTest, pinned by hash.
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+cmake -S . -B build -G Ninja && cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
+pytest -q
+```
+
+Conventions for working here, human or AI, are in `CLAUDE.md`.
+
+## License
+
+Apache-2.0 (`LICENSE`), the same text as wl-xcon's.

@@ -1,0 +1,55 @@
+# Clean-room record
+
+wl-xeyes does what OpenIris with its dual-Purkinje plugin OpenIrisDPI does, and is written **without
+their code**. OpenIris is under the GPL; this repository is Apache-2.0. This file is the record that
+the two never met.
+
+## The rule
+No one who writes wl-xeyes opens, fetches, searches or quotes the source, wiki, README, tutorials or
+repositories of OpenIris or OpenIrisDPI. Published papers are allowed, theirs included. Whoever
+installs or runs OpenIris works in separate sessions and reports results only.
+
+If someone sees any of it by accident: stop, add a line under "Exposures", and that person does not
+write the part it concerns.
+
+## Facts from OpenIris that already exist in the lab
+Listed on day one, as the design's §11 requires. **Allowed use: wl-xcon's OpenIris adapter, and the
+test bridge that speaks the same message (the plan's Task 5). Never the finder, the validity rules or
+the simulated eyes.** Their builders do not open these files.
+
+| Where | What it holds | Where it came from |
+|---|---|---|
+| wl-xcon `wl_xcon/eye.py` | OpenIris's request, its JSON reply's field names, which reflection is P1 and which P4 | OpenIris's client and source |
+| wl-xcon `docs/research/openiris-dpi.md` | The same, plus how OpenIris and its plugin are built | Their repositories and wikis, read 2026-08-30, before the clean-room rule |
+| wl-xpreproc `wl_xpreproc/eye/ohdpi.py`, and its eye design | The recorded file's columns; a header function named in comments; a line quoted from the tutorial notebook; a quality formula | OpenIris source and the tutorial |
+
+**And one whose source is data, not code.** wl-xcon's `docs/research/2026-09-27-p10-dpi-spike.md` was
+written from papers. Its §7b measures the *numbers* in OpenIrisDPI's published tutorial recording (no
+code, no notebook) and states three settings found in that recording. The simulated eyes take their
+noise and jitter from §7b.8. The finder takes no setting from it: its starting values come from the
+spike's own synthetic eyes (§7.3-7.4). Its own code, wl-xcon's
+`docs/research/p10-dpi-spike/`, was written from the papers and may be read and reused here; the
+finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
+
+## Who has read what
+| Who | Date | Read | So |
+|---|---|---|---|
+| The session that wrote the design | 2026-12-12 | Papers; wl-xcon's `eye.py`; the spike | Wrote no code |
+| The session that set up this repository and wrote the plan | 2026-12-12 | The design and studies; the spike; wl-xcon's `eye.py`; the first 40 lines of `openiris-dpi.md`; wl-xpreproc's `ohdpi.py`. No OpenIris page or repository | Writes no finder, validity or simulated-eye code. The plan's Task 3 is drawn from the design's §4.3-4.4 and the table below |
+
+## Each choice of method, and its source
+Every commit that makes or changes a choice of method adds or edits a line.
+
+| Choice | Source | Read by, when |
+|---|---|---|
+| The signal is P1 − P4, and the order of the stages: shrink, pupil, P1, P4, refine | Ressmeyer et al. 2026, [doi](https://doi.org/10.1016/j.jneumeth.2026.110693) | The spike's session, 2026-09-27; the design's, 2026-12-12 |
+| Fit a round bell shape plus a background to each reflection, rather than threshold it | Wu et al. 2023, [doi](https://doi.org/10.1167/jov.23.5.4), for fitting spots in digital dual-Purkinje tracking; general literature | The design's session, 2026-12-12 |
+| A tilted background, a 7 × 7 pixel patch for P4, a fixed number of steps | Ours; sizes from the spike's synthetic eyes, re-set on the bench | 2026-12-12 |
+| Pupil edge along rays, dropping rays that cross a lid or a reflection | Ours, from general practice | 2026-12-12 |
+| The ellipse through the edge points: direct least squares | Fitzgibbon, Pilu and Fisher 1999, in Halir and Flusser's 1998 form | The spike's session, 2026-09-27 |
+| Predict P4's place from P1 and the pupil's center with a small per-animal model | Ours | 2026-12-12 |
+| Every validity rule, the blink rule included | Ours; the 50 ms and 80 ms pads are wl-xpreproc's | 2026-12-12 |
+| The simulated eye's noise and P4 jitter | The spike, §7b.8 | 2026-12-12 |
+
+## Exposures
+None.
