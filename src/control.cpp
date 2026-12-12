@@ -19,6 +19,7 @@
 #include "control_shape.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
+#include "storage_watch.hpp"
 #include "xeyes/preview.hpp"
 #include "xeyes/suggest.hpp"
 #include "xeyes/version.hpp"
@@ -37,6 +38,8 @@ constexpr double kLookedPerSecond = 25;           // images of each eye, while s
 constexpr double kAheadS = 10;                    // the farthest a change may wait for its pulse
 constexpr double kDroppedPercent = 1;             // the design's warning (§7)
 constexpr std::size_t kMostParts = 8;             // of one message: who asks, and the request
+constexpr std::array kSteps{"enough", "low", "condensed", "no video", "no patches"};  // `SpaceState`
+constexpr double kLongestSessionH = 24;
 constexpr double kWorsePercent = 1;               // lost samples that doubled, but stay under this, are chance
 
 /// A "no", and why, in plain words.
@@ -174,6 +177,10 @@ struct Control::Work {
         throw std::invalid_argument(parts.address + ": " + e.what());
       }
     }
+    if (!parts.storage_root.empty()) {
+      drive = std::make_unique<StorageWatch>(
+          StorageWatch::Options{parts.storage_root, setup.space.look_s, parts.limits.free_bytes, parts.limits.at_thread_start});
+    }
     if (parts.record) {
       Recording made = begin(*parts.record, parts.keep);
       rig_to(made.recorder.get());
@@ -267,7 +274,10 @@ struct Control::Work {
     Recording made = begin(places, keep);
     made.at_start = tracker->counts();
     const auto from = tracker->record(made.recorder.get());
-    if (!from) throw No("the pulse count is too high for a session to begin");
+    if (!from) {
+      if (drive) drive->recording_to("");
+      throw No("the pulse count is too high for a session to begin");
+    }
     made.from = *from;
     rig_to(made.recorder.get());
     recording = std::move(made);
@@ -275,7 +285,13 @@ struct Control::Work {
   }
   Recording begin(const Places& places, Keep keep) {
     Recording made;
-    made.recorder = std::make_unique<Recorder>(places, setup, keep, parts.limits, clock);
+    if (drive) drive->recording_to(places.storage_path);  // before it has files that could be counted
+    try {
+      made.recorder = std::make_unique<Recorder>(places, setup, keep, parts.limits, clock);
+    } catch (...) {
+      if (drive) drive->recording_to("");
+      throw;
+    }
     ++begun;
     made.places = places, made.condensed = keep == Keep::condensed;
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
@@ -307,19 +323,82 @@ struct Control::Work {
     last["whole"] = recorder.closed();
     whole = whole && recorder.closed();
     recording.reset();
+    if (drive) drive->recording_to("");
   }
 
   static Json said(const Recording& of) {
     const Recorder::Counts c = of.recorder->counts();
     const std::uint64_t lost = c.rows_lost + c.patches_lost + c.eyes[0].lost + c.eyes[1].lost + c.notes_lost + c.exchanges_lost + c.not_noted;
+    Json given_up = Json::array();
+    for (const std::string& line : of.recorder->given_up()) given_up.push_back(Json::parse(line));
     return {{"session", of.places.session_id.empty() ? Json(nullptr) : Json(of.places.session_id)},
             {"animal", of.places.animal.empty() ? Json(nullptr) : Json(of.places.animal)},
             {"recording", 1},
             {"from", of.from ? Json(*of.from) : Json(nullptr)},
             {"video", of.video()},
+            {"given_up", given_up},
             {"rows", c.rows},
             {"could_not_write", lost},
             {"trouble", of.recorder->trouble()}};
+  }
+
+  // The drive that video goes to --------------------------------------------------------------------------------------
+
+  /// As it was last seen. **Nothing here asks the drive.**
+  struct Storage {
+    std::optional<Space> space;  // none: not known, or not known any more
+    std::optional<std::uint64_t> waiting;
+    std::string trouble;
+  };
+  Storage storage() const {
+    Storage out;
+    if (!drive) return out;
+    const StorageWatch::Seen seen = drive->seen();
+    if (seen.quiet_s > parts.drive_s) {
+      out.trouble = "the drive that video goes to has not answered for " + short_(std::floor(seen.quiet_s)) + " s";
+      return out;
+    }
+    if (seen.looked && !seen.free_bytes) {
+      out.trouble = "the folder that video goes to is not there";
+      return out;
+    }
+    out.waiting = seen.waiting;
+    if (recording) {
+      out.space = recording->recorder->space();
+    } else if (seen.free_bytes) {  // for a session opened now, full
+      const auto free = static_cast<double>(*seen.free_bytes);
+      out.space = Space{.needs = needs_of(setup, parts.limits), .limits = setup.space, .storage_bytes = free, .session_bytes = free};
+      out.space->state = out.space->calls_for(Keep::full);
+    }
+    return out;
+  }
+  static Json hours_left(const Space& space) {
+    return {{"full", rounded(space.hours_left(Keep::full), 2)}, {"condensed", rounded(space.hours_left(Keep::condensed), 2)}};
+  }
+  static std::string hours(double value) { return short_(std::floor(value * 10) / 10) + " h"; }
+  static std::string that_wait(const Storage& of) {
+    const std::uint64_t count = of.waiting.value_or(0);
+    return count == 0 ? "" : ". " + std::to_string(count) + (count == 1 ? " file waits" : " files wait") + " there to be copied to the lab's storage, which makes room";
+  }
+
+  /// What a person should know of it, in words.
+  void warn_of(const Storage& of, Json& warnings) const {
+    if (!of.trouble.empty()) warnings.push_back(of.trouble);
+    if (recording) {
+      const std::vector<std::string> given_up = recording->recorder->given_up();
+      const Json last = given_up.empty() ? Json::object() : Json::parse(given_up.back());
+      const std::string event = last.value("event", "");
+      if (event != "space_low" && last.value("who", "") == "automatic") {
+        warnings.push_back(std::string(event == "condensed" ? "only condensed video is kept from here on" : event == "video_stopped" ? "no video is kept any more" : "only measurements are kept any more") +
+                           ": " + last.value("why", "") + that_wait(of));
+      }
+    }
+    if (!of.space) return;
+    const bool only_condensed = recording && std::string_view(recording->video()) == "condensed";
+    if (recording && std::string_view(recording->video()) == "stopped") return;
+    if (of.space->calls_for(only_condensed ? Keep::condensed : Keep::full) == SpaceState::enough) return;
+    warnings.push_back("the drive has room for only " + (only_condensed ? "" : hours(of.space->hours_left(Keep::full)) + " of full video, or ") +
+                       hours(of.space->hours_left(Keep::condensed)) + " of condensed" + that_wait(of));
   }
 
   /// Exchanges of times go from the rig's thread to whichever recorder is open. That thread is not the path's.
@@ -633,6 +712,8 @@ struct Control::Work {
     asked.nothing_else();
     const fs::path folder(places.session);
     if (!folder.is_absolute()) throw No("folder is the session's xeyes folder, from the disk's root on");
+    // Looking for folders, and making them, would wait for a drive that stands still, and with it every later answer.
+    if (drive && !recording && !drive->answers(1s)) throw No("the drive that video goes to does not answer");
     std::error_code error;
     if (!fs::is_directory(folder.parent_path(), error)) throw No("the session's own folder is not there: " + in_quotes(folder.parent_path().string()));
     if (parts.storage_root.empty()) throw No("this program was not told where video goes, and records nothing");
@@ -750,12 +831,34 @@ struct Control::Work {
     if (!preview) throw No("this program gives no pictures, and so has none to look at");
   }
 
+  /// Whether a session of so many hours fits, before it is opened.
+  Json check_storage(Asked& asked) {
+    const double planned = Asked::number(asked.must("hours"), "hours");
+    asked.nothing_else();
+    if (!(planned > 0 && planned <= kLongestSessionH)) throw No("hours is how long the session is planned for, above 0 to " + short_(kLongestSessionH) + ", not " + short_(planned));
+    if (!drive) throw No("this program was not told where video goes, and records nothing");
+    const Storage there = storage();
+    if (!there.trouble.empty()) throw No(there.trouble);
+    if (!there.space) return {{"stage", "collecting"}, {"seconds_left", rounded(setup.space.look_s, 1)}};
+    const double full = there.space->hours_left(Keep::full), condensed = there.space->hours_left(Keep::condensed);
+    Json warnings = Json::array();
+    const std::string plan = ", and " + short_(planned) + " h are planned";
+    if (condensed < planned && full < planned) {
+      warnings.push_back("video fits for only " + hours(std::max(full, condensed)) + " even if condensed" + plan + that_wait(there) + ". When video stops, measurements go on");
+    } else if (full < planned) {
+      warnings.push_back("full video fits for only " + hours(full) + plan + ". Condensed fits for " + hours(condensed) + that_wait(there));
+    }
+    return {{"stage", "ready"}, {"seconds_left", 0}, {"hours", planned}, {"fits", {{"full", full >= planned}, {"condensed", condensed >= planned}}},
+            {"hours_left", hours_left(*there.space)}, {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}, {"warnings", warnings}};
+  }
+
   Json do_check(Asked& asked) {
     const std::string what = asked.text("what", 20);
+    if (what == "storage") return check_storage(asked);
     const auto [again, seconds] = how_to_look(asked);
     asked.nothing_else();
     if (what == "model eye") throw No("no motor turns a model eye yet");
-    if (what != "animal") throw No("a check is of the \"animal\" or of the \"model eye\", not " + in_quotes(what));
+    if (what != "animal") throw No("a check is of the \"animal\", of the \"model eye\" or of the \"storage\", not " + in_quotes(what));
     need_pictures();
     if (!looking() && (!newest_look || newest_look->back || again)) begin_look(seconds);
     Json out = stage();
@@ -938,9 +1041,12 @@ struct Control::Work {
       out["recording"] = nullptr;
     }
     out["last_recording"] = last;
-    std::error_code error;
-    const fs::space_info space = parts.storage_root.empty() ? fs::space_info{} : fs::space(parts.storage_root, error);
-    out["storage"] = {{"free_gb", parts.storage_root.empty() || error ? Json(nullptr) : rounded(static_cast<double>(space.available) / 1e9, 1)}, {"hours_left", nullptr}, {"waiting_for_nas", nullptr}};
+    const Storage there = storage();
+    out["storage"] = {{"free_gb", there.space ? rounded(there.space->storage_bytes / 1e9, 1) : Json(nullptr)},
+                      {"hours_left", there.space ? hours_left(*there.space) : Json(nullptr)},
+                      {"step", there.space ? Json(kSteps[static_cast<std::size_t>(there.space->state)]) : Json(nullptr)},
+                      {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}};
+    warn_of(there, warnings);
     out["lamp_w_m2"] = lamp.level() ? Json(*lamp.level()) : Json(nullptr);
     out["warnings"] = warnings;
     return out;
@@ -987,6 +1093,7 @@ struct Control::Work {
   Motors& motors;
   Clock& clock;
 
+  std::unique_ptr<StorageWatch> drive;
   std::unique_ptr<Preview> preview;  // before the tracker, whose threads call it
   zmq::context_t context{1};
   std::optional<zmq::socket_t> socket;

@@ -44,6 +44,8 @@ nothing has been measured.**
   then removed here. **The lab's storage needs its mark first, once: `xeyes-copy --mark FOLDER`, while it is mounted.** The order of the steps is the head of
   `src/copy.cpp`; `tests/test_copy.py` kills it, damages the copy, swaps the storage and begins a session at every one of them. The recorder says how many hours fit and keeps less as the drive
   fills (`include/xeyes/space.hpp`). Written at full rate for a minute on a development machine only; the 8 hours wait for a PC (XY-028).
+  The console sees it all in `state`: the hours left, what was given up and why, and how many files wait to be copied; `check` says before a start
+  whether the planned hours fit. `src/storage_watch.hpp` looks at the drive on a thread of its own, so one that stands still keeps no answer.
 - **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
   `docs/contracts/joining.md`, the reference `wl_xeyes/join.py`, golden traces in `tests/golden/join-v1/`, and what
   simulated gaze gave in `docs/measurements/simulation/2026-12-12-joining.md`. On simulated eyes only. Its 50 ms wait
@@ -77,8 +79,7 @@ nothing has been measured.**
 
 ## What is next
 
-**Phase B: Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027), **and Task 12.** Task 8 is to be joined to the
-console first (XY-026). The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
+**Phase B: Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027), **and Task 12.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 

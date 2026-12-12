@@ -80,6 +80,9 @@ struct Patches {
 /// Cut from the image they were found in. Near the image's edge, the nearest patch that lies inside it.
 void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept;
 
+/// What a session of these cameras writes, while measurements go to the drive that video goes to.
+Space::Needs needs_of(const Setup& setup, const RecordLimits& limits);
+
 /// What became of a sample.
 enum class Sent : std::uint8_t { none = 0, sent = 1, not_taken = 2, refused = 3 };
 
@@ -193,6 +196,9 @@ class Recorder {
     bool video = true, condensed = false, patches = true;
   };
   Kept kept() const noexcept;
+  /// The lines of events.jsonl that say what was given up, or is about to be, and by whom: space_low, condensed, video_stopped,
+  /// patches_stopped. In order, each there once.
+  std::vector<std::string> given_up() const;
   /// What cannot be written now and why, for a person; empty when all is well.
   std::string trouble() const;
   /// How long the drives last, as they were last looked at; and at once, before anything is recorded.

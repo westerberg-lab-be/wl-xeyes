@@ -49,6 +49,7 @@ class Control {
     double look_s = 5;          ///< of images, for a suggestion or a check
     double automatic_every_s = 60;  ///< from one automatic look to the next
     double window_s = 10;       ///< over which lost samples are counted
+    double drive_s = 5;         ///< for which the drive that video goes to may owe an answer before that is said
   };
 
   /// Starts the tracker. Throws `CameraError`, `RecordError` or `std::invalid_argument`.

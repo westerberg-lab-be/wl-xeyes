@@ -342,7 +342,7 @@ def test_automatic_acts_only_at_a_boundary(folder):
 
 
 def test_a_change_that_loses_more_offers_the_way_back(folder):
-    with Console(folder, "--lost-over", "5") as console:
+    with Console(folder, "--lost-over", "5", clock="stepped") as console:  # in step, so that no slow machine loses some
         console.opened("worse")
         console.do("set", who=WHO, eye="left", settings={"p4_min_snr": 40, "p4_widest_mm": 0.03})
         console.do("apply")
@@ -363,12 +363,25 @@ def test_a_change_that_loses_more_offers_the_way_back(folder):
     assert "worse_since_change" in {e["event"] for e in files.open(folder / "worse" / "xeyes").events}
 
 
-def test_the_daily_check_gives_the_eyes_numbers(running):
-    said = running.ready("check", what="animal", seconds=2)
+def test_the_daily_check_gives_the_eyes_numbers(folder):
+    with Console(folder, clock="stepped") as console:  # in step, so that no slow machine loses some
+        said = console.ready("check", what="animal", seconds=2)
+        assert "no motor turns a model eye" in console.no("check", what="model eye")
     for eye in ("left", "right"):
         assert said[eye]["p4_snr"] == pytest.approx(45, rel=0.25) and said[eye]["pupil_mm"] == pytest.approx(5, abs=0.15)
         assert said[eye]["noise_dn"] > 0 and said[eye]["precise_lost_percent"] < 50 and said[eye]["p4_width_um"] == pytest.approx(33, abs=6)
-    assert "no motor turns a model eye" in running.no("check", what="model eye")
+
+
+def test_the_room_on_the_drive_is_told(running):
+    """The real drive's, whatever it has: its steps, and one that stands still, are tests/cpp/sessions_test.cpp's."""
+    there = wait_for(lambda: None not in (s := running.state()["storage"]).values() and s)
+    assert there["free_gb"] > 0 and there["step"] == "enough" and there["waiting_for_nas"] >= 0, "none is given up with these settings"
+    assert 0 <= there["hours_left"]["full"] < there["hours_left"]["condensed"] + 1
+    said = running.do("check", what="storage", hours=0.5)
+    assert said["stage"] == "ready" and said["fits"]["full"] == (said["hours_left"]["full"] >= 0.5), said
+    assert (said["warnings"] == []) == said["fits"]["full"]
+    assert "hours is missing" in running.no("check", what="storage")
+    assert "unknown" in running.no("check", what="storage", hours=1, seconds=2)
 
 
 # ------------------------------------------------------------------------------------- sessions
@@ -418,8 +431,9 @@ def test_each_recording_tells_of_the_drive_anew(folder):
             wait_for(lambda: console.state()["recording"]["rows"] > 1000)  # two seconds: this program says it once a second
             last = console.closed()
             assert last["whole"] and last["video"] == "condensed"
-            events = [e for e in files.open(folder / name / "xeyes", folder / "storage", session=name).events if e["event"] == "condensed"]
-            assert [(e["who"], e["why"]) for e in events] == [("automatic", "room for less than 1e+06 minutes more of full video")]
+            events = [e for e in files.open(folder / name / "xeyes", folder / "storage", session=name).events if e["event"] in ("space_low", "condensed")]
+            assert events == last["given_up"]
+            assert [(e["who"], e["why"]) for e in events] == [("automatic", "room for less than 1 h more of this"), ("automatic", "room for less than 1e+06 minutes more of full video")]
     assert sum("only condensed video is kept" in line for line in console.said) == 3
 
 

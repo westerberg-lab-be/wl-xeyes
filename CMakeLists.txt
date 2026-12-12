@@ -83,7 +83,7 @@ set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/copy.cpp src/finder.cpp
   src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_files.cpp src/send.cpp
-  src/space.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
+  src/space.cpp src/storage_watch.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
 target_link_libraries(xeyes PUBLIC Threads::Threads PRIVATE libzmq xeyes_zstd)

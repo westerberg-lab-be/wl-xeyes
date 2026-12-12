@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../src/held.hpp"
+#include "../../src/storage_watch.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
 #include "hand_rig.hpp"
@@ -41,6 +42,7 @@ struct Program {
   SocketPair cable;
   HandCamera *left = nullptr, *right = nullptr;
   std::atomic<std::uint64_t> free{std::uint64_t{1} << 60};  // on the drive, in bytes
+  std::atomic<bool> gone{false}, still{false};              // it is not there; it answers nobody
   const Picture picture = eye();
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
@@ -55,10 +57,15 @@ struct Program {
                                        std::make_unique<Sender>(cable.give(), live::Message{}), kRun, std::move(options));
     };
     parts.storage_name = "eyes", parts.storage_root = (folder.at / "storage").string();
-    parts.limits.free_bytes = [this](const std::string&) { return free.load(); };
+    parts.drive_s = 0.2;
+    parts.limits.free_bytes = [this](const std::string&) -> std::optional<std::uint64_t> {
+      while (still) std::this_thread::sleep_for(1ms);
+      return gone ? std::nullopt : std::optional(free.load());
+    };
     control = std::make_unique<Control>(std::move(parts));
   }
   ~Program() {
+    still = false;
     if (left) left->end("end of file"), right->end("end of file");
   }
 
@@ -217,6 +224,218 @@ TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   program.images(5);
   EXPECT_TRUE(program.close()["whole"]);
   EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "opened", "opened_by", "run"}));
+}
+
+bool says(const Json& answer, const std::string& words) {
+  for (const Json& one : answer["warnings"]) {
+    if (one.get<std::string>().find(words) != std::string::npos) return true;
+  }
+  return false;
+}
+
+/// What `Program`'s two cameras need, full.
+Space::Needs needs() { return needs_of(plain_setup(1000, kWide, kHigh), {}); }
+
+TEST(Storage, the_console_is_told_what_still_fits_and_what_was_given_up) {
+  Program program;
+  const auto storage = [&] { return program.state()["storage"]; };
+  const auto shows = [&](const std::string& step) { return comes([&] { return storage()["step"] == step; }); };
+  // Nothing is open: what would fit if one were opened now.
+  program.free = room_for(needs(), 2 * 3600);
+  ASSERT_TRUE(comes([&] { return storage()["hours_left"].is_object() && storage()["hours_left"]["full"] == 2.0; })) << program.state();
+  EXPECT_EQ(storage()["step"], "enough");
+  EXPECT_GT(storage()["hours_left"]["condensed"], 2.0);
+  EXPECT_NEAR(storage()["free_gb"].get<double>(), static_cast<double>(program.free) / 1e9, 0.1);
+  EXPECT_TRUE(program.state()["recording"].is_null());
+  EXPECT_FALSE(says(program.state(), "room for"));
+  program.free = room_for(needs(), 1800);
+  ASSERT_TRUE(shows("low"));
+  EXPECT_TRUE(says(program.state(), "the drive has room for only 0.5 h of full video, or ")) << program.state()["warnings"];
+
+  program.images(3);
+  program.free = std::uint64_t{1} << 60;
+  ASSERT_TRUE(shows("enough"));
+  ASSERT_TRUE(program.open("a")["ok"]);
+  EXPECT_EQ(program.state()["recording"]["given_up"], Json::array());
+  const std::vector<std::pair<std::uint64_t, std::pair<std::string, std::string>>> steps{
+      {room_for(needs(), 1800), {"low", "the drive has room for only 0.5 h of full video"}},
+      {room_for(needs(), 300), {"condensed", "only condensed video is kept from here on: room for less than 10 minutes more of full video"}},
+      {room_for(needs(), 0) - 1'000'000'000, {"no video", "no video is kept any more: what room is left is for 4 h of patches and measurements"}},
+      {static_cast<std::uint64_t>(needs().rows * 7 * 3600), {"no patches", "only measurements are kept any more: what room is left is for 8 h of measurements"}}};
+  std::size_t count = 0;
+  for (const auto& [bytes, said] : steps) {
+    program.free = bytes;
+    ASSERT_TRUE(shows(said.first)) << said.first << program.state();
+    ASSERT_TRUE(comes([&] { return program.state()["recording"]["given_up"].size() == count + 1; })) << said.first;
+    ++count;
+    EXPECT_TRUE(says(program.state(), said.second)) << said.first << program.state()["warnings"];
+  }
+  EXPECT_FALSE(says(program.state(), "of condensed")) << "there is no video to have room for";
+  const Json last = program.close();
+  Json written = Json::array();
+  for (const Json& one : program.events("a")) {
+    const std::string name = one["event"];
+    if (name == "space_low" || name == "condensed" || name == "video_stopped" || name == "patches_stopped") written.push_back(one);
+  }
+  EXPECT_EQ(last["given_up"], written) << "as they are in events.jsonl";
+  EXPECT_EQ(written.size(), 4U);
+}
+
+TEST(Storage, a_persons_own_word_is_shown_and_is_no_warning) {
+  Program program;
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  ASSERT_TRUE(program.ask("video", {{"who", "a tester"}, {"video", "condensed"}})["ok"]);
+  ASSERT_TRUE(comes([&] { return program.state()["recording"]["given_up"].size() == 1; }));
+  EXPECT_EQ(program.state()["recording"]["given_up"][0]["who"], "a tester");
+  EXPECT_FALSE(says(program.state(), "condensed"));
+}
+
+TEST(Storage, a_check_says_before_the_start_whether_the_planned_hours_fit) {
+  Program program;
+  const auto check = [&](const Json& planned) {
+    Json out;
+    EXPECT_TRUE(comes([&] { return (out = program.ask("check", {{"what", "storage"}, {"hours", planned}}))["stage"] != "collecting"; }));
+    return out;
+  };
+  program.free = room_for(needs(), 2 * 3600);
+  ASSERT_TRUE(comes([&] { return program.state()["storage"]["hours_left"].is_object() && program.state()["storage"]["hours_left"]["full"] == 2.0; }));
+  const double condensed = program.state()["storage"]["hours_left"]["condensed"];
+  ASSERT_GT(condensed, 3);
+  ASSERT_LT(condensed, 20);
+  Json said = check(1.5);
+  EXPECT_EQ(said["fits"], (Json{{"full", true}, {"condensed", true}})) << said;
+  EXPECT_EQ(said["warnings"], Json::array());
+  EXPECT_EQ(said["hours_left"]["full"], 2.0);
+  said = check(3);
+  EXPECT_EQ(said["fits"], (Json{{"full", false}, {"condensed", true}})) << said;
+  EXPECT_TRUE(says(said, "full video fits for only 2 h, and 3 h are planned. Condensed fits for ")) << said;
+  said = check(20);
+  EXPECT_EQ(said["fits"], (Json{{"full", false}, {"condensed", false}})) << said;
+  EXPECT_TRUE(says(said, "even if condensed, and 20 h are planned. When video stops, measurements go on")) << said;
+  for (const Json& bad : {Json(0), Json(-1), Json(24.5), Json("3"), Json(nullptr)}) EXPECT_FALSE(program.ask("check", {{"what", "storage"}, {"hours", bad}})["ok"]) << bad;
+  EXPECT_FALSE(program.ask("check", {{"what", "storage"}})["ok"]);
+  EXPECT_FALSE(program.ask("check", {{"what", "animal"}, {"hours", 3}})["ok"]);
+  program.gone = true;
+  ASSERT_TRUE(comes([&] { return says(program.state(), "the folder that video goes to is not there"); }));
+  EXPECT_TRUE(program.state()["storage"]["hours_left"].is_null());
+  EXPECT_FALSE(check(1)["ok"]) << "a drive that is not there has no room";
+}
+
+/// The drive stands still before a session, and again in the middle of one.
+TEST(Storage, a_drive_that_stands_still_keeps_no_answer_and_no_sample) {
+  Program program;
+  program.images(3);
+  ASSERT_TRUE(comes([&] { return program.state()["storage"]["step"] == "enough"; }));
+  const auto stands_still = [&] {
+    program.still = true;
+    ASSERT_TRUE(comes([&] { return says(program.state(), "has not answered for"); }));
+    const std::int64_t start = real_clock().now();
+    for (int k = 0; k < 50; ++k) {
+      const Json state = program.state();
+      ASSERT_TRUE(state["ok"]);
+      for (const char* const name : {"free_gb", "hours_left", "step", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
+      program.images(1);
+    }
+    // A limit to end a test that has gone wrong, and no claim about speed: one that waited would never have come here.
+    EXPECT_LT(real_clock().now() - start, 10'000'000'000);
+    EXPECT_FALSE(program.ask("check", {{"what", "storage"}, {"hours", 1}})["ok"]);
+  };
+  stands_still();
+  const Json refused = program.open("a");
+  EXPECT_NE(refused["why"].get<std::string>().find("does not answer"), std::string::npos) << refused;
+  EXPECT_FALSE(fs::exists(program.folder.at / "a" / "xeyes"));
+  program.still = false;
+  ASSERT_TRUE(program.open("a")["ok"]);
+  stands_still();
+  EXPECT_FALSE(program.state()["recording"].is_null());
+  program.still = false;
+  ASSERT_TRUE(comes([&] { return program.state()["storage"]["step"] == "enough"; }));
+  const Json last = program.close();
+  EXPECT_EQ(last["rows"], 50);
+  EXPECT_EQ(last["could_not_write"], 0);
+}
+
+TEST(Storage, what_waits_for_the_labs_storage_is_counted) {
+  Program program;
+  const fs::path root = program.folder.at / "storage", lab = root / "lab";  // a mistake, but one that must not count as waiting
+  fs::create_directories(lab);
+  mark_lab_storage(lab.string());
+  const auto waiting = [&](std::uint64_t count) { return comes([&] { return program.state()["storage"]["waiting_for_nas"] == count; }); };
+  EXPECT_TRUE(waiting(0));
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(20);
+  std::this_thread::sleep_for(50ms);  // counted again and again while it is written
+  EXPECT_TRUE(waiting(0)) << "what is being recorded does not wait";
+  program.close();
+  EXPECT_TRUE(waiting(3)) << "both eyes' video, and the patches: " << program.state()["storage"];
+  EXPECT_FALSE(program.open("a")["ok"]) << "it is there already";
+  std::this_thread::sleep_for(50ms);
+  EXPECT_TRUE(waiting(3)) << "and waits as before";
+  ASSERT_TRUE(program.open("b")["ok"]);
+  program.images(5);
+  EXPECT_TRUE(waiting(3)) << "those of the session before, while the next is recorded";
+  program.close();
+  EXPECT_TRUE(waiting(6));
+  program.free = room_for(needs(), 1800);
+  EXPECT_TRUE(comes([&] { return says(program.state(), "6 files wait there to be copied to the lab's storage, which makes room"); })) << program.state()["warnings"];
+  const std::string out = (program.folder.at / "lab").string();
+  fs::create_directories(out), mark_lab_storage(out);
+  EXPECT_EQ(copy_recordings({.from = (root / "a").string(), .to = out + "/a"}).removed, 3U);
+  EXPECT_TRUE(waiting(3));
+  EXPECT_EQ(copy_recordings({.from = (root / "b").string(), .to = out + "/b", .keep = true}).checked, 3U);
+  EXPECT_TRUE(waiting(0)) << "still here, as asked, and no longer waiting";
+}
+
+TEST(Storage, a_drive_that_has_answered_owes_nothing_until_it_is_asked_again) {
+  const Folder folder;
+  std::atomic<bool> still{false};
+  StorageWatch watch({.root = (folder.at / "storage").string(), .look_s = 60, .free_bytes = [&](const std::string&) {
+                        while (still) std::this_thread::sleep_for(1ms);
+                        return std::optional(std::uint64_t{5});
+                      }});
+  ASSERT_TRUE(comes([&] { return watch.seen().waiting.has_value(); }));
+  for (int k = 0; k < 3; ++k) ASSERT_TRUE(watch.answers(10s));
+  std::this_thread::sleep_for(20ms);
+  EXPECT_EQ(watch.seen().quiet_s, 0);
+  EXPECT_EQ(watch.seen().free_bytes, 5U);
+  still = true;
+  EXPECT_FALSE(watch.answers(20ms));
+  EXPECT_GT(watch.seen().quiet_s, 0.01);
+  still = false;
+  EXPECT_TRUE(watch.answers(10s));
+}
+
+TEST(Storage, counting_follows_no_link_and_looks_into_every_folder) {
+  const Folder folder;
+  const fs::path root = folder.at / "storage";
+  const auto recording = [](const fs::path& at, int files) {
+    fs::create_directories(at / "video");
+    std::ofstream(at / "storage.json") << "{}";
+    for (int k = 1; k <= files; ++k) std::ofstream(at / "video" / ("left-000" + std::to_string(k) + ".ximg")) << "x";
+    std::ofstream(at / "video" / "left-0001.json") << "{}";
+    std::ofstream(at / "video" / "notes.ximg") << "x";
+  };
+  const auto waiting = [&](const std::string& recorded = "") { return waiting_to_be_copied(root.string(), recorded, [] {}); };
+  EXPECT_EQ(waiting(), 0U);
+  recording(root / "x/y/1", 2);
+  recording(root / "x/y/2", 3);
+  recording(folder.at / "elsewhere", 4);
+  fs::create_directory_symlink(folder.at / "elsewhere", root / "link");
+  fs::create_symlink(folder.at / "elsewhere/video/left-0001.ximg", root / "x/y/1/video/right-0001.ximg");
+  fs::create_directories(root / "no recording/video");
+  std::ofstream(root / "no recording/video/left-0001.ximg") << "x";
+  EXPECT_EQ(waiting(), 5U);
+  EXPECT_EQ(waiting("x/y/2"), 2U);
+  EXPECT_EQ(waiting("x/y/2/"), 2U);
+  EXPECT_EQ(waiting("./x//y/1"), 3U);
+  recording(root / "lab/a", 1);
+  mark_lab_storage((root / "lab").string());
+  EXPECT_EQ(waiting(), 5U) << "what is in the lab's storage has come there";
+  std::ofstream(root / "x/y/1/copies.jsonl") << "{\"event\":\"kept\",\"file\":\"video/left-0001.ximg\"}\n{\"event\":\"checked\",\"file\":\"video/left-0002.ximg\"}\n{\"eve";
+  EXPECT_EQ(waiting(), 4U) << "one was checked; one was only kept, and waits";
+  EXPECT_EQ(waiting_to_be_copied((root / "nowhere").string(), "", [] {}), 0U);
 }
 
 /// The count of pulses has room for two years of them. A camera that says more is not followed, and nothing is made for it.

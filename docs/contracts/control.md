@@ -40,7 +40,7 @@ A request is one msgpack map, and so is its answer:
 |---|---|---|---|
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
-| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if the folder holds files already; with no storage |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if the folder holds files already; while the drive for video does not answer; with no storage |
 | `close` | `who` | `recording`, `until` | No session is open |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
@@ -51,6 +51,7 @@ A request is one msgpack map, and so is its answer:
 | `automatic` | `who`, `on` | `on` | |
 | `apply` | `pulse` | `changed`, `number`, `from` | The change before it still waits for its pulse; a pulse more than 10 s ahead |
 | `check` | `what` ("animal", "model eye"); `seconds`, `again` | `stage`, `seconds_left`, and each eye's numbers | "model eye": no motor turns one yet |
+| | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits` and `hours_left`, each `full` and `condensed`; `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
 | `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
 
 ### Sessions: `open`, `close`, `video`
@@ -69,6 +70,28 @@ in `state` is what is kept now, whoever decided it: "full", "condensed" or "stop
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.
+
+### The drive that video goes to
+
+`state`'s `storage` says how it goes with the drive, once a second:
+
+- `hours_left`: how long video still fits before it has to stop, if all of it is kept (`full`) and if only `condensed` is. During a session, from
+  now on; without one, for one opened now. Room for patches and measurements is kept back, and not counted. How much condensed video comes to
+  depends on the animal's blinks, so `condensed` is an estimate.
+- `step`: "enough", "low", "condensed", "no video" or "no patches": what the recorder has given up, or would at once in a session opened now.
+- `waiting_for_nas`: files still to be copied to the lab's storage, of every session but the one being recorded. **The tracker finds this out
+  itself**, and a console asks nobody else: `xeyes-copy` takes a file from the drive only once its copy has been checked, so it counts what is
+  there, every ten seconds and when a session ends. What `--keep` left there with a checked copy does not count.
+
+**What the recorder gave up by itself** is in `recording`'s `given_up`: those lines of `events.jsonl`, word for word, in order, with `who`
+"automatic". One that a person asked for is there too, with their name. The automatic ones are in `warnings` as well, in words.
+
+`check` with `what` "storage" and the planned `hours` answers at once, before a session is opened: whether `full` fits and whether `condensed`
+does, and in `warnings` what to do if not; empty if all is well. It refuses nothing: a session may be opened all the same. `stage` is
+"collecting" only in the first moment, before the drive was looked at.
+
+A thread of its own looks at the drive. **If the drive stands still**, all four are null after 5 s, `warnings` says for how long it has not
+answered, and everything else goes on; an `open` is refused within a second.
 
 ### The lamp and the motors
 
@@ -111,8 +134,8 @@ asked to look `again`.
 | `settings` | Their `number`, and each eye's values |
 | `waiting`, `last_changes`, `automatic` | Above |
 | `look` | `stage`: "none", "collecting", "thinking", "ready"; the newest `suggestion`'s id; `back` |
-| `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
-| `storage` | `free_gb`; `hours_left` and `waiting_for_nas` are null until the plan's Task 8 is joined to this |
+| `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `given_up`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
+| `storage` | `free_gb`, `hours_left` (`full` and `condensed`), `step`, `waiting_for_nas`: [the drive](#the-drive-that-video-goes-to) |
 | `lamp_w_m2` | Above |
 | `warnings` | What a person should know now, in words; empty when all is well |
 

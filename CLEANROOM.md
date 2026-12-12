@@ -112,3 +112,4 @@ None.
 | Packed video: the mean picture of 32 images taken off each, then zstd's quickest level (`docs/contracts/xeyes-files.md`) | Ours, from trials on simulated images (`docs/measurements/dev-mac/2026-12-12-compress.md`); taking an average off a run of images is general practice | The plan's Task 8, 2026-12-12 |
 | The order of the copying, the mark on the lab's storage, and a lock as the sign of an open session | Ours, from the design's §3.5 and general practice | The plan's Task 8, 2026-12-12 |
 | What is given up as a drive fills, and when | The design's §7; ours, how much room is kept for patches (4 h) and for measurements (8 h) | The plan's Task 8, 2026-12-12 |
+| What the console is told of the drive, and that files waiting to be copied are counted where they lie | Ours, from the design's §3.4, §3.5 and §7 | The plan's Task 8, 2026-12-12 |

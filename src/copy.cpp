@@ -26,6 +26,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -704,6 +705,65 @@ class Copying {
 };
 
 }  // namespace
+
+namespace {
+
+bool is_video(const std::string& name) { return (name.starts_with("left-") || name.starts_with("right-")) && ends(name, ".ximg"); }
+
+/// Of one recording.
+std::uint64_t waiting_in(int recording, const std::function<void()>& between) {
+  std::set<std::string> checked;
+  if (const Descriptor log(file_in(recording, kLog)); log) {
+    std::string text;
+    std::vector<std::byte> some(1 << 16);
+    while (const std::size_t got = read_from(log.get(), some)) text.append(reinterpret_cast<const char*>(some.data()), got);
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+      const Json one = Json::parse(line, nullptr, false);
+      if (one.is_object() && text_of(one, "event") == "checked") checked.insert(text_of(one, "file"));
+    }
+  }
+  std::uint64_t count = 0;
+  const auto waits = [&](int folder, const std::string& name, const std::string& called) {
+    between();
+    const auto is = look(folder, name);
+    count += is && S_ISREG(is->st_mode) && !checked.contains(called);
+  };
+  waits(recording, "patches.bin", "patches.bin");
+  const Descriptor video(folder_in(recording, "video"));
+  if (!video) return count;
+  for (const std::string& name : names(video.get())) {
+    if (is_video(name)) waits(video.get(), name, "video/" + name);
+  }
+  return count;
+}
+
+std::uint64_t waiting_under(int folder, const fs::path& path, const fs::path& recorded, int deeper, const std::function<void()>& between) {
+  between();
+  if (path == recorded) return 0;
+  try {
+    if (look(folder, "storage.json")) return waiting_in(folder, between);
+    if (deeper == 0 || look(folder, kMark)) return 0;  // in the lab's storage nothing waits
+    std::uint64_t count = 0;
+    for (const std::string& name : names(folder)) {
+      const Descriptor inside(folder_in(folder, name));
+      if (inside) count += waiting_under(inside.get(), path / name, recorded, deeper - 1, between);
+    }
+    return count;
+  } catch (const Over&) {
+    return 0;  // it went while it was looked at
+  } catch (const PackError&) {
+    return 0;
+  }
+}
+
+}  // namespace
+
+std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& recorded, const std::function<void()>& between) {
+  constexpr int kDeepest = 8;
+  const Descriptor folder(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  return folder ? waiting_under(folder.get(), "", recorded.empty() ? "." : fs::path(recorded + "/").lexically_normal().parent_path(), kDeepest, between) : 0;
+}
 
 CopyCounts copy_recordings(const CopyOptions& options) {
   try {

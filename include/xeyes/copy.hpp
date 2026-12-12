@@ -41,6 +41,12 @@ struct CopyCounts {
 /// drive, another copy is running, there is nothing that was recorded. Nothing has been changed then.
 CopyCounts copy_recordings(const CopyOptions& options);
 
+/// How many files under this storage root a copy would still take: video and patches of every recording there, however deep, but for
+/// those whose copy is known to be good (`--keep` leaves them here). Not of the recording in `recorded`, a folder under the root: it
+/// is being made. Follows no link, changes nothing and takes no lock, so it can be asked while a copy runs. `between` is called now
+/// and then; what it throws ends this.
+std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& recorded, const std::function<void()>& between);
+
 /// Says, once and by a person, that this folder is the lab's storage: writes `xeyes-lab-storage.json` there. **A drive that is
 /// not mounted is an empty folder with the right name**, and a copy into it would stay on this PC. Throws `CopyError`.
 void mark_lab_storage(const std::string& folder);

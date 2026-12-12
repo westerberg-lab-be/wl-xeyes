@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <mutex>
 #include <random>
 #include <thread>
 #include <tuple>
@@ -37,6 +38,7 @@ constexpr std::size_t kExchangesRoom = 1 << 18;  // 11 minutes
 constexpr std::size_t kPatchesRoom = 32 << 20;   // about 14 s
 constexpr std::size_t kLatest = 256;             // how many rows later a measurement still finds its own
 constexpr std::int64_t kTellNs = 1'000'000'000;  // the same trouble is written down at most this often
+constexpr std::string_view kSpaceLow = "space_low";
 constexpr auto kNap = std::chrono::milliseconds(2);
 
 // On the way --------------------------------------------------------------------------------------------
@@ -678,6 +680,19 @@ void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int heig
   }
 }
 
+Space::Needs needs_of(const Setup& setup, const RecordLimits& limits) {
+  const double rate_hz = setup.eyes[0].camera.rate_hz;
+  const auto image = [&](std::size_t k) {
+    const CameraFacts& c = setup.eyes[k].camera;
+    return static_cast<double>(kImageHeaderBytes + static_cast<std::size_t>(c.width * c.height));
+  };
+  const double video = (image(0) + image(1)) * rate_hz;
+  return {.video = video,
+          .patches = static_cast<double>(bytes_of_row<PatchRow>()) * rate_hz,
+          .rows = static_cast<double>(bytes_of_row<Row>()) * rate_hz,
+          .for_now = video * (limits.end_s + 2 * limits.for_now_s)};
+}
+
 // The recorder ----------------------------------------------------------------------------------------------
 
 struct Recorder::Work final : RowsTell {
@@ -742,16 +757,9 @@ struct Recorder::Work final : RowsTell {
   }
 
   Space::Needs needed(const Setup& setup) const {
-    const auto image = [&](std::size_t k) {
-      const CameraFacts& c = setup.eyes[k].camera;
-      return static_cast<double>(kImageHeaderBytes + static_cast<std::size_t>(c.width * c.height));
-    };
-    const double video = (image(0) + image(1)) * rate_hz;
-    return {.video = video,
-            .patches = static_cast<double>(bytes_of_row<PatchRow>()) * rate_hz,
-            .rows = static_cast<double>(bytes_of_row<Row>()) * rate_hz,
-            .for_now = video * (limits.end_s + 2 * limits.for_now_s),
-            .one_drive = together(folder.session, folder.storage)};
+    Space::Needs out = needs_of(setup, limits);
+    out.one_drive = together(folder.session, folder.storage);
+    return out;
   }
   /// From any thread.
   Space space() const noexcept {
@@ -875,7 +883,7 @@ struct Recorder::Work final : RowsTell {
     const SpaceLimits& l = space_limits;
     if (due(SpaceState::low)) {
       given_up = SpaceState::low;
-      say(NoteWord::Kind::event, "space_low", "room for less than " + number(l.warn_hours) + " h more of this");
+      say(NoteWord::Kind::event, kSpaceLow, "room for less than " + number(l.warn_hours) + " h more of this");
     }
     if (due(SpaceState::condensed)) {
       given_up = SpaceState::condensed;
@@ -1032,6 +1040,10 @@ struct Recorder::Work final : RowsTell {
       rows.no_patches();
       no_patches = true;
     }
+    if (note.kind != NoteWord::Kind::event || note.name.text() == kSpaceLow) {
+      const std::lock_guard hold(given_up_mutex);
+      given_up_lines.push_back(line.dump(-1, ' ', false, Json::error_handler_t::replace));
+    }
     put(events, line);
   }
 
@@ -1171,6 +1183,9 @@ struct Recorder::Work final : RowsTell {
   std::uint64_t seen_looks = 0;
   std::atomic<bool> no_video{false}, no_patches{false};
 
+  mutable std::mutex given_up_mutex;  // between the recorder's own thread and whoever asks: not the path's
+  std::vector<std::string> given_up_lines;
+
   std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
   std::array<std::uint64_t, 2> next_image{};  // after the last pulse of which an image came
@@ -1282,6 +1297,11 @@ Space Recorder::space() const noexcept { return work_->space(); }
 
 Recorder::Kept Recorder::kept() const noexcept {
   return {.video = !work_->no_video, .condensed = work_->condensed_ns != Work::kNotYet, .patches = !work_->no_patches};
+}
+
+std::vector<std::string> Recorder::given_up() const {
+  const std::lock_guard hold(work_->given_up_mutex);
+  return work_->given_up_lines;
 }
 
 std::string Recorder::trouble() const {

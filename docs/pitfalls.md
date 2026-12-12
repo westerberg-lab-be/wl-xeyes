@@ -110,6 +110,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P38. A write that returns at once has gone to memory.** Hours at 0.99 GB/s fill what the system allows, and then every writer waits for
   the drive at once. *We:* a second of images is held for that, and what does not fit is counted. Whether a second is enough, only the 8-hour run on
   the real drives says (XY-028).
+- **P39. Asking a drive how much room it has can take for ever.** One that stands still answers nobody, and an answer to the console, an `open`
+  or the end of a recording then waits with it. *We:* only threads of their own look at drives. Whoever needs the number takes the last one, and
+  is told since when none came.
 
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script

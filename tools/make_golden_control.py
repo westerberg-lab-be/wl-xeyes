@@ -40,6 +40,8 @@ STEPS = [
     ("suggest-ready", "suggest", {}),
     ("check-animal-ready", "check", {"what": "animal"}),
     ("check-model-eye", "check", {"what": "model eye"}),
+    ("check-storage", "check", {"what": "storage", "hours": 2}),
+    ("check-storage-no-hours", "check", {"what": "storage"}),
     ("accept", "accept", {"who": WHO, "suggestion": 1}),
     ("apply", "apply", {}),
     ("open-no-session-id", "open", {k: v for k, v in OPEN.items() if k != "session"}),
@@ -69,6 +71,7 @@ def run(folder: Path, asked: list[tuple[str, bytes]]) -> list[tuple[str, bytes, 
     out = []
     with Console(folder, "--lamp", "simulated", settings="p4_model = [0.0, -0.4, 0.0, 0.5, 0.0, -0.4]\n") as console:
         wait_for(lambda: console.state()["eyes"]["left"]["precise_lost_percent"] is not None)
+        wait_for(lambda: None not in console.state()["storage"].values())
         for name, request in asked:
             values = msgpack.unpackb(request)
             if "folder" in values:
