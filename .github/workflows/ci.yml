@@ -66,9 +66,25 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
-      - run: pytest -q -m "long or not long"
+      - run: pytest -q
         env:
           WLXE_REQUIRE_XCON: "1"
+
+  long:
+    # Part of the full check, never of a push: the whole statistical runs, once. They took 33 minutes
+    # on a development machine (2026-12-12) and have not been timed here.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja
+      - run: cmake --build build
+      - run: pytest -q -m long
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each

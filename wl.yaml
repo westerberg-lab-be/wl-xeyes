@@ -18,8 +18,9 @@ summary: >-
 status:
   phase: >-
     Scaffolded, with the live sample's format fixed in C++ and Python,
-    simulated eye images with their truth in Python, and the rules by which
-    wl-xcon joins the two gaze signals. Nothing finds an eye yet.
+    simulated eye images with their truth in Python, a finder that works on
+    those and has seen no real eye, and the rules by which wl-xcon joins the
+    two gaze signals.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-

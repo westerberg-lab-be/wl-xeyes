@@ -21,6 +21,15 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P16. The pupil moves without the eye.** Its center shifts as it changes size, about 0.6° of gaze for 1 mm in an
   average person and 1.4° in the worst of ten. *We:* coarse is marked coarse, its shift is set at the moment fine
   goes, and holds use fine only.
+- **P18. An uneven iris moves the pupil's edge.** On simulated eyes the iris's own pattern, not the camera's noise,
+  sets how well the pupil's center is placed: about 0.06 pixel against 0.01, and at worst 0.16. Averaging more images
+  does not help, since the pattern moves with the eye. *We:* the precise signal has no pupil in it.
+- **P19. What shines on a lid spoils the measuring of that lid.** A wide glint is brighter than the skin in the whole strip
+  the lid is looked for in, so the lid is put past the glint, and the glint then passes as P1. *We:* a spot is tested
+  against the lid to each side of it.
+- **P20. Near P1 there is no P4.** Where the eye looks so that the two lie within 0.4 mm, about 3° around one place in the
+  simulated person's gaze (5° right, 10° down), the precise signal is gone for as long as it looks there. *We:* P4
+  lost, coarse kept. Where that place is depends on lamp, camera and animal, so calibration must show it.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per

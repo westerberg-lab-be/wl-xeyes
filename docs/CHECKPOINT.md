@@ -13,7 +13,12 @@ nothing has been measured.**
   (`wl_xeyes/live.py`), with golden files both read (`tests/golden/live-v1/`).
 - **Task 2 is built: simulated eyes with known truth.** `wl_xeyes/simeyes.py` draws pictures,
   `simmotion.py` moves the eye, `cameras.py` reads `cameras/example.toml`, `reach.py` works out how far one
-  lamp reaches. Nothing finds an eye yet.
+  lamp reaches.
+- **Task 3 is built: the finder, and good or not good**, twice: in numpy (`wl_xeyes/finder.py`, `validity.py`), slow and
+  the judge, and in C++ (`include/xeyes/finder.hpp`, `validity.hpp`), which runs. **A fix in one is made in the other.**
+  `xeyes-find` runs the C++ on a file of pictures; `fitbound.py` is the best any fit can do. Nothing runs it on a camera
+  yet. Every setting was set on simulated eyes and is re-set on the bench (XY-008). Its time on a development machine:
+  `docs/measurements/dev-mac/`.
 - **Task 4 is built: the cameras.** One interface, `include/xeyes/camera.hpp`, with three back ends that need
   no hardware: simulated with faults on request, played from a file, and pushed image by image through a
   socket. `docs/contracts/raw-video.md` is the record they share, read and written in Python by
@@ -26,15 +31,17 @@ nothing has been measured.**
   `docs/decisions.md`. The four studies behind it: `docs/research/`.
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
 - **pytest needs the C++ built first**, in `build/` or where `XEYES_BUILD` says: it runs C++'s reading of
-  each message and each video beside Python's (`xeyes_live_echo`, `xeyes_raw_echo`).
-- **`pytest -q` leaves out tests marked `long`.** The full check runs them too: `pytest -q -m "long or not long"`.
+  each message and each video beside Python's (`xeyes_live_echo`, `xeyes_raw_echo`), and the finder's tests
+  run `xeyes-find`.
+- **`pytest -q` leaves out tests marked `long`**: the finder's and the joining's whole statistical runs. The full
+  check adds them: `pytest -q -m "long or not long"`.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
   answered; wl-xcon's two parts have not been sent yet.
 
 ## What is next
 
-**Task 3 (finder) is being built.** Task 5 follows it and gives the first full simulated session read by
-wl-xcon. The builders' clean-room limits differ: read the plan's Global Constraints first.
+**Task 5 (the program)**, the first full simulated session read by wl-xcon. The builders' clean-room limits
+differ: read the plan's Global Constraints first.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 

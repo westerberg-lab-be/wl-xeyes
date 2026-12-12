@@ -28,13 +28,20 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(tomlplusplus)
 
 add_library(xeyes
-  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/live.cpp src/toml_camera.cpp
-  src/version.cpp)
+  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/finder.cpp src/live.cpp
+  src/toml_camera.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
-target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror)
+# No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,
+# and from numpy's.
+target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xeyes PRIVATE XEYES_VERSION="${PROJECT_VERSION}")
+
+add_executable(xeyes_find src/xeyes_find.cpp)
+set_target_properties(xeyes_find PROPERTIES OUTPUT_NAME xeyes-find)
+target_link_libraries(xeyes_find PRIVATE xeyes)
+target_compile_options(xeyes_find PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -50,7 +57,8 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   add_executable(xeyes_tests
-    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
+    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/finder_test.cpp
+    tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
