@@ -17,10 +17,15 @@ Nothing finds an eye yet. **No camera is chosen, nothing is ordered, nothing has
 
 ## What is next
 
-The plan for the work that needs no hardware:
-`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`.
+The plan for the work that needs no hardware is written and not started:
+`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`, 13 tasks. **Tasks 1 (sample format), 2
+(simulated eyes) and 4 (simulated camera) can start now, side by side.** Task 3 (finder) follows 2, and
+Task 5 gives the first full simulated session read by wl-xcon. Its builders' clean-room limits differ by
+task: read the plan's Global Constraints first.
 
 ## Open with the PI
 
-Nothing from this session. Two dates from the design: **29 January 2027** to order a fast camera
-pair, **12 February** to order the Blackfly pair as the 500/s fallback. Both are the PI's purchases.
+1. **Which lab PCs may the 8-hour writing test and the two-PC delay test use, and when?** The plan's
+   last section has the choices. It holds up nothing before Tasks 7 and 8.
+2. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+   the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

@@ -26,8 +26,8 @@ repository, or from PyPI where that is said.
 |---|---|---|
 | numpy | Simulated eyes; the reference finder | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` (PyPI, 2.5.5) |
 | libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
-| msgpack (C++) | Control messages | Boost Software License 1.0. Whether 9.0.0 can be built without Boost is UNVERIFIED |
-| nlohmann/json | `.json` and `.jsonl` files | MIT |
+| toml++ | Camera files | MIT |
+| nlohmann/json | `.json` and `.jsonl` files, and msgpack for control messages (its own documentation lists MessagePack), so no separate msgpack library | MIT |
 | zstd | Compression after a session, if it wins the test on images | BSD; the same project also offers the GPL, which we would not take |
 | **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
 | A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |
