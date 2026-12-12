@@ -1,0 +1,382 @@
+"""Pupil, P1 and P4 in one picture, by both finders: numpy's, the judge, and C++'s, which runs.
+
+Each is held to the simulated truth. P4 is held to the best any fit could do (`fitbound`) at its own
+brightness and its own place between pixels. Every day there are fewer pictures than the plan's, and
+where a mean or a spread is tested the chance error of that many is allowed for.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, sizes
+
+from wl_xeyes import finder, simeyes
+from wl_xeyes.finder import Found, Settings
+from wl_xeyes.fitbound import bound
+from wl_xeyes.simeyes import Eye, LidGlint, ModelEyeSpot, State, Tear
+from wl_xeyes.validity import Limits
+
+
+#: Just the pupil and what lies around it.
+CLOSE = camera(220, 220)
+EYE = Eye()
+GAZE = [(az, el) for az in (-10, -5, 0, 5, 10) for el in (-8, 0, 8)]
+OPEN = State(0.0, 0.0, pupil_mm=4.0, lid_upper_mm=5.0, lid_lower_mm=-5.0)
+HALF_PX = 3  # P4's patch at the example camera: 7 pixels of 0.03 mm
+NOISE_E = simeyes.pupil_noise_e(CLOSE, EYE)
+
+
+def _shots(cam, state, n, rng, eye=EYE, extras=()):
+    """`n` pictures of one instant, each with its own noise, and their truth."""
+    light = simeyes.light(cam, eye, state, extras)
+    return (simeyes.expose(cam, light, rng) for _ in range(n)), simeyes.truth(cam, eye, state)
+
+
+def _misses(found, truth, what):
+    """How far off each is on each axis, `(n, 2)`; every one must be there."""
+    misses = np.subtract([getattr(f, what) for f in found], getattr(truth, what))
+    assert np.isfinite(misses).all(), f"{what} was not found in every picture"
+    return misses
+
+
+def _mean_is_near(misses, limit):
+    chance = 0 if len(misses) >= 2000 else 3.5 * misses.std(0) / math.sqrt(len(misses))
+    return (np.abs(misses.mean(0)) <= limit + chance).all()
+
+
+# ------------------------------------------------------------------------------------- P4 and P1
+
+
+@both
+@sizes
+@pytest.mark.parametrize("snr", [24.0, 45.0, 90.0])
+def test_p4_is_as_good_as_a_fit_can_be(engine, full, snr):
+    rng = np.random.default_rng(int(snr))
+    sigma = EYE.p4_sigma_um / UM
+    n = count(engine, full, 2000, 1000, 40)
+    for right, down in ((0, 0), (6, 3), (12, 15), (18, 24), (27, 9)):  # um: up to 0.9 px
+        state = replace(OPEN, p4_snr=snr, p4_extra_um=(right, down))
+        shots, truth = _shots(CLOSE, state, n, rng)
+        misses = _misses(look(shots, engine)[0], truth, "p4")
+        assert _mean_is_near(misses, 0.005)
+        x, y = (at - round(at) for at in truth.p4)
+        best = np.array([bound(snr, sigma, HALF_PX, NOISE_E, at) for at in ((x, y), (y, x))])
+        few = 1.0 if n >= 2000 else 1 + 3 / math.sqrt(2 * n)
+        assert (misses.std(0) <= 1.15 * best * few).all(), misses.std(0) / best
+
+
+@both
+@sizes
+def test_no_steps_between_pixels(engine, full):
+    """P2 of the pitfalls: a threshold steps from pixel to pixel; a fit must not."""
+    rng = np.random.default_rng(2)
+    n = count(engine, full, 2000, 400, 12)
+    for step in range(21):
+        state = replace(OPEN, p4_snr=90.0, p4_extra_um=(3.0 * step, 1.5 * step))
+        shots, truth = _shots(CLOSE, state, n, rng)
+        assert _mean_is_near(_misses(look(shots, engine)[0], truth, "p4"), 0.005), step
+
+
+@both
+@sizes
+def test_p1_is_found_though_saturated(engine, full):
+    rng = np.random.default_rng(3)
+    for az in (0.0, 0.08, 0.16, 0.24):  # P1 moves about 3 px for a degree
+        shots, truth = _shots(CLOSE, replace(OPEN, az_deg=az, el_deg=az / 2), count(engine, full, 2000, 500, 25), rng)
+        shots = list(shots)
+        assert (shots[0] == 255).sum() > 20
+        misses = _misses(look(shots, engine)[0], truth, "p1")
+        assert _mean_is_near(misses, 0.01)
+        assert (misses.std(0) <= 0.03).all()
+
+
+@both
+def test_heights_and_widths_are_the_spots_own(engine):
+    """What the validity rules go by: P4 over the noise is `State.p4_snr`, and widths are the eye's."""
+    shots, _ = _shots(CLOSE, replace(OPEN, p4_snr=45.0), 100, np.random.default_rng(4))
+    found = look(shots, engine)[0]
+    mean = {name: np.mean([getattr(f, name) for f in found]) for name in (
+        "p4_height", "p4_sigma_px", "p4_misfit", "p1_height", "p1_sigma_px", "p1_misfit", "noise_dn")}
+    assert mean["noise_dn"] == pytest.approx(NOISE_E * CLOSE.dn_per_e, rel=0.03)
+    assert mean["p4_height"] / mean["noise_dn"] == pytest.approx(45, rel=0.04)
+    assert mean["p4_sigma_px"] == pytest.approx(EYE.p4_sigma_um / UM, rel=0.02)
+    assert mean["p1_sigma_px"] == pytest.approx(EYE.p1_sigma_um / UM, rel=0.02)
+    assert 0.8 < mean["p4_misfit"] < 1.2 and 0.8 < mean["p1_misfit"] < 1.6
+
+
+# ------------------------------------------------------------------------------------- pupil and lids
+
+
+@both
+@pytest.mark.parametrize("size", [2.0, 3.4, 5.0, 7.0])
+def test_the_pupil(engine, size):
+    """Straight ahead and 20 degrees out, all around. The iris's uneven brightness sets how well the
+    center can be placed, not the noise: without it every miss is below 0.03 px."""
+    cam, rng = camera(520, 520), np.random.default_rng(5)
+    for out, turn in ((0, 0), *((20, k * math.pi / 4) for k in range(8))):
+        state = replace(OPEN, az_deg=out * math.cos(turn), el_deg=out * math.sin(turn), pupil_mm=size)
+        shots, truth = _shots(cam, state, 3, rng)
+        found = look(shots, engine)[0]
+        assert np.abs(_misses(found, truth, "pupil")).max() <= 0.15, (out, turn)
+        assert all(abs(f.axes_px[0] * UM / 1000 / size - 1) <= 0.01 for f in found), (out, turn)
+
+        third = replace(state, lid_upper_mm=_lid_hiding(cam, state, 1 / 3))
+        shots, _ = _shots(cam, third, 3, rng)
+        assert all(abs(f.axes_px[0] * UM / 1000 / size - 1) <= 0.02 for f in look(shots, engine)[0]), (out, turn)
+
+
+def _lid_hiding(cam, state, part):
+    """The upper lid's height that hides this part of the pupil's edge."""
+    low, high = -5.0, 5.0
+    while high - low > 0.01:
+        middle = (low + high) / 2
+        if _edge_hidden(cam, replace(state, lid_upper_mm=middle)) > part:
+            low = middle
+        else:
+            high = middle
+    return low
+
+
+def _edge_hidden(cam, state):
+    view = simeyes._View(cam, EYE, state)
+    turn = np.linspace(0, 2 * math.pi, 720, endpoint=False)
+    out, _ = view.from_pupil(view.pupil[0] + np.cos(turn), view.pupil[1] + np.sin(turn))  # at 1 px
+    reach = state.pupil_mm / 2 * view.px_per_mm / out
+    x, y = view.pupil[0] + reach * np.cos(turn), view.pupil[1] + reach * np.sin(turn)
+    return float(np.mean(y < view.lid_y(x, state.lid_upper_mm)))
+
+
+@both
+def test_the_axes_lie_as_the_pupil_does(engine):
+    """A round pupil seen at a slant is an ellipse, its short axis along the way it faces."""
+    cam, rng, below = camera(520, 520), np.random.default_rng(6), math.radians(35)
+    even = replace(EYE, iris_texture_e=0.0)
+    for az, el in ((20.0, 0.0), (-20.0, 10.0), (12.0, -20.0)):
+        a, e = math.radians(az), math.radians(el)
+        left = math.cos(e) * math.sin(a)
+        up = math.sin(e) * math.cos(below) + math.cos(e) * math.cos(a) * math.sin(below)
+        shots, _ = _shots(cam, replace(OPEN, az_deg=az, el_deg=el), 5, rng, even)
+        for f in look(shots, engine)[0]:
+            assert f.axes_px[1] / f.axes_px[0] == pytest.approx(math.sqrt(1 - left**2 - up**2), abs=0.01)
+            across = f.angle_rad + math.pi / 2 - math.atan2(up, left)  # the same line, whichever way along it
+            assert abs(math.remainder(across, math.pi)) < 0.03
+            assert -math.pi / 2 < f.angle_rad <= math.pi / 2
+            assert f.rays_used > 55
+
+
+@both
+@pytest.mark.parametrize("upper, lower", [(3.6, -4.0), (2.4, -3.0), (1.4, -4.0), (0.5, -3.5), (3.0, -1.5)])
+def test_lids(engine, upper, lower):
+    cam, rng = camera(400, 340), np.random.default_rng(7)
+    for az, el in ((0.0, 0.0), (8.0, 4.0), (-8.0, -4.0)):
+        state = State(az, el, 5.0, upper, lower)
+        shots, truth = _shots(cam, state, 3, rng)
+        for f in look(shots, engine)[0]:
+            # Below the true pupil's center: the one found is a fraction of a pixel away.
+            assert f.lid_upper_mm == pytest.approx(upper, abs=0.15), (az, el)
+            assert f.lid_lower_mm == pytest.approx(lower, abs=0.15), (az, el)
+            assert math.dist(f.pupil, truth.pupil) < 2
+
+
+@both
+def test_a_lid_out_of_view_is_not_guessed(engine):
+    shots, _ = _shots(CLOSE, OPEN, 20, np.random.default_rng(8))  # 3.3 mm each way is in view
+    for f in look(shots, engine)[0]:
+        assert math.isnan(f.lid_upper_mm) and math.isnan(f.lid_lower_mm)
+
+
+# ------------------------------------------------------------------------------------- choosing
+
+
+@both
+@sizes
+def test_lost_then_found(engine, full):
+    """The eye is 15 degrees elsewhere in every picture: the last one's places must not hold it back."""
+    cam, rng = camera(480, 440), np.random.default_rng(9)
+    gaze = [(7.5, 0.0)]
+    while len(gaze) < count(engine, full, 205, 101, 41):
+        turn = rng.uniform(0, 2 * math.pi)
+        there = gaze[-1][0] + 15 * math.cos(turn), gaze[-1][1] + 15 * math.sin(turn)
+        if math.hypot(*there) < 10:
+            gaze.append(there)
+    states = [replace(OPEN, az_deg=az, el_deg=el) for az, el in gaze]
+    truths = [simeyes.truth(cam, EYE, s) for s in states]
+    found = look((simeyes.render(cam, EYE, s, rng)[0] for s in states), engine)[0]
+    for truth, f in zip(truths[1:], found[1:], strict=True):
+        assert max(math.dist(truth.p1, f.p1), math.dist(truth.p4, f.p4), math.dist(truth.pupil, f.pupil)) < 0.5
+
+
+@both
+def test_a_spot_on_a_lid_is_not_p1(engine):
+    """As small, round and bright as P1, and the only one there: its place on the lid gives it away."""
+    cam, rng = camera(400, 380), np.random.default_rng(11)
+    as_p1 = EYE.p1_over_p4 / 0.01  # P1 a hundredth of P4, and the glint as bright as P1 should be
+    eye, glints = replace(EYE, p1_over_p4=0.01), [(x, up) for x in (-1.2, 0.0, 0.8) for up in (1.4, 2.0, 3.0)]
+    pictures = [simeyes.render(cam, eye, replace(OPEN, lid_upper_mm=up), rng, (LidGlint(x, as_p1, 40),))[0]
+                for x, up in glints]
+    for where, f in zip(glints, look(pictures, engine, alone=True)[0], strict=True):
+        assert math.isnan(f.p1[0]), where
+
+
+@both
+@sizes
+def test_a_glint_is_not_p1(engine, full):
+    """A lid glint of any size and brightness and a tear in every picture, each the first ever seen. At
+    most 1 in 1000 may take the wrong spot for a good P1, and most P1 in clear view are still good."""
+    cam, rng = camera(400, 380), np.random.default_rng(10)
+    n = count(engine, full, 5000, 1000, 80)
+    truths = []
+
+    def pictures():
+        for k in range(n):
+            state = State(rng.uniform(-8, 8), rng.uniform(-6, 6), rng.uniform(2.5, 7), rng.uniform(1.0, 3.8),
+                          rng.uniform(-4, -1.2), p4_snr=float(rng.choice([24, 45, 90])))
+            extras = (
+                LidGlint(rng.uniform(-2, 2), over_p1=rng.uniform(0.2, 1.5), sigma_um=rng.uniform(25, 60)),
+                Tear(rng.uniform(-1.5, 1.5), half_width_mm=rng.uniform(0.1, 1.2)),
+            )
+            picture, truth = simeyes.render(cam, Eye(texture_seed=10 * (k // 500)), state, rng, extras)
+            truths.append(truth)
+            yield picture
+
+    found, judged = look(pictures(), engine, alone=True)
+    wrong = clear = good = 0
+    for truth, f, j in zip(truths, found, judged, strict=True):
+        is_good = 0 in (j.fine_mark, j.coarse_mark)
+        wrong += is_good and not math.dist(f.p1, truth.p1) < 1
+        if truth.p1_visible and not truth.blinking:
+            clear += 1
+            good += is_good
+    assert wrong <= max(1, n // 1000)  # one by chance among the few of every day: the ninth is one
+    assert good >= 0.8 * clear and clear > n / 3
+
+
+@both
+@sizes
+def test_the_model_eyes_extra_spot_is_not_p4(engine, full):
+    cam, rng = camera(400, 380), np.random.default_rng(11)
+    n = count(engine, full, 2000, 400, 60)
+    truths, spots = [], []
+
+    def pictures():
+        for _ in range(n):
+            state = State(rng.uniform(-10, 10), rng.uniform(-8, 8), rng.uniform(4, 7), 5.0, -5.0)
+            extra = ModelEyeSpot(snr=rng.uniform(20, 90))
+            picture, truth = simeyes.render(cam, EYE, state, rng, (extra,))
+            truths.append(truth)
+            spots.append((truth.pupil[0] + extra.x_mm * 1000 / UM, truth.pupil[1] + extra.y_mm * 1000 / UM))
+            yield picture
+
+    found, judged = look(pictures(), engine, alone=True)
+    for truth, spot, f, j in zip(truths, spots, found, judged, strict=True):
+        if j.fine_mark == 0:
+            assert math.dist(f.p4, truth.p4) < 1 < math.dist(f.p4, spot)
+    assert sum(j.fine_mark == 0 for j in judged) > 0.6 * n
+
+
+@both
+def test_the_last_picture_settles_which_of_two_is_p1(engine):
+    """Two equal spots and no P4 to tell them apart: refused at first sight; by where P1 was, chosen."""
+    cam, rng = camera(400, 340), np.random.default_rng(12)
+    state = State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0)
+    plain, truth = _shots(cam, state, 1, rng)
+    other = truth.p1[0] - 40, truth.p1[1] + 8
+    light = simeyes.light(cam, EYE, state)
+    where, bell = simeyes.spot(light.shape, *other, EYE.p1_sigma_um / UM)
+    light[where] += EYE.p1_over_p4 * simeyes.USUAL_SNR * NOISE_E * bell
+    two = [simeyes.expose(cam, light, rng) for _ in range(3)]
+    first, *_ = look(two, engine)[0]
+    assert math.isnan(first.p1[0])
+    seen = look([*plain, *two], engine)[0]
+    assert all(math.dist(f.p1, truth.p1) < 0.5 for f in seen)
+
+
+@both
+def test_without_a_pupil_p4_is_where_it_last_was(engine, tmp_path):
+    """Lids nearly shut on a pupil whose edge cannot be traced still show both reflections."""
+    cam, rng = camera(400, 340), np.random.default_rng(13)
+    eye = replace(EYE, p1_from_pupil_mm=(-0.162, 0.1), p4_from_pupil_mm=(0.567, -0.1))
+    model = replace(Settings(), p4_model=finder.learn_p4_model(_found_at(GAZE, eye), UM))
+    state = State(0.0, 0.0, 7.0, 3.6, -4.0)
+    slit = replace(state, lid_upper_mm=0.75, lid_lower_mm=-0.75)
+    shots = [simeyes.render(cam, eye, s, rng)[0] for s in (state, slit, slit)]
+    truth = simeyes.truth(cam, eye, slit)
+    _, *narrow = look(shots, engine, settings=model, tmp=tmp_path)[0]
+    for f in narrow:
+        assert math.isnan(f.pupil[0])
+        assert math.dist(f.p4, truth.p4) < 0.3
+    alone = look(shots[1:2], engine, settings=model, tmp=tmp_path)[0][0]
+    assert math.dist(alone.p1, truth.p1) < 0.3 and math.isnan(alone.p4[0])
+
+
+# ------------------------------------------------------------------------------------- nothing there
+
+
+@both
+def test_nothing_is_found_where_nothing_is(engine):
+    rng = np.random.default_rng(14)
+    shape = (340, 400)
+    pictures = [
+        np.zeros(shape, np.uint8), np.full(shape, 255, np.uint8), np.full(shape, 90, np.uint8),
+        *(rng.integers(0, 256, shape, dtype=np.uint8) for _ in range(5)),
+        *(np.clip(rng.normal(30, 3, shape).round(), 0, 255).astype(np.uint8) for _ in range(5)),
+        np.where(np.add.outer(np.arange(340), np.arange(400)) // 40 % 2, 60, 110).astype(np.uint8),
+    ]
+    for k, f in enumerate(look(pictures, engine, alone=True)[0][:-1]):
+        assert is_nothing(f), k
+
+
+def test_a_picture_of_another_kind_is_refused():
+    for wrong in (np.zeros((50, 50)), np.zeros((50, 50, 3), np.uint8), np.zeros(50, np.uint8)):
+        with pytest.raises(ValueError):
+            finder.find(wrong, 30.0, Settings())
+    with pytest.raises(ValueError):
+        finder.find(np.zeros((50, 50), np.uint8), 0.0, Settings())
+
+
+@pytest.mark.parametrize("wrong", [
+    dict(shrink=1), dict(fit_steps=0), dict(pupil_rays=8), dict(full_dn=0), dict(full_dn=256),
+    dict(p4_model=(0, 0, 0, 0, 0)), dict(p4_model=(math.nan, 0, 0, 0, 0, 0)), dict(p4_search_mm=0.0),
+    dict(p1_reach_mm=math.nan), dict(pupil_mm=(5.0, 2.0)), dict(p1_full_mm=(0.5, 0.2)),
+])
+def test_settings_that_cannot_work_are_refused(wrong):
+    with pytest.raises(ValueError):
+        Settings(**wrong)
+
+
+def test_both_sides_start_from_the_same_settings():
+    ours = {**vars(Settings()), **vars(Limits())}
+    assert cpp_defaults() == {name: list(v) if isinstance(v, tuple) else v for name, v in ours.items()}
+
+
+# ------------------------------------------------------------------------------------- one animal's model
+
+
+def _found_at(gaze, eye, cam=camera(800, 620)):
+    truths = [simeyes.truth(cam, eye, replace(OPEN, az_deg=az, el_deg=el)) for az, el in gaze]
+    return [Found(pupil=t.pupil, p1=t.p1, p4=t.p4) for t in truths]
+
+
+def test_the_model_of_one_animal_is_learned():
+    """From pictures of a macaque's eye; the default is the simulated person's."""
+    assert finder.learn_p4_model(_found_at(GAZE, EYE), UM) == pytest.approx(Settings().p4_model, abs=0.005)
+    eye = replace(Eye.macaque(), p4_from_pupil_mm=(0.3, -0.2))
+    a, b, c, d, e, f = finder.learn_p4_model([*_found_at(GAZE, eye), Found()], UM)
+    for found in _found_at([(7, -3), (-9, 6)], eye):
+        u, v = (np.subtract(found.p1, found.pupil) * UM / 1000).tolist()
+        place = np.add(found.pupil, (a + b * u + c * v, d + e * u + f * v) / np.float64(UM / 1000))
+        assert math.dist(place, found.p4) < 0.2
+
+
+@pytest.mark.parametrize("gaze", [
+    [(k, k) for k in range(9)],  # too few
+    [(k, 0) for k in range(-10, 10)],  # never up or down
+    [(0.1 * k, 0.1 * (k % 3)) for k in range(20)],  # hardly moves
+])
+def test_too_little_to_learn_from_is_refused(gaze):
+    with pytest.raises(ValueError):
+        finder.learn_p4_model(_found_at(gaze, EYE), UM)

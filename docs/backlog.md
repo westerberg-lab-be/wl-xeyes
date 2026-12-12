@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-018.**
+**Next free ID: XY-022.**
 
 ## Brainstorms queued for the PI
 
@@ -30,9 +30,14 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Deferred defects
 
+- **XY-019** Tell the lid from the edge of the iris: where the two are near, looking far up above all, the lid's height can be off by 0.5 mm. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: real images, since the simulated white of the eye is drawn as skin
+- **XY-020** Let a lid that rests over the top of the pupil be no blink: past a quarter of the edge it is marked one for as long as it stays. — 2026-12-12, [design §4.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#44-good-not-good-and-blinks) — waits on: the first hour of an animal's video, for how low its lids rest
+
 ## Debt
 
 ## Needs the rig
+
+- **XY-021** Find how near P1 a P4 can still be trusted: 0.30 mm does no harm on simulated eyes, 0.40 is the limit now, and a real P1 has a skirt. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: a bench camera, the lamp and the model eye
 
 - **XY-008** Re-set the finder's patch size and the validity limits on real images. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: a bench camera, the lamp and the model eye
 - **XY-009** Redo the lamp's 0.88 sum with the real meter's certificate, and set and seal both current limits. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: the lamp and a calibrated meter, then the PI's welfare review

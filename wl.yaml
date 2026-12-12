@@ -17,8 +17,9 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded, with the live sample's format fixed in C++ and Python, and
-    simulated eye images with their truth in Python. Nothing finds an eye yet.
+    Scaffolded, with the live sample's format fixed in C++ and Python,
+    simulated eye images with their truth in Python, and a finder that works on
+    those and has seen no real eye.
     No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-

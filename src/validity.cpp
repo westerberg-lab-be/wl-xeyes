@@ -1,0 +1,187 @@
+#include "xeyes/validity.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+
+namespace xeyes {
+namespace {
+
+using live::Mark;
+
+/// The eye's usual opening is the middle one of this long, blinks left out.
+constexpr double kUsualMs = 1000.0;
+
+/// The part of the pupil's edge, 0 to 1, that the upper lid hides; 0 if that lid is not seen.
+double hidden_part(const Found& f, double mm) {
+  const double half = std::hypot(f.axes_px[0] * std::sin(f.angle_rad), f.axes_px[1] * std::cos(f.angle_rad)) / 2 * mm;
+  return f.lid_upper_mm < half ? std::acos(std::max(f.lid_upper_mm / half, -1.0)) / std::numbers::pi : 0.0;
+}
+
+/// How far inside the pupil's edge, in px, near the edge; to first order.
+double inside(const Found& f, const std::array<double, 2>& at) {
+  const double c = std::cos(f.angle_rad), s = std::sin(f.angle_rad);
+  const double wide = f.axes_px[0] / 2, narrow = f.axes_px[1] / 2;
+  const double dx = at[0] - f.pupil[0], dy = at[1] - f.pupil[1];
+  const double u = (c * dx + s * dy) / wide, v = (c * dy - s * dx) / narrow;
+  const double out = std::hypot(u, v), slope = std::hypot(u / wide, v / narrow);
+  return slope > 0 ? (1 - out) * out / slope : narrow;
+}
+
+}  // namespace
+
+void Judge::Ring::add(double v, std::uint64_t at) noexcept {
+  if (count == value.size()) drop_first();
+  const std::size_t to = (first + count++) % value.size();
+  value[to] = v, pulse[to] = at;
+}
+
+void Judge::Ring::drop_first() noexcept {
+  first = (first + 1) % value.size();
+  --count;
+}
+
+Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 / rate_hz) {
+  if (!(rate_hz >= 1 && rate_hz <= 10'000)) throw std::invalid_argument("1 to 10000 pictures a second");
+  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
+                             limits.p4_from_p1_mm, limits.p1_widest_mm, limits.p1_worst_misfit, limits.speed_mm_per_ms,
+                             limits.lid_drop, limits.lid_drop_ms, limits.covered, limits.blink_ends_ms,
+                             limits.blink_longest_ms})
+    if (!(limit > 0 && std::isfinite(limit))) throw std::invalid_argument("every limit is above 0");
+  if (limits.lid_drop >= 1 || limits.covered >= 1)
+    throw std::invalid_argument("lid_drop and covered are parts, under 1");
+  if (limits.lid_drop_ms > kUsualMs) throw std::invalid_argument("lid_drop_ms is at most 1000");
+  const auto room = [&](Ring& ring, double long_ms, std::size_t more) {
+    ring.value.resize(std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(long_ms / ms_))) + more);
+    ring.pulse.resize(ring.value.size());
+  };
+  room(openings_, kUsualMs, 0);
+  room(uppers_, kUsualMs, 0);
+  room(recent_, limits.lid_drop_ms, 2);
+  sorted_.resize(openings_.value.size());
+}
+
+void Judge::forget() noexcept {
+  for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
+  blinking_ = false;
+  began_ = held_ = 0;
+  fine_ = coarse_ = {};
+}
+
+double Judge::middle(const Ring& ring) noexcept {
+  if (ring.count == 0) return kNotFound;
+  // Full or not, the numbers in use fill the ring from its start: it is only ever emptied whole.
+  const auto count = static_cast<std::ptrdiff_t>(ring.count);
+  std::copy_n(ring.value.begin(), count, sorted_.begin());
+  const auto middle = sorted_.begin() + (count - 1) / 2;
+  std::nth_element(sorted_.begin(), middle, sorted_.begin() + count);
+  return *middle;
+}
+
+live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept {
+  if (started_ && pulse <= pulse_) forget();
+  started_ = true, pulse_ = pulse;
+  const double mm = um_per_px / 1000;
+  const bool has_pupil = std::isfinite(found.pupil[0]);
+  const bool has_p1 = std::isfinite(found.p1[0]) && found.p1_sigma_px * mm <= limits_.p1_widest_mm &&
+                      found.p1_misfit <= limits_.p1_worst_misfit;
+  const double hidden = has_pupil ? hidden_part(found, mm) : 0.0;
+
+  live::EyeSample out;
+  out.pupil_mm = static_cast<float>(found.axes_px[0] * mm);
+  out.lid_upper_mm = static_cast<float>(found.lid_upper_mm);
+  out.lid_lower_mm = static_cast<float>(found.lid_lower_mm);
+  const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
+  if (blink(found, has_pupil, hidden, pulse)) {
+    out.fine_mark = out.coarse_mark = Mark::blink;
+    return out;
+  }
+  if (!has_p1) {
+    out.fine_mark = out.coarse_mark = Mark::p1_lost;
+    return out;
+  }
+  out.p1 = floats(found.p1[0], found.p1[1]);
+  out.fine_mark = Mark::p4_lost, out.coarse_mark = Mark::pupil_lost;
+  if (p4_holds(found, has_pupil, mm)) {
+    const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
+    out.fine_mark = believed(fine, fine_, mm, pulse);
+    if (out.fine_mark == Mark::good) {
+      out.fine = floats(fine[0], fine[1]);
+      out.fine_confidence = static_cast<float>(1 - limits_.p4_min_snr * found.noise_dn / found.p4_height);
+    }
+  }
+  if (has_pupil) {
+    const std::array coarse{found.pupil[0] - found.p1[0], found.pupil[1] - found.p1[1]};
+    out.coarse_mark = believed(coarse, coarse_, mm, pulse);
+    if (out.coarse_mark == Mark::good) {
+      out.coarse = floats(coarse[0], coarse[1]);
+      out.coarse_confidence = static_cast<float>(1 - hidden);
+    }
+  }
+  return out;
+}
+
+bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64_t pulse) noexcept {
+  const double opening = found.lid_upper_mm - found.lid_lower_mm;  // NaN unless both are seen
+  const double usually = middle(openings_), usual_upper = middle(uppers_);
+  while (recent_.count > 0 && ms_since(recent_.pulse[recent_.first], pulse) > limits_.lid_drop_ms) recent_.drop_first();
+  double widest = kNotFound;
+  for (std::size_t k = 0; k < recent_.count; ++k)
+    widest = std::fmax(widest, recent_.value[(recent_.first + k) % recent_.value.size()]);
+  if (std::isfinite(opening)) recent_.add(opening, pulse);
+
+  bool holds = hidden >= limits_.covered;
+  if (!blinking_) {
+    holds = holds || widest - opening >= limits_.lid_drop * usually;  // false beside a NaN
+    if (holds) blinking_ = true, began_ = pulse;
+  } else if (ms_since(began_, pulse) <= limits_.blink_longest_ms) {
+    const double part = 1 - limits_.lid_drop;
+    const bool open = std::isfinite(opening) && std::isfinite(usually) ? opening >= part * usually
+                      : std::isfinite(usual_upper)                     ? found.lid_upper_mm >= part * usual_upper
+                                                                       : has_pupil;
+    holds = holds || !open;
+  }
+  if (holds) {
+    held_ = pulse;
+  } else if (blinking_ && ms_since(held_, pulse) >= limits_.blink_ends_ms) {
+    blinking_ = false;
+    if (ms_since(began_, pulse) > limits_.blink_longest_ms)
+      openings_.first = openings_.count = uppers_.first = uppers_.count = 0;
+  }
+  if (!blinking_ && std::isfinite(opening)) openings_.add(opening, pulse);
+  if (!blinking_ && std::isfinite(found.lid_upper_mm)) uppers_.add(found.lid_upper_mm, pulse);
+  return blinking_;
+}
+
+bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {
+  return std::isfinite(found.p4[0]) && found.p4_height >= limits_.p4_min_snr * found.noise_dn &&
+         found.p4_sigma_px * mm <= limits_.p4_widest_mm && found.p4_misfit <= limits_.p4_worst_misfit &&
+         std::hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits_.p4_from_p1_mm &&
+         (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);
+}
+
+Mark Judge::believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept {
+  if (last.known) {
+    const double moved = std::hypot(now[0] - last.at[0], now[1] - last.at[1]) * mm;
+    if (moved > limits_.speed_mm_per_ms * ms_since(last.pulse, pulse)) return Mark::not_believable;
+  }
+  last = {true, pulse, now};
+  return Mark::good;
+}
+
+std::vector<std::uint8_t> pad(std::span<const Mark> marks, double rate_hz, double before_ms, double after_ms) {
+  const auto samples = [&](double ms) { return static_cast<std::ptrdiff_t>(std::ceil(ms * rate_hz / 1000 - 1e-9)); };
+  const std::ptrdiff_t before = samples(before_ms), after = samples(after_ms), size = std::ssize(marks);
+  std::vector<std::uint8_t> out(marks.size(), 0);
+  std::ptrdiff_t done = 0;  // marked up to here, so each is written once
+  for (std::ptrdiff_t k = 0; k < size; ++k) {
+    if (marks[static_cast<std::size_t>(k)] != Mark::blink) continue;
+    const std::ptrdiff_t from = std::max(done, k - before), to = std::min(size, k + after + 1);
+    if (from < to) std::fill(out.begin() + from, out.begin() + to, std::uint8_t{1});
+    done = std::max(done, to);
+  }
+  return out;
+}
+
+}  // namespace xeyes

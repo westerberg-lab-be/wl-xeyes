@@ -113,10 +113,13 @@ PACKAGE = "wl_xeyes"
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
     "cameras": "None",
+    "finder": "None",
+    "fitbound": "None",
     "live": "None",
     "reach": "None",
     "simeyes": "None",
     "simmotion": "None",
+    "validity": "None",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,
