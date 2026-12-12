@@ -63,6 +63,15 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
   counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
   starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
+- **P22. A clock's error cannot be read off how quickly the answers came.** A cable with one way always 2 ms slower looks as steady as a
+  good one, and the offset is 1 ms wrong. *We:* the stated error is what causality alone proves, and is tested with one way slower.
+- **P23. An old answer vouches for a clock that has since been set.** The best of 10 s of answers may be 9 s old. *We:* the error rests
+  on one answer of the last second, and any two that cannot both be true drop everything.
+- **P24. How long an image takes to arrive cannot be learned from arrivals,** only how much longer than the quickest. *We:* it is
+  measured on the bench and stated in the camera's file. Without it every sample says "arrival time".
+- **P25. The monotonic clock is not steady.** It cannot be set, but a time service changes its rate. *We:* ask for a slow one
+  (`docs/asks/wl-stack.md`), and count every answer that disagrees. On a Mac, Python's `time.monotonic` and C++'s `steady_clock` are two
+  different clocks: a test that compares them needs `CLOCK_MONOTONIC_RAW`.
 
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "xeyes/camera.hpp"
+#include "xeyes/clock.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/live.hpp"
 #include "xeyes/send.hpp"
@@ -28,8 +29,11 @@ struct TrackedEye {
 /// sends. A finder takes the **newest** image; one it passes over is counted late, and its pulse has no
 /// measurement of that eye. Nothing allocates, locks or writes from the first image on.
 ///
-/// Until the two PCs share a clock (the plan's Task 7), a sample's time is this PC's and is labeled as
-/// arrival time: flag bit 2 set, bit 1 not, its error unknown.
+/// **A sample's time** is the middle of its exposure on the rig's clock, with its error, once the rig has answered
+/// (`Options::rig_time`) and the camera's way here is stated (`CameraFacts::image_delay`); and is promised, flag bit 1,
+/// only while both hold. Otherwise it is the time of arrival, labeled so: bit 2, error unknown. It never runs
+/// backward within a run, and a clock that turns out to be another by more than half a second starts a new run.
+/// `docs/contracts/time-messages.md` has the rules.
 class Tracker {
  public:
   struct Options {
@@ -40,8 +44,13 @@ class Tracker {
     bool in_step = false;
     /// What cameras made by the caller also wait on.
     Clock& clock = real_clock();
+    /// What is known of the rig's clock: `RigClock::map()`. The tracker is its one reader, and it outlives the
+    /// tracker. Without it every time is this PC's, at arrival.
+    NewestMap* rig_time = nullptr;
     /// Called by a finding thread before each image, with whose it is. For tests: to hold a finder, or to count.
     std::function<void(Eye, std::uint64_t pulse)> before_finding = nullptr;
+    /// And once that image is found and judged. For measuring (`xeyes-measure`).
+    std::function<void(const ImageHeader&)> after_finding = nullptr;
   };
   struct EyeCounts {
     std::uint64_t images = 0;
@@ -52,6 +61,9 @@ class Tracker {
     std::array<EyeCounts, 2> eyes;  ///< left, right
     Sender::Counts send;
     std::uint64_t new_runs = 0;  ///< times the pulse count started over
+    std::uint64_t new_times = 0;  ///< times the rig's clock turned out to be another: a new run as well
+    std::uint64_t untrusted = 0;  ///< samples sent whose time is no promise
+    std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong
   };
 
   /// `run` is the first run number; each time the pulse count starts over there is another. Throws

@@ -984,6 +984,16 @@ TEST(CameraFile, AWrongValueIsAnErrorThatNamesIt) {
   }
 }
 
+TEST(CameraFile, AnImagesWayHereIsStatedOnceItIsMeasured) {
+  EXPECT_EQ(load_camera(kExample).image_delay, std::nullopt) << "which is not the same as 0";
+  const Folder folder;
+  std::ofstream(folder / "camera.toml") << text_of(kExample) << "\nimage_delay_ms = [0, 1.15]\n";
+  EXPECT_EQ(load_camera(folder / "camera.toml").image_delay, (ImageDelay{0, 1'150'000}));
+  for (const char* bad : {"1.1", "[1.1]", "[1, 2, 3]", "[1.2, 1.1]", "[-0.1, 1.1]", "[nan, 1]", "[1, 1000]", "[\"1\", \"2\"]", "[true, 2]"}) {
+    EXPECT_TRUE(holds(changed("bits = 8", std::string("bits = 8\nimage_delay_ms = ") + bad), "image_delay_ms is not two numbers of ms")) << bad;
+  }
+}
+
 TEST(CameraFile, AFileThatIsNoTomlIsAnErrorThatSaysWhere) {
   const std::string broken = changed("bits = 8", "bits = = 8");
   EXPECT_TRUE(holds(broken, "camera.toml"));

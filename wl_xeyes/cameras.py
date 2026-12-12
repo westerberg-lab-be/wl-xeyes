@@ -26,12 +26,18 @@ class Camera:
     qe_850: float
     camera_below_deg: float
     lamp_below_deg: float
+    #: What the quickest image of any half second takes from the end of its exposure to this PC's memory: at least, at
+    #: most. Measured on the bench; None until then.
+    image_delay_ms: tuple[float, float] | None = None
 
 
 def load(path: str | Path) -> Camera:
     """Read one camera file. Refuses a missing, unknown, mistyped or impossible value by its name."""
     found = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    wanted = {f.name: f.type for f in fields(Camera)}
+    delay = found.pop("image_delay_ms", None)
+    if delay is not None:
+        delay = _delay(path, delay)
+    wanted = {f.name: f.type for f in fields(Camera) if f.name != "image_delay_ms"}
     for problem, names in (("missing", wanted.keys() - found.keys()), ("unknown", found.keys() - wanted.keys())):
         if names:
             raise ValueError(f"{path}: {problem}: {', '.join(sorted(names))}")
@@ -44,4 +50,12 @@ def load(path: str | Path) -> Camera:
         if kind != "str" and not (math.isfinite(value) and value > 0):
             raise ValueError(f"{path}: {name} is {value!r}, not above zero")
         values[name] = float(value) if kind == "float" else value
-    return Camera(**values)
+    return Camera(**values, image_delay_ms=delay)
+
+
+def _delay(path: str | Path, given: object) -> tuple[float, float]:
+    if isinstance(given, list) and len(given) == 2 and all(type(g) in (int, float) for g in given):
+        least, most = map(float, given)
+        if 0 <= least <= most < 1000:
+            return least, most
+    raise ValueError(f"{path}: image_delay_ms is {given!r}, not two numbers of ms, at least and at most")

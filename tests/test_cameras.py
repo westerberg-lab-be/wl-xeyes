@@ -25,6 +25,21 @@ def test_a_camera_cannot_be_changed_once_read():
         cameras.load(EXAMPLE).um_per_px = 34.0
 
 
+def test_an_images_way_here_is_stated_once_it_is_measured(tmp_path):
+    """Left out, as in the example, no time can be promised: so its absence is told apart from 0."""
+    assert cameras.load(EXAMPLE).image_delay_ms is None
+    (tmp_path / "measured.toml").write_text(EXAMPLE.read_text(encoding="utf-8") + "\nimage_delay_ms = [0, 1.15]\n", encoding="utf-8")
+    assert cameras.load(tmp_path / "measured.toml").image_delay_ms == (0.0, 1.15)
+
+
+@pytest.mark.parametrize("given", ["1.1", "[1.1]", "[1, 2, 3]", "[1.2, 1.1]", "[-0.1, 1.1]", "[nan, 1]", "[1, 1000]", '["1", "2"]',
+                                   "[true, 2]"])
+def test_a_way_here_that_is_none_is_refused(tmp_path, given):
+    (tmp_path / "wrong.toml").write_text(EXAMPLE.read_text(encoding="utf-8") + f"\nimage_delay_ms = {given}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="image_delay_ms is .*, not two numbers of ms"):
+        cameras.load(tmp_path / "wrong.toml")
+
+
 @pytest.mark.parametrize("old, new, says", [
     ("um_per_px = 30.0", "", "missing: um_per_px"),
     ("bits = 8", "bits = 8\nblack = 3", "unknown: black"),

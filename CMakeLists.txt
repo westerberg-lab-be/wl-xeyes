@@ -34,7 +34,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(tomlplusplus)
 
 add_library(xeyes
-  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/finder.cpp src/live.cpp
+  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/finder.cpp src/live.cpp
   src/pair.cpp src/send.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
@@ -56,6 +56,12 @@ set_target_properties(xeyes_track PROPERTIES OUTPUT_NAME xeyes-track)
 target_link_libraries(xeyes_track PRIVATE xeyes)
 target_compile_options(xeyes_track PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+# What tools/measure_*.py run: both ends of the cable, the rig's and ours.
+add_executable(xeyes_measure src/xeyes_measure.cpp)
+set_target_properties(xeyes_measure PROPERTIES OUTPUT_NAME xeyes-measure)
+target_link_libraries(xeyes_measure PRIVATE xeyes)
+target_compile_options(xeyes_measure PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
 include(CTest)
 if(BUILD_TESTING)
   # Pinned by hash. An installed GoogleTest of this version or newer is used instead when there is one.
@@ -70,9 +76,9 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   add_executable(xeyes_tests
-    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/finder_test.cpp
+    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/clock_test.cpp tests/cpp/finder_test.cpp
     tests/cpp/live_test.cpp tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/send_test.cpp tests/cpp/setup_test.cpp
-    tests/cpp/track_test.cpp tests/cpp/version_test.cpp)
+    tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

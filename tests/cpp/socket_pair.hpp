@@ -73,6 +73,7 @@ class UdpEnd : public ReadingEnd {
     getsockname(fd_, reinterpret_cast<sockaddr*>(&at), &size);
     return ntohs(at.sin_port);
   }
+  int fd() const { return fd_; }
   std::optional<live::Message> take() { return ReadingEnd::take(10); }
 };
 
