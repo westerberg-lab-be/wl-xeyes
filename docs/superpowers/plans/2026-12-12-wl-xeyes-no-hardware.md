@@ -360,7 +360,8 @@ the upper `covered` of the pupil's edge is lost while its sides are still seen. 
   `xeyes::Image{std::span<const std::uint8_t> pixels; ImageHeader header;}`, valid until the next `next`.
 - `class Camera { facts() const; open(); set(name, value) -> bool; arm(); next(std::chrono::nanoseconds wait) -> std::variant<Image, Waited, Lost, Ended>; stop(); }`. It knows nothing about eyes.
 - `SimCamera(facts, images, rate_hz, Faults{drop_every, late_every, late_ms, die_at, freeze_at, rng_seed})`: loops over images drawn beforehand, on a real or a given clock.
-- `FileCamera(path, paced: bool)`; `PushCamera(unix_socket_path)`, which answers each image once it has been used, so the sender stays in step.
+- `FileCamera(path, paced: bool, facts)`; `PushCamera(unix_socket_path, facts)`, which answers each image once it has been used, so the sender stays in step.
+  (*As built:* both are given their `CameraFacts`, for a record does not carry µm per pixel and nothing may stand in for it.)
 - `rawvideo.write(path, records)`, `rawvideo.read(path) -> Iterator[Record]`.
 
 **Tests**

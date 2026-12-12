@@ -14,19 +14,22 @@ nothing has been measured.**
 - **Task 2 is built: simulated eyes with known truth.** `wl_xeyes/simeyes.py` draws pictures,
   `simmotion.py` moves the eye, `cameras.py` reads `cameras/example.toml`, `reach.py` works out how far one
   lamp reaches. Nothing finds an eye yet.
+- **Task 4 is built: the cameras.** One interface, `include/xeyes/camera.hpp`, with three back ends that need
+  no hardware: simulated with faults on request, played from a file, and pushed image by image through a
+  socket. `docs/contracts/raw-video.md` is the record they share, read and written in Python by
+  `wl_xeyes/rawvideo.py`. A camera's numbers come from its toml file, and none has a default.
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
   `docs/decisions.md`. The four studies behind it: `docs/research/`.
 - **The clean room:** `CLEANROOM.md`. Read it before any web search.
 - **pytest needs the C++ built first**, in `build/` or where `XEYES_BUILD` says: it runs C++'s reading of
-  each message beside Python's (`xeyes_live_echo`).
+  each message and each video beside Python's (`xeyes_live_echo`, `xeyes_raw_echo`).
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
   answered; wl-xcon's has not been sent yet.
 
 ## What is next
 
-**Task 3 (finder) and Task 4 (simulated camera)**, side by side. Task 5 then gives the first full
-simulated session read by wl-xcon. Their builders' clean-room limits differ: read the plan's Global
-Constraints first.
+**Task 3 (finder) is being built.** Task 5 follows it and gives the first full simulated session read by
+wl-xcon. The builders' clean-room limits differ: read the plan's Global Constraints first.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 

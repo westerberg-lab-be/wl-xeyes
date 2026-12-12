@@ -1,0 +1,39 @@
+{
+ "format": 1,
+ "pixel": "(5 x + 3 y + 50 n) mod 256, n the image's place from 0",
+ "images": [
+  {
+   "eye": 1,
+   "barcode": 0,
+   "frame": 70001,
+   "pulse": 120456,
+   "camera_ns": -5000000,
+   "exposure_ns": 950000,
+   "width": 64,
+   "height": 48,
+   "arrived_ns": 987654321000
+  },
+  {
+   "eye": 1,
+   "barcode": 1,
+   "frame": 70002,
+   "pulse": 120457,
+   "camera_ns": -4000000,
+   "exposure_ns": 950000,
+   "width": 64,
+   "height": 48,
+   "arrived_ns": 987655321042
+  },
+  {
+   "eye": 1,
+   "barcode": 2,
+   "frame": 70004,
+   "pulse": 120459,
+   "camera_ns": -2000000,
+   "exposure_ns": 950000,
+   "width": 64,
+   "height": 48,
+   "arrived_ns": 0
+  }
+ ]
+}

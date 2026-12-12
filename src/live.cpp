@@ -1,9 +1,8 @@
 #include "xeyes/live.hpp"
 
-#include <bit>
 #include <cmath>
-#include <concepts>
-#include <type_traits>
+
+#include "bytes.hpp"
 
 namespace xeyes::live {
 namespace {
@@ -11,65 +10,7 @@ namespace {
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'E'}, std::byte{'Y'}, std::byte{'E'}};
 constexpr std::uint8_t kFlags = kInStep | kClockTrusted | kArrivalTime;
 
-/// Writes little-endian on any machine. Its caller has checked that everything fits.
-class Writer {
- public:
-  explicit Writer(std::byte* at) : at_(at) {}
-
-  template <std::integral T>
-  void put(T value) {
-    const auto bits = static_cast<std::uint64_t>(value);
-    for (std::size_t n = 0; n < sizeof(T); ++n) *at_++ = static_cast<std::byte>(bits >> (8 * n) & 0xFF);
-  }
-  template <class E>
-    requires std::is_enum_v<E>
-  void put(E value) {
-    put(static_cast<std::underlying_type_t<E>>(value));
-  }
-  /// Every NaN as the one NaN, so a message has one set of bytes.
-  void put(float value) { put(std::isnan(value) ? 0x7FC00000U : std::bit_cast<std::uint32_t>(value)); }
-  void put(const std::array<float, 2>& pair) {
-    put(pair[0]);
-    put(pair[1]);
-  }
-
- private:
-  std::byte* at_;
-};
-
-class Reader {
- public:
-  explicit Reader(const std::byte* at) : at_(at) {}
-
-  template <std::integral T>
-  void get(T& value) {
-    std::uint64_t bits = 0;
-    for (std::size_t n = 0; n < sizeof(T); ++n) bits |= std::to_integer<std::uint64_t>(*at_++) << (8 * n);
-    value = static_cast<T>(bits);
-  }
-  template <class E>
-    requires std::is_enum_v<E>
-  void get(E& value) {  // a number outside the list is kept, for `allowed` to refuse
-    std::underlying_type_t<E> number{};
-    get(number);
-    value = static_cast<E>(number);
-  }
-  void get(float& value) {
-    std::uint32_t bits = 0;
-    get(bits);
-    value = std::bit_cast<float>(bits);
-  }
-  void get(std::array<float, 2>& pair) {
-    get(pair[0]);
-    get(pair[1]);
-  }
-  void skip(std::size_t bytes) { at_ += bytes; }
-
- private:
-  const std::byte* at_;
-};
-
-void put(Writer& to, const EyeSample& e) {
+void put(ByteWriter& to, const EyeSample& e) {
   to.put(e.fine_mark);
   to.put(e.coarse_mark);
   to.put(e.said_by);
@@ -86,7 +27,7 @@ void put(Writer& to, const EyeSample& e) {
   to.put(std::uint32_t{0});
 }
 
-void get(Reader& from, EyeSample& e) {
+void get(ByteReader& from, EyeSample& e) {
   from.get(e.fine_mark);
   from.get(e.coarse_mark);
   from.get(e.said_by);
@@ -153,7 +94,7 @@ bool allowed(const Message& message) {
 std::size_t pack(const Message& message, std::span<std::byte> out) noexcept {
   const std::size_t size = kHeaderBytes + message.count * kSampleBytes;
   if (!allowed(message) || out.size() < size) return 0;
-  Writer to(out.data());
+  ByteWriter to(out.data());
   for (const std::byte b : kMagic) to.put(std::to_integer<std::uint8_t>(b));
   to.put(kFormatVersion);
   to.put(message.count);
@@ -186,7 +127,7 @@ std::optional<Message> unpack(std::span<const std::byte> data) noexcept {
   for (std::size_t n = 0; n < kMagic.size(); ++n) {
     if (data[n] != kMagic[n]) return std::nullopt;
   }
-  Reader from(data.data() + kMagic.size());
+  ByteReader from(data.data() + kMagic.size());
   std::uint16_t version = 0;
   from.get(version);
   if (version != kFormatVersion) return std::nullopt;

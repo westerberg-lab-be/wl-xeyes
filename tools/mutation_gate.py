@@ -114,6 +114,7 @@ PACKAGE = "wl_xeyes"
 RETURNS: dict[str, str] = {
     "cameras": "None",
     "live": "None",
+    "rawvideo": "None",
     "reach": "None",
     "simeyes": "None",
     "simmotion": "None",

@@ -8,7 +8,7 @@ good, because". The two reflections are P1, from the front of the cornea, and P4
 the lens; their difference is the precise gaze signal (dual-Purkinje tracking).
 
 **Status: scaffolded.** The format of the live sample is fixed, in C++ and Python
-(`docs/contracts/live-sample.md`), and Python draws simulated eye images with known truth. Nothing
+(`docs/contracts/live-sample.md`), and so is the raw video record. Python draws simulated eye images with known truth, and simulated cameras play them. Nothing
 finds an eye yet. **No camera is chosen, and nothing here has been measured:** every speed and
 precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware
@@ -24,7 +24,7 @@ a calibrated meter on yours.
 ## Working on it
 
 Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
-system has none. The first configure downloads GoogleTest, pinned by hash.
+system has none. The first configure downloads GoogleTest and toml++, pinned by hash.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

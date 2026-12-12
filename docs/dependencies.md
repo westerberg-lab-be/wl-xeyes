@@ -5,6 +5,10 @@ one needs a one-line reason where it is declared, a `third_party` entry in `wl.y
 in the same commit. A license not read from the project's own files is marked UNVERIFIED. Copyleft or
 closed licenses also need the PI's yes.
 
+## In the programs themselves
+
+- **toml++** (`3.5.1`, pinned by SHA-256) — reads `cameras/<model>.toml` in C++; the design's choice for it. Headers only, used by one source file, and its own build is not run. Released 2026-11-22. License: MIT, the text in its `LICENSE`, read from the release archive 2026-12-12; it asks that its notice go with any copy of our programs we give away.
+
 ## To build and test (nothing here ships)
 
 - **A C++20 compiler** — the design's language for everything that runs. CI uses Ubuntu 24.04's g++ and clang++. Built here with Apple clang 21 on a development Mac.
@@ -27,7 +31,6 @@ repository, or from PyPI where that is said.
 | Library | For | License |
 |---|---|---|
 | libzmq, cppzmq | Control messages | Mozilla Public License 2.0, file-level copyleft, used unmodified as a separate library, as wl-xcon already does; named in the approved design, §11. cppzmq: MIT's text |
-| toml++ | Camera files | MIT |
 | nlohmann/json | `.json` and `.jsonl` files, and msgpack for control messages (its own documentation lists MessagePack), so no separate msgpack library | MIT |
 | zstd | Compression after a session, if it wins the test on images | BSD; the same project also offers the GPL, which we would not take |
 | **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |

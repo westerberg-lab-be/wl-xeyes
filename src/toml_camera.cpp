@@ -1,0 +1,89 @@
+#include <toml++/toml.hpp>
+
+#include <array>
+#include <cmath>
+#include <set>
+#include <sstream>
+#include <type_traits>
+
+#include "xeyes/camera.hpp"
+
+namespace xeyes {
+namespace {
+
+/// One file's values, each asked for once by name.
+class Values {
+ public:
+  Values(const std::string& path, const toml::table& table) : path_(path), table_(table) {}
+
+  template <class T>
+  void read(std::string_view name, T& value) {
+    asked_.insert(std::string(name));
+    const toml::node* node = table_.get(name);
+    if (!node) fail("missing: " + std::string(name));
+    if constexpr (std::is_same_v<T, std::string>) {
+      if (!node->is_string()) fail(std::string(name) + " is not text");
+      value = **node->as_string();
+    } else {
+      if constexpr (std::is_integral_v<T>) {
+        if (!node->is_integer()) fail(std::string(name) + " is not a whole number");
+        value = **node->as_integer();
+      } else {
+        if (!node->is_number()) fail(std::string(name) + " is not a number");
+        value = node->is_integer() ? static_cast<T>(**node->as_integer()) : **node->as_floating_point();
+      }
+      if (!(std::isfinite(static_cast<double>(value)) && value > 0)) fail(std::string(name) + " is not above 0");
+    }
+  }
+
+  /// A name nobody asked for is a misspelling, or a number somebody thinks is used.
+  void refuse_the_rest() const {
+    for (const auto& [key, node] : table_) {
+      if (!asked_.contains(std::string(key.str()))) fail("unknown: " + std::string(key.str()));
+    }
+  }
+
+ private:
+  [[noreturn]] void fail(const std::string& why) const { throw CameraError(path_ + ": " + why); }
+
+  const std::string& path_;
+  const toml::table& table_;
+  std::set<std::string> asked_;
+};
+
+toml::table parsed(const std::string& path) {
+  try {
+    return toml::parse_file(path);
+  } catch (const toml::parse_error& e) {
+    std::ostringstream why;
+    why << path << ": " << e.description();
+    if (e.source().begin) why << ", line " << e.source().begin.line;
+    throw CameraError(why.str());
+  }
+}
+
+}  // namespace
+
+CameraFacts load_camera(const std::string& path) {
+  const toml::table table = parsed(path);
+  Values values(path, table);
+  CameraFacts facts;
+  values.read("name", facts.name);
+  values.read("width_px", facts.width);
+  values.read("height_px", facts.height);
+  values.read("pixel_um", facts.pixel_um);
+  values.read("um_per_px", facts.um_per_px);
+  values.read("rate_hz", facts.rate_hz);
+  values.read("exposure_ms", facts.exposure_ms);
+  values.read("bits", facts.bits);
+  values.read("read_noise_e", facts.read_noise_e);
+  values.read("well_e", facts.well_e);
+  values.read("dn_per_e", facts.dn_per_e);
+  values.read("qe_850", facts.qe_850);
+  values.read("camera_below_deg", facts.camera_below_deg);
+  values.read("lamp_below_deg", facts.lamp_below_deg);
+  values.refuse_the_rest();
+  return facts;
+}
+
+}  // namespace xeyes

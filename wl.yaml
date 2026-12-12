@@ -44,6 +44,9 @@ third_party:
   - name: googletest
     constraint: ">=1.18"
     why: The C++ tests. Fetched by hash when not installed; never shipped.
+  - name: tomlplusplus
+    constraint: "==3.5.1"
+    why: Reads the camera files in C++. Fetched by hash; its headers only.
   - name: python
     constraint: ">=3.11"
     why: >-

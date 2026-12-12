@@ -17,15 +17,27 @@ if(XEYES_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(xeyes src/live.cpp src/version.cpp)
+include(FetchContent)
+# Reads the camera files. Pinned by hash. Its headers are all we use, so its own CMake project is not
+# entered: `include/` holds no CMakeLists.txt. SYSTEM keeps our warnings to our code.
+FetchContent_Declare(
+  tomlplusplus
+  URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.1.tar.gz
+  URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
+  SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(tomlplusplus)
+
+add_library(xeyes
+  src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/live.cpp src/toml_camera.cpp
+  src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
+target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
 target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xeyes PRIVATE XEYES_VERSION="${PROJECT_VERSION}")
 
 include(CTest)
 if(BUILD_TESTING)
-  include(FetchContent)
   # Pinned by hash. An installed GoogleTest of this version or newer is used instead when there is one.
   FetchContent_Declare(
     googletest
@@ -37,7 +49,9 @@ if(BUILD_TESTING)
   FetchContent_MakeAvailable(googletest)
   include(GoogleTest)
 
-  add_executable(xeyes_tests tests/cpp/allocations.cpp tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
+  add_executable(xeyes_tests
+    tests/cpp/allocations.cpp tests/cpp/camera_test.cpp tests/cpp/live_test.cpp tests/cpp/version_test.cpp)
+  target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_link_libraries(xeyes_tests PRIVATE xeyes GTest::gtest_main)
   target_compile_options(xeyes_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
   gtest_discover_tests(xeyes_tests)
@@ -46,4 +60,9 @@ if(BUILD_TESTING)
   add_executable(xeyes_live_echo tests/cpp/live_echo.cpp)
   target_link_libraries(xeyes_live_echo PRIVATE xeyes)
   target_compile_options(xeyes_live_echo PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  # tests/test_rawvideo.py runs this: the images a file or pushed camera gives, as records again.
+  add_executable(xeyes_raw_echo tests/cpp/raw_echo.cpp)
+  target_link_libraries(xeyes_raw_echo PRIVATE xeyes)
+  target_compile_options(xeyes_raw_echo PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
