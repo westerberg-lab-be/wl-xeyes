@@ -1,12 +1,14 @@
 {
  "format": "xeyes-files",
  "version": 0,
- "recording": "b2829a6226741c30",
+ "recording": "70c76cf5dce8cf4e",
+ "session": "example-500",
+ "animal": "simulated",
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
- "opened_lab_ns": 1797098469166989000,
+ "opened_lab_ns": 1797109766308057000,
  "rate_hz": 500.0,
  "setup": 3,
  "settings_number": 14,
@@ -1050,6 +1052,13 @@
   },
   "minute_s": 60.0
  },
+ "space": {
+  "warn_hours": 0.0,
+  "condense_minutes": 0.0,
+  "patches_hours": 0.0,
+  "rows_hours": 0.0,
+  "condensed_part": 0.21
+ },
  "eyes": {
   "left": {
    "camera": {
@@ -1181,14 +1190,14 @@
   }
  },
  "closed": {
-  "lab_ns": 1797098471164989000,
+  "lab_ns": 1797109768306057000,
   "live.bin": {
    "bytes": 432000,
-   "crc32": "0x3cc49cc5"
+   "crc32": "0xdfe07a10"
   },
   "events.jsonl": {
-   "bytes": 680,
-   "crc32": "0xb8dcc907"
+   "bytes": 751,
+   "crc32": "0x1aef0761"
   },
   "settings.jsonl": {
    "bytes": 0,

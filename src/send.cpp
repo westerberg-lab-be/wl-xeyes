@@ -51,4 +51,9 @@ void Sender::new_run(std::uint32_t run) noexcept {
   message_.count = 0;
 }
 
+void Sender::new_settings(std::uint32_t number) noexcept {
+  message_.settings = number;
+  message_.count = 0;
+}
+
 }  // namespace xeyes

@@ -15,7 +15,8 @@ wl-xcon's simulated session has been played through it. Given the
 rig's answers to its time messages (`docs/contracts/time-messages.md`), it puts every sample on the rig's clock, with an error that has
 held on simulated clocks. It can record what it measures, with the video
 (`docs/contracts/xeyes-files.md`), says how many hours still fit and keeps less as the drive fills. After a session `xeyes-copy` packs the
-video without loss, copies it to the lab's storage, checks the copy there, and only then removes the original. How the two gaze signals join, and a quick rule for a saccade's
+video without loss, copies it to the lab's storage, checks the copy there, and only then removes the original. A console can run the program
+and watch small pictures of both eyes (`docs/contracts/control.md`; mock-ups of its pages are in `docs/mockups/`). How the two gaze signals join, and a quick rule for a saccade's
 start, are fixed in `docs/contracts/joining.md`. **No camera is chosen, and the finder has seen no real eye:**
 every speed and precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware
@@ -31,7 +32,7 @@ a calibrated meter on yours.
 ## Working on it
 
 Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
-system has none. The first configure downloads GoogleTest, toml++, nlohmann/json and zstd, pinned by hash.
+system has none. The first configure downloads GoogleTest, toml++, nlohmann/json, libzmq, cppzmq and zstd, pinned by hash.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

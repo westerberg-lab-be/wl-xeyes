@@ -2,6 +2,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <map>
@@ -12,8 +13,12 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
+#include "xeyes/control.hpp"
+#include "xeyes/lamp.hpp"
 #include "xeyes/record.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/track.hpp"
@@ -26,7 +31,9 @@ using xeyes::Eye;
 
 constexpr const char* kUsage =
     "xeyes-track --left CAM --right CAM --settings FILE --to HOST:PORT [--time HOST:PORT] [--clock real|stepped]\n"
-    "            [--record FOLDER --storage NAME=ROOT --under PATH [--video full|condensed]]\n"
+    "            [--storage NAME=ROOT] [--record FOLDER --under PATH [--session ID] [--animal ID] [--video full|condensed]]\n"
+    "            [--control HOST:PORT [--pictures HOST:PORT] [--lamp simulated]\n"
+    "             [--lost-over SECONDS]]\n"
     "\n"
     "CAM          sim:FILE     goes round and round a raw video, at the camera's rate\n"
     "             file:PATH    plays a raw video once, by the times on it\n"
@@ -43,7 +50,15 @@ constexpr const char* kUsage =
     "             Left out, nothing is written. A folder that holds a session is refused\n"
     "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
+    "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
+    "--animal\n"
     "--video      how much video is kept; full if left out\n"
+    "\n"
+    "--control    where it answers the console (docs/contracts/control.md), which can then open and close sessions itself,\n"
+    "             under --storage. 127.0.0.1:PORT is for this machine alone; port 0 takes one that is free, and says which\n"
+    "--pictures   where its small pictures of the eyes come from; 127.0.0.1 and a free port if left out\n"
+    "--lamp       simulated: takes every level and lights nothing. Left out, there is no lamp, and every level is refused\n"
+    "--lost-over  how many seconds lost samples are counted over, for the console and after a change; 10 if left out\n"
     "\n"
     "It runs until both cameras end, or until SIGINT or SIGTERM, and then says on stderr what it counted.\n";
 
@@ -66,13 +81,18 @@ std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const
   }
 }
 
+/// The camera's numbers, with the way here that this source has.
+xeyes::CameraFacts facts_of(const std::string& given, xeyes::CameraFacts facts) {
+  // These two hand an image over as its exposure starts, whatever the real camera takes.
+  const std::int64_t at_once = -std::llround(facts.exposure_ms * 1e6);
+  if (given.starts_with("sim:") || given.starts_with("file:")) facts.image_delay = {at_once, at_once};
+  return facts;
+}
+
 std::unique_ptr<xeyes::Camera> camera(const std::string& given, xeyes::CameraFacts facts, xeyes::Clock& clock) {
   const std::size_t colon = given.find(':');
   const std::string kind = given.substr(0, colon), where = colon == std::string::npos ? "" : given.substr(colon + 1);
   if (where.empty()) throw std::invalid_argument(given + ": not sim:FILE, file:PATH or push:SOCKET");
-  // These two hand an image over as its exposure starts, whatever the real camera takes.
-  const std::int64_t at_once = -std::llround(facts.exposure_ms * 1e6);
-  if (kind == "sim" || kind == "file") facts.image_delay = {at_once, at_once};
   if (kind == "sim") {
     return std::make_unique<xeyes::SimCamera>(facts, all_images(where, facts), facts.rate_hz, xeyes::Faults{}, clock);
   }
@@ -146,25 +166,33 @@ std::uint64_t troubles(const xeyes::Tracker::Counts& counts) {
   return sum;
 }
 
-/// Where to record, if that was asked; all three places, or none.
+/// --storage's name and root.
+std::optional<std::pair<std::string, std::string>> storage(const std::map<std::string, std::string>& given) {
+  if (!given.contains("--storage")) return std::nullopt;
+  const std::string& text = given.at("--storage");
+  const std::size_t equals = text.find('=');
+  if (equals == std::string::npos) throw std::invalid_argument(text + ": not NAME=ROOT");
+  return std::pair{text.substr(0, equals), text.substr(equals + 1)};
+}
+
+/// Where to record from the start, if that was asked; all three places, or none.
 std::optional<xeyes::Places> places(const std::map<std::string, std::string>& given) {
   const auto is = [&](const char* name) { return given.contains(name) ? given.at(name) : std::string(); };
-  const std::string storage = is("--storage");
-  const std::size_t equals = storage.find('=');
   if (!given.contains("--record")) {
-    if (given.contains("--storage") || given.contains("--under") || given.contains("--video")) {
-      throw std::invalid_argument("--storage, --under and --video are for --record");
+    for (const char* const name : {"--under", "--video", "--session", "--animal"}) {
+      if (given.contains(name)) throw std::invalid_argument(std::string(name) + " is for --record");
     }
+    if (given.contains("--storage") && !given.contains("--control")) throw std::invalid_argument("--storage is for --record or --control");
     return std::nullopt;
   }
-  if (!storage.empty() && equals == std::string::npos) throw std::invalid_argument(storage + ": not NAME=ROOT");
-  const bool two = equals != std::string::npos;
-  return xeyes::Places{is("--record"), two ? storage.substr(0, equals) : "", two ? storage.substr(equals + 1) : "", is("--under")};
+  const auto [name, root] = storage(given).value_or(std::pair<std::string, std::string>{});
+  return xeyes::Places{is("--record"), name, root, is("--under"), is("--session"), is("--animal")};
 }
 
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given{{"--clock", "real"}};
-  const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video"};
+  const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video",
+                                    "--session", "--animal", "--control", "--pictures", "--lamp", "--lost-over"};
   for (std::size_t k = 1; k < args.size(); k += 2) {
     const std::string name = args[k];
     if (!names.contains(name) || k + 1 == args.size()) {
@@ -176,7 +204,8 @@ int run(std::span<char*> args) {
   const bool enough = given.contains("--left") && given.contains("--right") && given.contains("--settings") && given.contains("--to");
   const bool condensed = given.contains("--video") && given["--video"] == "condensed";
   const bool timed = given.contains("--time");
-  if (!enough || (given["--clock"] != "real" && given["--clock"] != "stepped") ||
+  const bool no_console = !given.contains("--control") && (given.contains("--pictures") || given.contains("--lamp") || given.contains("--lost-over"));
+  if (!enough || no_console || (given.contains("--lamp") && given["--lamp"] != "simulated") || (given["--clock"] != "real" && given["--clock"] != "stepped") ||
       (given.contains("--video") && given["--video"] != "full" && !condensed)) {
     std::fputs(kUsage, stderr);
     return 2;
@@ -187,55 +216,95 @@ int run(std::span<char*> args) {
   xeyes::SteppedClock stepped(1'000'000'000);  // not 0, which in a record means "not known"
   xeyes::Clock& clock = in_step ? static_cast<xeyes::Clock&>(stepped) : xeyes::real_clock();
 
-  xeyes::live::Message header;
-  header.version = version();
-  header.setup = setup.setup;
-  header.settings = setup.number;
-  const double rate_hz = setup.eyes[0].camera.rate_hz;
-  header.rate_hz = rate_hz <= 0xFFFF ? static_cast<std::uint16_t>(std::lround(rate_hz)) : 0;
-  std::array<xeyes::TrackedEye, 2> eyes;
-  for (std::size_t k = 0; k < 2; ++k) {
-    const xeyes::Setup::OneEye& one = setup.eyes[k];
-    header.um_per_px[k] = static_cast<float>(one.camera.um_per_px);
-    eyes[k] = {camera(given[k == 0 ? "--left" : "--right"], one.camera, clock), one.find, one.judge};
-    setup.eyes[k].camera = eyes[k].camera->facts();  // with the way here that this camera has, for the files
-  }
-  std::optional<xeyes::Recorder> recorder;  // before the tracker, so that it ends after it
-  if (const auto where = places(given)) {
-    recorder.emplace(*where, setup, condensed ? xeyes::Keep::condensed : xeyes::Keep::full, xeyes::RecordLimits{}, clock);
-  }
   std::random_device random;
-  const std::uint32_t first_run = std::uniform_int_distribution<std::uint32_t>(1)(random);
-  std::unique_ptr<xeyes::RigClock> rig;  // before the tracker, which reads it to its end
+  std::unique_ptr<xeyes::SimLamp> lamp;
+  if (given.contains("--lamp")) lamp = std::make_unique<xeyes::SimLamp>();
+
+  // The rig's answers go to the recording that is open when they come. It asks only while the control is there.
+  std::unique_ptr<xeyes::Control> control;
+  std::unique_ptr<xeyes::RigClock> rig;
   if (timed) {
-    std::function<void(const xeyes::TimeExchange&)> each;
-    if (recorder) each = [&recorder](const xeyes::TimeExchange& exchange) { recorder->exchange(exchange); };
-    rig = std::make_unique<xeyes::RigClock>(given["--time"], each);
+    rig = std::make_unique<xeyes::RigClock>(given["--time"], [&control](const xeyes::TimeExchange& one) { control->exchange(one); });
   }
-  xeyes::Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<xeyes::Sender>(given["--to"], header),
-                         first_run, {.in_step = in_step, .clock = clock, .rig_time = rig ? &rig->map() : nullptr,
-                                     .recorder = recorder ? &*recorder : nullptr});
+
+  xeyes::Control::Parts parts{.options = {.in_step = in_step, .clock = clock, .rig_time = rig ? &rig->map() : nullptr}};
+  for (std::size_t k = 0; k < 2; ++k) {  // with the way here that each camera has, for the files
+    setup.eyes[k].camera = facts_of(given[k == 0 ? "--left" : "--right"], setup.eyes[k].camera);
+  }
+  const double first_rate = setup.eyes[0].camera.rate_hz;
+  std::uint32_t run = 0;
+  parts.setup = setup;
+  parts.make = [&](const xeyes::Setup& with, xeyes::Tracker::Options options) {
+    const double rate_hz = with.eyes[0].camera.rate_hz;
+    xeyes::live::Message header;
+    header.version = version();
+    header.setup = with.setup;
+    header.settings = with.number;
+    header.rate_hz = rate_hz <= 0xFFFF ? static_cast<std::uint16_t>(std::lround(rate_hz)) : 0;
+    std::array<xeyes::TrackedEye, 2> eyes;
+    for (std::size_t k = 0; k < 2; ++k) {
+      const xeyes::Setup::OneEye& one = with.eyes[k];
+      const std::string& source = given[k == 0 ? "--left" : "--right"];
+      if (rate_hz != first_rate && !source.starts_with("sim:")) {
+        throw xeyes::CameraError(source + " sends images at its own speed, which nothing here can change");
+      }
+      header.um_per_px[k] = static_cast<float>(one.camera.um_per_px);
+      eyes[k] = {camera(source, one.camera, clock), one.find, one.judge};
+    }
+    run = std::uniform_int_distribution<std::uint32_t>(1)(random);
+    return std::make_unique<xeyes::Tracker>(std::move(eyes[0]), std::move(eyes[1]),
+                                            std::make_unique<xeyes::Sender>(given["--to"], header), run, std::move(options));
+  };
+  parts.rig = rig.get();
+  parts.lamp = lamp.get();
+  parts.record = places(given);
+  parts.keep = condensed ? xeyes::Keep::condensed : xeyes::Keep::full;
+  if (const auto where = storage(given)) std::tie(parts.storage_name, parts.storage_root) = *where;
+  if (given.contains("--control")) parts.address = "tcp://" + given["--control"];
+  if (given.contains("--lost-over")) {
+    parts.window_s = std::strtod(given["--lost-over"].c_str(), nullptr);
+    if (!(parts.window_s >= 1 && parts.window_s <= 600)) throw std::invalid_argument("--lost-over is 1 to 600 seconds");
+  }
+  if (given.contains("--pictures")) parts.pictures = "tcp://" + given["--pictures"];
 
   std::signal(SIGINT, [](int) { asked_to_stop = 1; });
   std::signal(SIGTERM, [](int) { asked_to_stop = 1; });
+  control = std::make_unique<xeyes::Control>(std::move(parts));
+  struct Last {  // whatever happens, the rig's thread ends before what it calls, which ends before the map it reads
+    std::unique_ptr<xeyes::Control>& control;
+    xeyes::RigClock* rig;
+    ~Last() {
+      if (rig) rig->stop();
+      control.reset();
+    }
+  } last{control, rig.get()};
   if (rig) rig->start();
-  tracker.start();
-  std::fprintf(stderr, "xeyes-track %s: run %u, samples to %s\n", std::string(xeyes::version()).c_str(), first_run,
-               given["--to"].c_str());
-  std::fprintf(stderr, "xeyes-track: %s\n", recorder ? "recording" : "nothing is recorded");
-  const xeyes::Recorder* const written = recorder ? &*recorder : nullptr;
-  xeyes::SpaceState room = written ? written->space().state : xeyes::SpaceState::enough;
-  if (written) say(written->space());
+  std::fprintf(stderr, "xeyes-track %s: run %u, samples to %s\n", std::string(xeyes::version()).c_str(), run, given["--to"].c_str());
+  std::fprintf(stderr, "xeyes-track: %s\n", control->recorder() ? "recording" : "nothing is recorded");
+  if (given.contains("--control")) std::fprintf(stderr, "xeyes-track: answers at %s\n", control->address().c_str());
   if (!rig) std::fprintf(stderr, "xeyes-track: no --time: every sample says when its image came, on this PC's clock\n");
-  std::uint64_t said = 0, untrusted = 0, sent = 0;
+  std::uint64_t said = 0, untrusted = 0, sent = 0, recordings = 0;
+  xeyes::SpaceState room = xeyes::SpaceState::enough;
+  const auto say_room = [&] {  // of each recording as it begins, and again when it gives something up
+    const xeyes::Recorder* const written = control->recorder();
+    if (!written) return;
+    const xeyes::Space space = written->space();
+    if (control->recordings() == recordings && space.state <= room) return;
+    recordings = control->recordings(), room = space.state;
+    say(space);
+  };
+  say_room();
   bool trusted = false;
   for (bool over = false; !over;) {
     for (int tenth = 0; tenth < 10 && !over; ++tenth) {
-      over = tracker.wait(100ms);
-      if (asked_to_stop) tracker.stop();
+      control->serve(100ms);
+      if (asked_to_stop) control->tracker().stop();
+      // Someone who can be answered is still told that both cameras have ended.
+      over = control->tracker().wait(0ms) && (asked_to_stop || !given.contains("--control"));
     }
-    if (written && written->space().state > room) say(written->space()), room = written->space().state;
-    const auto counts = tracker.counts();
+    const auto counts = control->tracker().counts();
+    const xeyes::Recorder* const written = control->recorder();
+    say_room();
     if (rig && counts.send.sent != sent && (counts.untrusted == untrusted) != trusted) {
       trusted = !trusted;
       say_time(trusted, rig->counts(), counts);
@@ -250,22 +319,17 @@ int run(std::span<char*> args) {
     }
   }
   for (const auto& [eye, name] : {std::pair{Eye::left, "left"}, {Eye::right, "right"}}) {
-    std::fprintf(stderr, "xeyes-track: %s eye: %s\n", name, tracker.over(eye).value_or("").c_str());
+    std::fprintf(stderr, "xeyes-track: %s eye: %s\n", name, control->tracker().over(eye).value_or("").c_str());
   }
+  const xeyes::Tracker& tracker = control->tracker();
   say(tracker.counts());
   if (rig) {
     say_time(trusted, rig->counts(), tracker.counts());
     rig->stop();  // before the files are closed: its last answers belong in them
   }
-  bool whole = true;
-  if (recorder) {
-    recorder->close();
-    while (!recorder->wait(1s)) {
-    }
-    say(*recorder);
-    whole = recorder->closed();
-    if (!whole) std::fprintf(stderr, "xeyes-track: the recording did not end in order\n");
-  }
+  const bool whole = control->end();
+  if (const xeyes::Recorder* const written = control->recorder()) say(*written);
+  if (!whole) std::fprintf(stderr, "xeyes-track: the recording did not end in order\n");
   return tracker.lost(Eye::left) || tracker.lost(Eye::right) || !whole ? 1 : 0;
 }
 

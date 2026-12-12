@@ -68,6 +68,10 @@ class Finder {
   /// choose in the next picture.
   Found find(std::span<const std::uint8_t> image) noexcept;
 
+  /// Goes on where another finder of this eye stops: its last picture helps to choose in the next. In Python that is
+  /// `find`'s `previous`.
+  void follow(const Finder& other) noexcept;
+
  private:
   struct Work;
   std::unique_ptr<Work> work_;

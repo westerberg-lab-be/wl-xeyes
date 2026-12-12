@@ -16,6 +16,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../src/bytes.hpp"
@@ -250,6 +251,30 @@ TEST(Space, the_least_is_given_up_first) {
   }
   EXPECT_EQ(states, (std::vector{SpaceState::enough, SpaceState::low, SpaceState::condensed, SpaceState::no_video, SpaceState::no_patches}));
   EXPECT_EQ(drive(200 * kGb).calls_for(Keep::condensed), SpaceState::low) << "condensed already";
+}
+
+/// A drive that stands still as a recording ends keeps the recorder's own thread, never the recorder's owner.
+TEST(Space, a_drive_that_stands_still_does_not_keep_the_owner) {
+  const Folder folder;
+  std::atomic<bool> stands{false};
+  std::atomic<int> kept{0};
+  RecordLimits limits;
+  limits.free_bytes = [&](const std::string&) {
+    for (bool counted = false; stands; std::this_thread::sleep_for(1ms)) kept += !std::exchange(counted, true);
+    return std::uint64_t{1} << 50;
+  };
+  xeyes::Setup setup = plain_setup(100, 32, 32);
+  setup.space.look_s = 0.001;
+  SteppedClock clock(1'000'000'000);
+  Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
+  stands = true;
+  while (kept == 0) std::this_thread::sleep_for(1ms);
+  recorder.close();
+  EXPECT_FALSE(recorder.wait(300ms)) << "it has ended, and whoever takes it away now would wait for the drive";
+  stands = false;
+  for (int k = 0; k < 10 && !recorder.wait(1s); ++k) {
+  }
+  EXPECT_TRUE(recorder.closed());
 }
 
 /// A day of filling in a moment, through a real recorder: each step once, in order, with its reason, and the rows go on.

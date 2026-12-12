@@ -162,9 +162,10 @@ def _lines(path: Path) -> tuple[list[dict], list[str]]:
     return lines, wrong
 
 
-def open(folder: str | Path, storage: str | Path | None = None) -> Session:
+def open(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> Session:
     """The session in that `xeyes/` folder. `storage` is where the storage root that `live.json` names is on
-    this machine; without it there are measurements, and no patches or video. Raises `FormatError`."""
+    this machine; without it there are measurements, and no patches or video. **`session` is the id of the session it
+    should be:** files of another, or that name none, are then refused. Raises `FormatError`."""
     folder = Path(folder)
     try:
         about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
@@ -172,6 +173,8 @@ def open(folder: str | Path, storage: str | Path | None = None) -> Session:
         raise FormatError(f"{folder}: no session's live.json: {e}") from e
     if not isinstance(about, dict) or about.get("format") != FORMAT or about.get("version") != FORMAT_VERSION:
         raise FormatError(f"{folder}: not {FORMAT} version {FORMAT_VERSION}")
+    if session is not None and about.get("session") != session:
+        raise FormatError(f"{folder}: the files of session {about.get('session')}, not of {session}")
     return Session(folder, about, None if storage is None else Path(storage))
 
 

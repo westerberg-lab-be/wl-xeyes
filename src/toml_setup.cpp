@@ -85,7 +85,7 @@ Setup load_setup(const std::string& path) {
     const toml::node* node = file.get(name);
     if (!node) continue;
     const std::optional<double> value = node->is_number() ? node->value<double>() : std::nullopt;
-    if (!value || !(*value >= 0) || *value > 1e6) fail(path, std::string(name) + " is not a number from 0 up");
+    if (!value || !(*value >= 0) || *value > 1e6) fail(path, std::string(name) + " is not a number from 0 to 1000000");
     *number = *value;
   }
   if (space.condensed_part > 1) fail(path, "space_condensed_part is more than all of it");

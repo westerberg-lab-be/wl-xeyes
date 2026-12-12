@@ -45,6 +45,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 | The builder of the plan's Task 6, the recorded files | 2026-12-12 | The design; the plan; Tasks 1 to 5's code and reports; wl-xpreproc's answers (`docs/asks/wl-xpreproc.md`) and, in its repository, how it marks a session done and where it keeps one. None of the three files above, and no OpenIris page or repository | Wrote the files' format, what writes and reads them, and their golden sessions |
 | The builder of the plan's Task 7, the clocks | 2026-12-12 | The design; Tasks 1 to 5's code; RFC 5905; chrony.conf(5) 4.6 and clock_gettime(2) 6.19; search results and abstracts on keeping clocks together; wl-xcon's `gaze.py`, `run.py`, `welfare.py` and ADR-0009. None of the three files above; no OpenIris page or repository | Wrote the two clocks, the time messages, their contract and the tools that measure the cable. Changed nothing in the finder, the validity rules or the simulated eyes |
 | The builder of the plan's Task 8, writing at full rate and the copy to the lab's storage | 2026-12-12 | The design; Tasks 1 to 7's code; the zstd 1.5.7 release (its licenses, its headers and how it is built) and the licenses of backports.zstd 1.8.1. None of the three files above; no OpenIris page or repository; on the web only those two projects' releases | Wrote the packed form of the video, the copying, the recorder's room on the drives and the tools that measure them. Changed nothing in the finder, the validity rules or the simulated eyes |
+| The builder of the plan's Task 10, the commands, pictures, suggestions and mock-ups | 2026-12-12 | The design; the plan; Tasks 1 to 7's code and reports; wl-xcon's `web.py`, for how its pages look; the lab's style; libzmq's and cppzmq's own sources and headers. None of the three files above, and no OpenIris page or repository | Wrote the control, the pictures, the suggested settings and the mock-ups. Changed one line of the finder, in both languages: how exactly the pupil's edge is met beside its middle |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -100,6 +101,11 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | The camera's clock from the quickest arrivals, with the way here measured on the bench and stated as at least and at most | Ours | The plan's Task 7, 2026-12-12 |
 | Of two cameras the surer is used, and neither if they disagree | Ours | The plan's Task 7, 2026-12-12 |
 | Times never run backward: half speed until caught up, a new run past half a second | Ours; slowing a clock rather than setting it back is general practice (chrony, NTP) | The plan's Task 7, 2026-12-12 |
+| A lid ends short of the pupil's edge only by more than the edge's own inexactness there, which grows toward the pupil's side | Ours | The plan's Task 10, 2026-12-12 |
+| The commands, their answers and the small pictures (`docs/contracts/control.md`) | Ours, from the design's §3, §4.5, §5 and §6. ZeroMQ and msgpack as in wl-xcon. **Nothing here comes from OpenIris's messages** | The plan's Task 10, 2026-12-12 |
+| A change of settings holds for both eyes from one pulse on, made ready beforehand and taken up by the eyes' own threads | Ours, for the design's §3.4 | The plan's Task 10, 2026-12-12 |
+| Suggested settings: P4 looked for over a wide circle, its place learned from where it lay in most of the images, then limits set from how bright and how wide it was, each tried on the images and kept only if more are measured | Ours; `learn_p4_model` as in Task 3 | The plan's Task 10, 2026-12-12 |
+| Old settings are offered again when twice as many samples are lost | Ours, the design's §3.4 | The plan's Task 10, 2026-12-12 |
 
 ## Exposures
 None.

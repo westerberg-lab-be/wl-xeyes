@@ -3,19 +3,19 @@
 **Loopback on one machine: there was no cable and no second PC, so this says nothing of the rig and is never quoted for
 it.** It shows that the tool and the two ends work.
 
-| There and back | A time message, 32 bytes | Five samples, 728 bytes |
-|---|---|---|
-| Middle | 87.7 µs | 90.3 µs |
-| 99% | 157.5 µs | 141.1 µs |
-| 99.9% | 995.2 µs | 201.4 µs |
-| Longest | 6,392.3 µs | 1,136.8 µs |
+| There and back | UDP: a time message, 32 bytes | ZeroMQ: a time message, 32 bytes | UDP: five samples, 728 bytes | ZeroMQ: five samples, 728 bytes |
+|---|---|---|---|---|
+| Middle | 96.2 µs | 134.5 µs | 81.5 µs | 130.2 µs |
+| 99% | 127.3 µs | 207.3 µs | 149.9 µs | 200.5 µs |
+| 99.9% | 161.4 µs | 261.4 µs | 574.5 µs | 257.8 µs |
+| Longest | 258.5 µs | 1,265.5 µs | 15,401.4 µs | 941.2 µs |
 
-- **What:** plain UDP, from the program on one side to the program on the other and back, one at a time, 1000 a second.
-- **Counted:** 32 bytes: messages 30000, not back within 100 ms 0; 728 bytes: messages 30000, not back within 100 ms 0.
-- **ZeroMQ is not measured yet** (the plan's Task 10 brings it). Until then there is no comparison here to choose by.
+- **What:** from the program on one side to the program on the other and back, one at a time, 1000 a second. UDP is plain; ZeroMQ is
+  4.3.5 over TCP, `DEALER` to `ROUTER`.
+- **Counted:** UDP, 32 bytes: messages 30000, not back within 100 ms 0; ZeroMQ, 32 bytes: messages 30000, not back within 100 ms 0; UDP, 728 bytes: messages 30000, not back within 100 ms 0; ZeroMQ, 728 bytes: messages 30000, not back within 100 ms 0.
 - **Machine:** Apple M3 Max, 14 cores, Darwin arm64, nothing done to keep it quiet. Load over the last
-  minute: 4.9 before, 4.9 after.
-- **Build:** RelWithDebInfo, commit 8559c95 and the changes committed with this record. **Script:** `tools/measure_transport.py`. The numbers: `2026-12-12-transport.csv`.
+  minute: 9.2 before, 7.3 after.
+- **Build:** RelWithDebInfo, commit 8ac3396 and the changes committed with this record. **Script:** `tools/measure_transport.py`. The numbers: `2026-12-12-transport.csv`.
 
 ## What the two-PC run needs
 

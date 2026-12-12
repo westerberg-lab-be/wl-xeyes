@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+#include "at_one_pulse.hpp"
 #include "path.hpp"
 #include "xeyes/pair.hpp"
 
@@ -26,6 +27,7 @@ struct Came {
   std::int64_t at_ns = 0;
   std::uint32_t start = 0;  // how many times that camera's pulse count had started over
   std::uint64_t place = Recorder::kNoPlace;  // in the video
+  std::uint16_t recording = 0;               // which one it is for, if any
   std::optional<CameraClock::Middle> middle;  // of its exposure, ours, if it can be told
 };
 
@@ -37,17 +39,38 @@ struct Measured {
   std::uint32_t start = 0;
   live::Barcode barcode = live::Barcode::unknown;
   live::EyeSample sample;
+  std::uint16_t settings = 0, recording = 0;  // which it was found with, and which it is for
   // For the files only: what the numbers above were made of.
   ImageHeader header;
   Found found;
   Patches patches;
 };
 
+/// Whether that change came before the one a thread has gone over to.
+bool older(std::uint16_t change, const std::atomic<std::uint32_t>& at) {
+  return static_cast<std::int16_t>(change - static_cast<std::uint16_t>(at.load(std::memory_order_relaxed))) < 0;
+}
+
 /// Another run's number, never 0. The same one every time after the same one.
 std::uint32_t next_run(std::uint32_t run) {
   run = run * 1664525U + 1013904223U;
   return run != 0 ? run : 1;
 }
+
+/// How far each thread has gone over, of the settings' changes and the recording's. Read by the thread that makes them.
+struct GoneOver {
+  static constexpr std::uint32_t kAll = 0xFFFFFFFF;  // it has ended
+  std::atomic<std::uint32_t> settings{0}, recording{0};
+
+  void end() noexcept {
+    settings.store(kAll, std::memory_order_release);
+    recording.store(kAll, std::memory_order_release);
+  }
+  static bool is(const std::atomic<std::uint32_t>& one, std::uint16_t change) noexcept {
+    const std::uint32_t at = one.load(std::memory_order_acquire);
+    return at == kAll || at == change;
+  }
+};
 
 std::size_t bytes_of(const CameraFacts& facts) { return static_cast<std::size_t>(facts.width * facts.height); }
 
@@ -71,6 +94,7 @@ struct Tracker::Path {
     Finder finder;
     Judge judge;
     CameraClock clock;  // the receiving thread's
+    GoneOver receiver_at, finder_at;
 
     // From the receiving thread to the finding one, and from both to the pairing one.
     Newest newest;
@@ -84,8 +108,8 @@ struct Tracker::Path {
     std::uint64_t taken = 0;
     std::atomic<std::uint64_t> done{0};
 
-    // The pairing thread's: how far this count's starts are behind the shared one, and since how many images.
-    std::uint32_t ahead = 0;
+    // The pairing thread's to set: how far this count's starts are behind the shared one, and since how many images.
+    std::atomic<std::uint32_t> ahead{0};
     std::size_t apart = 0;
     // And the middles of its last exposures, each at its pulse's place.
     struct Exposed {
@@ -95,6 +119,7 @@ struct Tracker::Path {
     std::array<Exposed, kOnTheWay> exposed{};
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
+    std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
     std::string_view why;  // set before `received_all`
     bool lost = false;
     std::thread receiving, finding;
@@ -109,15 +134,23 @@ struct Tracker::Path {
       throw std::invalid_argument("the two cameras are set to different rates, and share one pulse");
     }
     sender->new_run(run);
+    said_run.store(run);
+    numbers[0].store(sender->header().settings);
+    recorders[0].store(options.recorder);
   }
 
   Side& side(Eye eye) noexcept { return sides[eye == Eye::right ? 1 : 0]; }
   bool in_step() const noexcept { return options.in_step; }
-  Recorder* recorder() const noexcept { return options.recorder; }
+  /// What an image, a measurement or a sample that comes after that change is written to.
+  Recorder* recorder(std::uint16_t change) const noexcept { return recorders[change % 2].load(std::memory_order_acquire); }
 
   void receive(Side& side) noexcept;
   void find(Side& side) noexcept;
   void pair() noexcept;
+  void go_over(Side& side, std::uint16_t change) noexcept;
+  void without_images(Side& side) noexcept;
+  bool settings_settled() const noexcept;
+  bool recording_settled() const noexcept;
 
   // The pairing thread's own.
   void take(Side& side, const Came& came) noexcept;
@@ -126,6 +159,7 @@ struct Tracker::Path {
   void send(std::optional<live::Sample> sample) noexcept;
   std::optional<CameraClock::Middle> middle(std::uint64_t pulse) noexcept;
   void new_run() noexcept;
+  void told(const live::Sample& sample, std::int64_t now) noexcept;
 
   std::array<Side, 2> sides;
   const std::unique_ptr<Sender> sender;
@@ -133,7 +167,24 @@ struct Tracker::Path {
   const Options options;
   Wake for_pair, for_owner;
   std::atomic<bool> armed{false}, stopping{false}, finished{false};
-  std::atomic<std::uint64_t> new_runs{0}, new_times{0}, untrusted{0}, apart{0};
+  std::atomic<std::uint64_t> new_runs{0}, new_times{0}, untrusted{0}, apart{0}, without_sample{0};
+  std::atomic<std::uint64_t> said_pulse{0};
+  std::atomic<std::int64_t> said_at{0};
+  std::atomic<std::uint32_t> said_error{live::kErrorUnknown}, said_run{0};
+  std::atomic<std::uint8_t> said_flags{0};
+
+  // What changes while it runs. The thread that makes a change fills `coming` while nobody reads it, and then makes the
+  // change; each finding thread trades its finder for the one there.
+  AtOnePulse settings_change, recording_change;
+  struct Coming {
+    std::array<std::optional<Finder>, 2> finder;
+    std::array<Limits, 2> judge;
+  } coming;
+  std::array<std::atomic<std::uint32_t>, 2> numbers{};  // of the settings, the newest and the one before
+  std::array<std::atomic<Recorder*>, 2> recorders{};    // likewise
+  GoneOver pairing_at;
+  std::uint16_t sent_settings = 0;  // the pairing thread's: which change the last sample came after
+
   std::thread pairing;
 
   Pair pairs;
@@ -152,13 +203,15 @@ void Tracker::Path::receive(Side& side) noexcept {
       side.for_receiver.wait();
       continue;
     }
-    if (in_step() && recorder() && recorder()->behind()) {  // a simulation can be faster than any disk
+    Recorder* const behind = in_step() ? recorder(static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed))) : nullptr;
+    if (behind && behind->behind()) {  // a simulation can be faster than any disk
       side.for_receiver.wait(1'000'000);
       continue;
     }
     const std::int64_t asked = options.clock.now();
     const Next next = side.camera->next(kPatience);
     if (std::holds_alternative<Waited>(next)) {
+      without_images(side);
       if (in_step() && options.clock.now() != asked) {  // a simulated camera moves the clock by waiting
         side.quiet_until.store(options.clock.now(), std::memory_order_release);
         for_pair.call();
@@ -174,13 +227,25 @@ void Tracker::Path::receive(Side& side) noexcept {
     }
     ImageHeader header = image->header;
     header.eye = side.eye;
-    const std::uint64_t place = recorder() ? recorder()->image(side.eye, header, image->pixels) : Recorder::kNoPlace;
-    if (last == header.pulse) {  // a counter that stands still tells no two images apart
+    const bool same = last == header.pulse;
+    if (last && header.pulse < *last) ++starts;
+    const AtOnePulse::Place at = AtOnePulse::place(starts + side.ahead.load(std::memory_order_relaxed), header.pulse);
+    const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
+    if (older(settings, side.receiver_at.settings) || older(recording, side.receiver_at.recording)) {
+      // It comes so long after the other eye's that this one had gone over without it. There is no going back.
+      side.passed_over.fetch_add(1, std::memory_order_relaxed);
+      side.images.fetch_add(1, std::memory_order_release);
+      continue;
+    }
+    side.receiver_at.settings.store(settings, std::memory_order_release);
+    side.receiver_at.recording.store(recording, std::memory_order_release);
+    Recorder* const to = recorder(recording);
+    const std::uint64_t place = to ? to->image(side.eye, header, image->pixels) : Recorder::kNoPlace;
+    if (same) {  // a counter that stands still tells no two images apart
       side.repeated.fetch_add(1, std::memory_order_relaxed);
       side.images.fetch_add(1, std::memory_order_release);
       continue;
     }
-    if (last && header.pulse < *last) ++starts;
     last = header.pulse;
     if (in_step()) options.clock.wait_until(header.arrived_ns);
 
@@ -188,11 +253,12 @@ void Tracker::Path::receive(Side& side) noexcept {
     std::copy(image->pixels.begin(), image->pixels.end(), copy.pixels.begin());
     copy.header = header;
     copy.start = starts;
+    copy.settings = settings, copy.recording = recording;
     side.clock.image(header.camera_ns, header.exposure_ns, header.arrived_ns);
     // Full, the pairing thread has stood still for 64 images: that this one came is then not known there.
-    const bool told = side.came.put({header, in_step() ? header.arrived_ns : options.clock.now(), starts, place,
+    const bool told = side.came.put({header, in_step() ? header.arrived_ns : options.clock.now(), starts, place, recording,
                                      side.clock.middle(header.camera_ns, header.exposure_ns)});
-    if (!told && recorder()) recorder()->not_noted();
+    if (!told && to) to->not_noted();
     if (side.newest.give()) side.passed_over.fetch_add(1, std::memory_order_relaxed);
     side.images.fetch_add(1, std::memory_order_release);  // last, so one that is counted is on its way
     ++given;
@@ -201,20 +267,49 @@ void Tracker::Path::receive(Side& side) noexcept {
   }
   if (side.why.empty()) side.why = "stopped";
   side.camera->stop();
+  side.receiver_at.end();
   side.received_all.store(true, std::memory_order_release);
   side.for_finder.call();
+}
+
+/// No image for a tenth of a second: this camera goes over to a change whose pulse the other has reached, or which only
+/// waits for the next image. Else a camera that stands still would hold up the end of a recording.
+void Tracker::Path::without_images(Side& side) noexcept {
+  side.receiver_at.settings.store(settings_change.without_images(), std::memory_order_release);
+  side.receiver_at.recording.store(recording_change.without_images(), std::memory_order_release);
+  side.for_finder.call();
+}
+
+/// The finding thread's: the settings that came with this change, if it has not got them yet.
+void Tracker::Path::go_over(Side& side, std::uint16_t change) noexcept {
+  if (side.finder_at.settings.load(std::memory_order_relaxed) == change) return;
+  const std::size_t k = side.eye == Eye::right;
+  coming.finder[k]->follow(side.finder);
+  std::swap(*coming.finder[k], side.finder);
+  side.judge.change(coming.judge[k]);
+  side.finder_at.settings.store(change, std::memory_order_release);
 }
 
 void Tracker::Path::find(Side& side) noexcept {
   for (;;) {
     const bool last = side.received_all.load(std::memory_order_acquire);  // before looking, so none is missed
+    const std::uint32_t settings = side.receiver_at.settings.load(std::memory_order_acquire);
+    const std::uint32_t recording = side.receiver_at.recording.load(std::memory_order_acquire);
     const Copy* copy = side.newest.take();
     if (!copy) {
       if (last) break;
+      if (settings != GoneOver::kAll) {  // every image from before has been looked at, or passed over
+        go_over(side, static_cast<std::uint16_t>(settings));
+        side.finder_at.recording.store(recording, std::memory_order_release);
+        for_pair.call();
+      }
       side.for_finder.wait();
       continue;
     }
     const ImageHeader& header = copy->header;
+    go_over(side, copy->settings);
+    side.finder_at.recording.store(copy->recording, std::memory_order_release);
+    Recorder* const to = recorder(copy->recording);
     if (options.before_finding) options.before_finding(header.eye, header.pulse);
     Measured out;
     out.pulse = header.pulse;
@@ -223,7 +318,8 @@ void Tracker::Path::find(Side& side) noexcept {
     out.barcode = header.barcode;
     out.found = side.finder.find(copy->pixels);
     out.sample = side.judge.judge(out.found, side.um_per_px, header.pulse);
-    if (recorder()) {
+    out.settings = copy->settings, out.recording = copy->recording;
+    if (to) {
       out.header = header;
       cut(out.patches, copy->pixels, header.width, header.height, out.found);
     }
@@ -232,16 +328,25 @@ void Tracker::Path::find(Side& side) noexcept {
     if (options.after_finding) options.after_finding(header);
     if (!side.measured.put(out)) {
       side.too_late.fetch_add(1, std::memory_order_relaxed);
-      if (recorder()) recorder()->not_noted();
+      if (to) to->not_noted();
     }
     for_pair.call();
+    if (options.look) options.look(header, copy->pixels, out.found, out.sample);
   }
+  side.finder_at.end();
   side.found_all.store(true, std::memory_order_release);
   for_pair.call();
 }
 
 void Tracker::Path::pair() noexcept {
   for (;;) {
+    // Looked at before the queues: where both eyes have gone over, nothing from before can still be put there.
+    const std::uint16_t settings = settings_change.changes(), recording = recording_change.changes();
+    bool to_settings = true, to_recording = true;
+    for (const Side& side : sides) {
+      to_settings &= GoneOver::is(side.receiver_at.settings, settings) && GoneOver::is(side.finder_at.settings, settings);
+      to_recording &= GoneOver::is(side.receiver_at.recording, recording) && GoneOver::is(side.finder_at.recording, recording);
+    }
     // Looked at from the last to happen to the first, so whatever came before what is seen is seen too.
     const std::array<bool, 2> over{sides[0].found_all.load(std::memory_order_acquire),
                                    sides[1].found_all.load(std::memory_order_acquire)};
@@ -279,12 +384,17 @@ void Tracker::Path::pair() noexcept {
     }
     if (over[0] && over[1]) break;
     const std::optional<std::int64_t> due = pairs.due();
+    if (!due) {  // and no sample waits here that belongs before it
+      if (to_settings) pairing_at.settings.store(settings, std::memory_order_release);
+      if (to_recording) pairing_at.recording.store(recording, std::memory_order_release);
+    }
     if (due && !in_step()) {
       for_pair.wait(*due - now_ns);
     } else {
       for_pair.wait();
     }
   }
+  pairing_at.end();
   finished.store(true, std::memory_order_release);
   for_owner.call();
 }
@@ -292,7 +402,7 @@ void Tracker::Path::pair() noexcept {
 void Tracker::Path::take(Side& side, const Came& came) noexcept {
   const std::uint32_t of = came.start + side.ahead;
   if (of > start) start_over(of);
-  if (recorder()) recorder()->came(side.eye, came.header, came.place, {of, of == start ? run : 0});
+  if (Recorder* const to = recorder(came.recording)) to->came(side.eye, came.header, came.place, {of, of == start ? run : 0});
   if (of != start) return;
   pairs.arrived(side.eye, came.header.pulse);
   side.exposed[came.header.pulse % side.exposed.size()] = {came.header.pulse, came.middle};
@@ -301,6 +411,11 @@ void Tracker::Path::take(Side& side, const Came& came) noexcept {
 
 void Tracker::Path::take(Side& side, const Measured& measured) noexcept {
   ++side.taken;
+  Recorder* const to = recorder(measured.recording);
+  const auto not_paired = [&] {
+    side.too_late.fetch_add(1, std::memory_order_relaxed);
+    if (to) to->measured(side.eye, measured.header, {measured.start + side.ahead, 0}, measured.found, measured.sample, measured.patches);
+  };
   if (measured.start + side.ahead == start) {
     side.apart = 0;
   } else if (++side.apart > kOnTheWay) {
@@ -308,14 +423,12 @@ void Tracker::Path::take(Side& side, const Measured& measured) noexcept {
     // other camera slipped alone. Believed again, or one bad count would cost this eye for good.
     side.ahead = start - measured.start;
   } else {
-    side.too_late.fetch_add(1, std::memory_order_relaxed);
-    if (recorder()) {
-      recorder()->measured(side.eye, measured.header, {measured.start + side.ahead, 0}, measured.found, measured.sample, measured.patches);
-    }
-    return;
+    return not_paired();
   }
+  // Found with other settings than its sample will say: a count that was believed again in between. Never sent.
+  if (measured.settings != settings_change.of(AtOnePulse::place(start, measured.pulse))) return not_paired();
   // Before its sample, so that the row knows what the sample was made of; and too late for one, all the same.
-  if (recorder()) recorder()->measured(side.eye, measured.header, {start, run}, measured.found, measured.sample, measured.patches);
+  if (to) to->measured(side.eye, measured.header, {start, run}, measured.found, measured.sample, measured.patches);
   const std::array<std::uint64_t, 2> before{pairs.late(Eye::left), pairs.late(Eye::right)};
   send(pairs.offer(side.eye, measured.pulse, measured.mid_ns, measured.sample, measured.ready_ns, measured.barcode));
   for (std::size_t eye = 0; eye < 2; ++eye) {
@@ -385,12 +498,43 @@ void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   }
   if (!(sample->flags & live::kClockTrusted)) untrusted.fetch_add(1, std::memory_order_relaxed);
   const std::int64_t at = std::max(sent.ns, mid.ns);
+  const AtOnePulse::Place place = AtOnePulse::place(start, sample->pulse);
+  if (const std::uint16_t change = settings_change.of(place); change != sent_settings) {
+    sent_settings = change;
+    sender->new_settings(numbers[change % 2].load(std::memory_order_acquire));
+  }
   const std::uint64_t refused = sender->counts().refused;
   const bool went = sender->send(*sample, at);
-  if (!recorder()) return;
+  told(*sample, now);
+  Recorder* const to = recorder(recording_change.of(place));
+  if (!to) return;
   const Sent became = went ? Sent::sent : sender->counts().refused > refused ? Sent::refused : Sent::not_taken;
-  recorder()->sample(*sample, {start, run}, sender->header().settings,
+  to->sample(*sample, {start, run}, sender->header().settings,
                      {.sent_ns = at, .at_ns = exposed ? exposed->ns : arrived, .sent_pc_ns = now, .middle = ours}, became);
+}
+
+/// For whoever asks how it goes.
+void Tracker::Path::told(const live::Sample& sample, std::int64_t now) noexcept {
+  for (const auto& [side, eye] : {std::pair{&sides[0], &sample.left}, {&sides[1], &sample.right}}) {
+    side->fine[static_cast<std::size_t>(eye->fine_mark)].fetch_add(1, std::memory_order_relaxed);
+    side->coarse[static_cast<std::size_t>(eye->coarse_mark)].fetch_add(1, std::memory_order_relaxed);
+  }
+  without_sample.fetch_add(sample.gap, std::memory_order_relaxed);
+  said_pulse.store(sample.pulse, std::memory_order_relaxed);
+  said_at.store(now, std::memory_order_relaxed);
+  said_error.store(sample.error_ns, std::memory_order_relaxed);
+  said_flags.store(sample.flags, std::memory_order_relaxed);
+  said_run.store(run, std::memory_order_relaxed);
+}
+
+bool Tracker::Path::settings_settled() const noexcept {
+  const std::uint16_t change = settings_change.changes();
+  return GoneOver::is(sides[0].finder_at.settings, change) && GoneOver::is(sides[1].finder_at.settings, change) &&
+         GoneOver::is(pairing_at.settings, change);
+}
+
+bool Tracker::Path::recording_settled() const noexcept {
+  return GoneOver::is(pairing_at.recording, recording_change.changes());  // it goes last
 }
 
 Tracker::Tracker(TrackedEye left, TrackedEye right, std::unique_ptr<Sender> sender, std::uint32_t run, Options options)
@@ -429,17 +573,51 @@ bool Tracker::wait(std::chrono::nanoseconds longest) noexcept {
   return path_->finished.load(std::memory_order_acquire);
 }
 
+std::optional<std::uint64_t> Tracker::change(const Change& to, std::optional<std::uint64_t> after) {
+  Path& path = *path_;
+  if (!path.settings_settled()) return std::nullopt;
+  std::array<std::optional<Finder>, 2> made;
+  for (std::size_t k = 0; k < 2; ++k) {
+    const CameraFacts& camera = path.sides[k].camera->facts();
+    made[k].emplace(to.find[k], static_cast<int>(camera.width), static_cast<int>(camera.height), static_cast<float>(camera.um_per_px));
+    (void)Judge(to.judge[k], camera.rate_hz);  // throws for what it cannot use
+  }
+  path.coming.finder = std::move(made);
+  path.coming.judge = to.judge;
+  path.numbers[(path.settings_change.changes() + 1) % 2].store(to.number, std::memory_order_release);
+  const auto start = static_cast<std::uint32_t>(path.settings_change.newest() / AtOnePulse::kPulses);
+  const auto from = path.settings_change.change(after ? AtOnePulse::place(start, std::min(*after, AtOnePulse::kPulses) + 1) : 0);
+  if (!from) throw std::invalid_argument("the pulse count is too high for a change");
+  return AtOnePulse::pulse(*from);
+}
+
+std::optional<std::uint64_t> Tracker::record(Recorder* to) noexcept {
+  Path& path = *path_;
+  if (!path.recording_settled()) return std::nullopt;
+  path.recorders[(path.recording_change.changes() + 1) % 2].store(to, std::memory_order_release);
+  const auto from = path.recording_change.change(0);
+  return from ? std::optional(AtOnePulse::pulse(*from)) : std::nullopt;
+}
+
+bool Tracker::has_room() const noexcept { return path_->recording_change.newest() + 1 < AtOnePulse::kLast; }
+
+bool Tracker::settled() noexcept { return path_->settings_settled() && path_->recording_settled(); }
+
 Tracker::Counts Tracker::counts() const noexcept {
   Counts counts;
   for (std::size_t eye = 0; eye < 2; ++eye) {
     const Path::Side& side = path_->sides[eye];
     counts.eyes[eye] = {side.images, side.passed_over + side.too_late, side.repeated};
+    std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
+    std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
   }
   counts.send = path_->sender->counts();
   counts.new_runs = path_->new_runs;
   counts.new_times = path_->new_times;
   counts.untrusted = path_->untrusted;
   counts.apart = path_->apart;
+  counts.without_sample = path_->without_sample;
+  counts.now = {path_->said_pulse, path_->said_at, path_->said_error, path_->said_run, path_->said_flags};
   return counts;
 }
 

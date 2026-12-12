@@ -127,6 +127,20 @@ TEST(Sender, ANewRunLeavesTheOldOnesSamplesBehind) {
   EXPECT_EQ(pulses(*message), Pulses{3});
 }
 
+TEST(Sender, NewSettingsComeWithoutSamplesFromBefore) {
+  SocketPair ends;
+  Sender sender(ends.give(), header());
+  sender.send(pulse(1), 1), sender.send(pulse(2), 2);
+  sender.new_settings(9);
+  EXPECT_TRUE(sender.send(pulse(3), 3));
+  ends.take(), ends.take();
+  const auto after = ends.take();
+  ASSERT_TRUE(after);
+  EXPECT_EQ(after->settings, 9U);
+  EXPECT_EQ(after->run, 6U);
+  EXPECT_EQ(pulses(*after), Pulses{3});
+}
+
 TEST(Sender, SendsByUdpToItsAddress) {
   UdpEnd listener;
   for (const std::string host : {"127.0.0.1", "localhost"}) {

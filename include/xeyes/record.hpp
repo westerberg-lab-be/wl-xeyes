@@ -36,6 +36,8 @@ struct Places {
   std::string storage_name;  ///< what the files call the storage root. Its place on this PC is in no file
   std::string storage_root;  ///< that root here. It must be there: a drive that is not mounted is not made up
   std::string storage_path;  ///< this session's own folder under that root
+  std::string session_id = {};  ///< as whoever runs the session calls it: a folder copied to the wrong place then shows. Empty: not stated
+  std::string animal = {};      ///< likewise
 };
 
 struct RecordLimits {
@@ -110,7 +112,8 @@ class Recorder {
   };
 
   /// Makes both folders and opens the files. Throws `RecordError` if it cannot, and **if a session is there
-  /// already, closed or not**: a file once left is never opened to write again.
+  /// already, closed or not**: a file once left is never opened to write again. One that could not begin leaves nothing
+  /// behind, so that the same can be tried again.
   /// `clock` is the program's, on which every `arrived_ns` is. `lab` left out is `lab_time(clock)`; it is called from
   /// several threads.
   Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits = {}, Clock& clock = real_clock(),
@@ -161,12 +164,14 @@ class Recorder {
     double value = kNotFound;
     Eye eye = Eye::not_stated;
     std::optional<std::uint64_t> pulse = std::nullopt;  ///< left out: the newest row's
+    std::string_view who = {};             ///< a person, if one did it
   };
   /// Whether there was room for it: 64 bytes of name, 400 of words.
   bool event(const Note& note) noexcept;
-  /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for.
+  /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for,
+  /// `number` what the rows call the settings from there on.
   bool setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
-               std::optional<std::uint64_t> pulse = std::nullopt) noexcept;
+               std::optional<std::uint64_t> pulse = std::nullopt, std::optional<std::uint32_t> number = std::nullopt) noexcept;
   /// From now on condensed. False if there was no room to say so; ask again.
   bool condense(std::string_view who) noexcept;
   /// Never back: false, and an event says that it was asked.
@@ -183,6 +188,11 @@ class Recorder {
   bool closed() const noexcept;
 
   Counts counts() const noexcept;
+  /// What is kept from now on, whether a person let the rest go or the recorder itself did.
+  struct Kept {
+    bool video = true, condensed = false, patches = true;
+  };
+  Kept kept() const noexcept;
   /// What cannot be written now and why, for a person; empty when all is well.
   std::string trouble() const;
   /// How long the drives last, as they were last looked at; and at once, before anything is recorded.

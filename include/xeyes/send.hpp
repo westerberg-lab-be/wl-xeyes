@@ -36,6 +36,9 @@ class Sender {
   /// The pulse count has started over: a new run number, and nothing from before goes along.
   void new_run(std::uint32_t run) noexcept;
 
+  /// Other settings from the next sample on. One message has one settings number, so nothing from before goes along.
+  void new_settings(std::uint32_t number) noexcept;
+
   /// What every message starts with. For the thread that sends.
   const live::Message& header() const noexcept { return message_; }
 

@@ -87,3 +87,26 @@ about 30 lines and may be copied. What was read there first: `gaze.py`, `run.py`
    new run.
 
 If the answers stop, the samples go on, and say so after 2 s. So this can be built after part 1.
+
+## 4. The commands, the small pictures and the eye pages (the design's §3 and §6)
+
+Not sent yet. [The contract](../contracts/control.md), judged by the golden pairs in `tests/golden/control-v1/`. The pages are drawn as mock-ups
+in `docs/mockups/` (open `always.html` in a browser): **the PI judges them first**, and what is built then is what was agreed. What was read there
+first: `web.py`, for how its pages look and are built, on 2026-12-12.
+
+1. **Send `apply` at the end of every trial, before the next one starts**, with the last pulse of the trial as `pulse`. Without it no change of a
+   setting ever happens, and it is what keeps one from happening inside a trial. Not in a trial loop: it waits for an answer.
+2. **Open with the session's own id.** `open` gets the session's `xeyes/` folder, the session's id, the animal's, and the name of a person. The files
+   carry them, so a folder copied to the wrong place is caught.
+3. **Ask `state` once a second, from a process that draws nothing for the animal**, and show `warnings` as they are. Show a refusal's `why` as it is too.
+4. **A person's act stays one.** `accept` and `open` carry the name of who clicked. `person_at_rig`, for a move of a camera, is true only for a
+   confirmation of that one move. "automatic" is refused as a name.
+5. **The lamp's levels are `facts`' list, as a choice.** No field to type in, no slider. The level is welfare item 2.
+6. **Draw the small pictures from `left/small` and `right/small`**, and subscribe to a full one only while it is enlarged.
+7. **Build from `facts`' `settings`** the page of all settings: each has its name, meaning, unit, limits and step.
+8. **What the pages need that is not ours to give:** which dots each signal covered and the warning about a task's targets (wl-xcon's own
+   calibration and task); false starts of the quick saccade rule (part 2 above); the history of the daily check and the date of the light meter
+   (wl-xcon keeps them: `check` gives today's numbers only).
+9. **What is drawn there and not built here yet:** the hours of video left and the files waiting for the lab's storage (the plan's Task 8); running,
+   restarting, stopped (Task 11); the trembling of gaze and the model eye's check, which need a calibration and the motor; a planned length of a
+   session, which is the console's to compare. `state` says null, or `check` refuses, until then.

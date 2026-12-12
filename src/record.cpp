@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <random>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -87,6 +88,7 @@ struct NoteWord {
   double value = kNotFound;
   Eye eye = Eye::not_stated;
   std::optional<std::uint64_t> pulse;
+  std::optional<std::uint32_t> number;  // of the settings
   std::int64_t at_ns = 0;
 };
 
@@ -395,7 +397,10 @@ class Drives {
       }
     });
   }
-  ~Drives() {
+  ~Drives() { stop(); }
+  /// Waits for a look that is under way, however long the drive takes: for the recorder's own thread.
+  void stop() {
+    if (!thread_.joinable()) return;
     over_ = true;
     stop_.call();
     thread_.join();
@@ -571,6 +576,7 @@ Json eye_of(const Setup::OneEye& eye) {
 }
 
 Json or_null(const auto& value) { return value ? Json(*value) : Json(nullptr); }
+Json text_or_null(const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); }
 
 std::string drawn_at_random() {
   std::random_device random;
@@ -579,7 +585,7 @@ std::string drawn_at_random() {
   return text.data();
 }
 
-/// Both folders, made or found empty; or why not, with nothing made.
+/// Both folders, found empty or not there yet, and neither made; or why not.
 std::pair<fs::path, fs::path> folders(const Places& p) {
   const auto no = [](const std::string& why) { throw RecordError(why); };
   if (p.session.empty()) no("no folder for the session's rows");
@@ -602,18 +608,48 @@ std::pair<fs::path, fs::path> folders(const Places& p) {
       no(folder.string() + ": something is there already, and a session's files are never written twice");
     }
   }
-  fs::create_directories(session);
-  fs::create_directories(storage / "video");
   return {session, storage};
 }
 
-std::pair<fs::path, fs::path> made(const Places& places) {
-  try {
-    return folders(places);
-  } catch (const fs::filesystem_error& e) {
-    throw RecordError(e.what());
+/// Both folders, made. **Unless the recording begins, what was made is taken away again**, and only that: an empty folder, or one that was
+/// there before, is nobody's recording, and would keep the next try out.
+class Folders {
+ public:
+  explicit Folders(const Places& places) {
+    try {
+      std::tie(session, storage) = folders(places);
+      make(session);
+      make(storage);
+      make(storage / "video");
+    } catch (const fs::filesystem_error& e) {
+      undo();
+      throw RecordError(e.what());
+    }
   }
-}
+  ~Folders() {
+    if (!kept_) undo();
+  }
+  Folders(const Folders&) = delete;
+  Folders& operator=(const Folders&) = delete;
+  void keep() noexcept { kept_ = true; }
+
+  fs::path session, storage;
+
+ private:
+  void make(const fs::path& folder) {
+    const std::size_t before = made_.size();
+    for (fs::path at = folder; !at.empty() && !fs::exists(at); at = at.parent_path()) made_.push_back(at);
+    std::reverse(made_.begin() + static_cast<std::ptrdiff_t>(before), made_.end());  // the outermost first
+    fs::create_directories(folder);
+  }
+  void undo() noexcept {
+    std::error_code ignored;
+    for (; !made_.empty(); made_.pop_back()) fs::remove(made_.back(), ignored);  // which removes no folder that holds anything
+  }
+
+  std::vector<fs::path> made_;
+  bool kept_ = false;
+};
 
 }  // namespace
 
@@ -650,15 +686,15 @@ struct Recorder::Work final : RowsTell {
         clock(its_clock),
         lab(its_lab ? std::move(its_lab) : lab_time(its_clock)),
         rate_hz(setup.eyes[0].camera.rate_hz),
-        folder(made(places)),
+        folder(places),
         root_held(held_by_recorder(places.storage_root)),
-        held(held_by_recorder(folder.second)),
+        held(held_by_recorder(folder.storage)),
         id(drawn_at_random()),
-        live_bin(folder.first, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
-        events(folder.first, "events.jsonl", 0, kLinesRoom, limits.retry_s),
-        settings(folder.first, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
-        exchanges(folder.first, "exchanges.bin", bytes_of_row<ExchangeRow>(), kExchangesRoom, limits.retry_s),
-        patches(folder.second, "patches.bin", bytes_of_row<PatchRow>(), kPatchesRoom, limits.retry_s),
+        live_bin(folder.session, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
+        events(folder.session, "events.jsonl", 0, kLinesRoom, limits.retry_s),
+        settings(folder.session, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
+        exchanges(folder.session, "exchanges.bin", bytes_of_row<ExchangeRow>(), kExchangesRoom, limits.retry_s),
+        patches(folder.storage, "patches.bin", bytes_of_row<PatchRow>(), kPatchesRoom, limits.retry_s),
         left(plan(Eye::left, setup)),
         right(plan(Eye::right, setup)),
         rows(rate_hz, limits, lab, *this),
@@ -666,19 +702,30 @@ struct Recorder::Work final : RowsTell {
         space_limits(setup.space),
         needs(needed(setup)),
         condensed_ns(keep == Keep::condensed ? clock.now() : kNotYet),
-        drives({folder.second.string(), folder.first.string()}, limits, setup.space.look_s) {
-    describe(places, setup, keep);
+        drives({folder.storage.string(), folder.session.string()}, limits, setup.space.look_s) {
+    try {
+      describe(places, setup, keep);
+    } catch (...) {  // both folders' logs were made by this recorder, so nobody else has these names in them
+      std::error_code ignored;
+      for (const fs::path& one : {folder.session / "live.json", folder.storage / "storage.json"}) {
+        fs::remove(one, ignored);
+        fs::remove(fs::path(one) += ".part", ignored);
+      }
+      throw;
+    }
     rows.settings(setup.number);
     session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings, &exchanges}, limits.at_thread_start);
     storage_files.emplace(std::vector<Log*>{&patches}, limits.at_thread_start);
     thread = std::thread([this] { run(); });
+    folder.keep();
+    for (Log* const log : {&live_bin, &events, &settings, &exchanges, &patches}) log->keep();
   }
 
   Video::Plan plan(Eye eye, const Setup& setup) const {
     const CameraFacts& camera = setup.eyes[index(eye)].camera;
     const auto pulses = [&](double s) { return std::max<std::int64_t>(1, static_cast<std::int64_t>(Rows::pulses(s, rate_hz))); };
     Video::Plan out;
-    out.folder = folder.second / "video";
+    out.folder = folder.storage / "video";
     out.eye = eye;
     out.pixels = static_cast<std::size_t>(camera.width * camera.height);
     // An image may have to wait for the row that says whether it is near a loss; beyond that, for the drive.
@@ -704,7 +751,7 @@ struct Recorder::Work final : RowsTell {
             .patches = static_cast<double>(bytes_of_row<PatchRow>()) * rate_hz,
             .rows = static_cast<double>(bytes_of_row<Row>()) * rate_hz,
             .for_now = video * (limits.end_s + 2 * limits.for_now_s),
-            .one_drive = together(folder.first, folder.second)};
+            .one_drive = together(folder.session, folder.storage)};
   }
   /// From any thread.
   Space space() const noexcept {
@@ -723,6 +770,8 @@ struct Recorder::Work final : RowsTell {
         {"format", "xeyes-files"},
         {"version", 0},
         {"recording", id},
+        {"session", text_or_null(places.session_id)},
+        {"animal", text_or_null(places.animal)},
         {"program", program},
         {"opened_lab_ns", now.ns},
         {"rate_hz", rate_hz},
@@ -758,9 +807,10 @@ struct Recorder::Work final : RowsTell {
         {"closed", nullptr},
     };
     stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
+              {"session", text_or_null(places.session_id)},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", described<PatchRow>("patches.bin")}, {"closed", nullptr}};
-    for (const auto& [path, json] : {std::pair{folder.first / "live.json", &about}, {folder.second / "storage.json", &stored}}) {
+    for (const auto& [path, json] : {std::pair{folder.storage / "storage.json", &stored}, {folder.session / "live.json", &about}}) {
       if (const int error = write_json(path, *json)) throw RecordError(path.filename().string() + ": " + reason(error));
     }
   }
@@ -798,6 +848,7 @@ struct Recorder::Work final : RowsTell {
       if (!busy) std::this_thread::sleep_for(kNap);
     }
     finish();
+    drives.stop();  // here, so that whoever owns the recorder never waits for a drive
     ended.store(true, std::memory_order_release);
     for_owner.call();
   }
@@ -958,6 +1009,7 @@ struct Recorder::Work final : RowsTell {
       line["was"] = json(note.why.text());
       line["is"] = json(note.is.text());
       line["who"] = note.who.text();
+      if (note.number) line["number"] = *note.number;
       put(settings, line);
       return;
     }
@@ -1069,7 +1121,7 @@ struct Recorder::Work final : RowsTell {
                         {"patches_lost", patches.lost()},
                         {"images", {{"left", l.images}, {"right", r.images}}},
                         {"images_lost", {{"left", l.lost}, {"right", r.lost}}}};
-    const bool kept = patches.whole() && left.whole() && right.whole() && write_json(folder.second / "storage.json", stored) == 0;
+    const bool kept = patches.whole() && left.whole() && right.whole() && write_json(folder.storage / "storage.json", stored) == 0;
     tell_errors();
     tell_losses();
     tell_event({{"event", "closed"}});
@@ -1084,7 +1136,7 @@ struct Recorder::Work final : RowsTell {
                        {"video_kept", keeper.condensed() ? "condensed" : "full"}};
     // Not said of a file that is not all there: what was cut is for `check` to name.
     const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
-    in_order = rows_whole && write_json(folder.first / "live.json", about) == 0 && kept;
+    in_order = rows_whole && write_json(folder.session / "live.json", about) == 0 && kept;
     held.reset(), root_held.reset();  // nothing more is written: it may be copied
   }
 
@@ -1097,7 +1149,7 @@ struct Recorder::Work final : RowsTell {
   Clock& clock;
   const LabClock lab;
   const double rate_hz;
-  const std::pair<fs::path, fs::path> folder;  // the session's, the storage's
+  Folders folder;
   Descriptor root_held, held;  // before anything is written
   const std::string id;
   Json about, stored;
@@ -1117,7 +1169,7 @@ struct Recorder::Work final : RowsTell {
   std::atomic<SpaceState> given_up{SpaceState::enough};
   Drives drives;
   std::uint64_t seen_looks = 0;
-  bool no_video = false, no_patches = false;
+  std::atomic<bool> no_video{false}, no_patches{false};
 
   std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
@@ -1169,13 +1221,13 @@ void Recorder::not_noted() noexcept { ++work_->unheard; }
 bool Recorder::event(const Note& given) noexcept {
   NoteWord note;
   note.value = given.value, note.eye = given.eye, note.pulse = given.pulse;
-  return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why));
+  return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why) && note.who.set(given.who));
 }
 
 bool Recorder::setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,
-                       std::optional<std::uint64_t> pulse) noexcept {
+                       std::optional<std::uint64_t> pulse, std::optional<std::uint32_t> number) noexcept {
   NoteWord note;
-  note.kind = NoteWord::Kind::setting, note.eye = eye, note.pulse = pulse;
+  note.kind = NoteWord::Kind::setting, note.eye = eye, note.pulse = pulse, note.number = number;
   return work_->hand_over(note, note.name.set(name) && note.why.set(was) && note.is.set(is) && note.who.set(who));
 }
 
@@ -1227,6 +1279,10 @@ Recorder::Counts Recorder::counts() const noexcept {
 }
 
 Space Recorder::space() const noexcept { return work_->space(); }
+
+Recorder::Kept Recorder::kept() const noexcept {
+  return {.video = !work_->no_video, .condensed = work_->condensed_ns != Work::kNotYet, .patches = !work_->no_patches};
+}
 
 std::string Recorder::trouble() const {
   const Work& w = *work_;

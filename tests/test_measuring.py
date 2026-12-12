@@ -22,7 +22,7 @@ import try_compress  # noqa: E402
 @pytest.mark.parametrize("tool, what, amount, says", [
     (measure_clock, "clock", ("--seconds", "2"), "The true error was inside the stated one in"),
     (measure_path, "path", ("--seconds", "2"), "Image in memory until there"),
-    (measure_transport, "transport", ("--messages", "50"), "ZeroMQ is not measured yet"),
+    (measure_transport, "transport", ("--messages", "50"), "| ZeroMQ: five samples, 728 bytes |"),
 ])
 def test_a_record_on_loopback_says_so_and_what_two_pcs_need(tmp_path, monkeypatch, tool, what, amount, says):
     program("xeyes-measure")

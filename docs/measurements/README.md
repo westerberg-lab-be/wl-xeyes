@@ -33,7 +33,7 @@ python tools/measure_write.py --machine linux-two-drives --seconds 28800 \
 
 - Each video file is looked through, pushed to the drive and then emptied, so 215 GB free on the second drive are enough (two minutes of 60 GB, and the patches' 70 GB).
   29 TB are written to it all the same, which wears a drive: the PI chooses which.
-- `--whole` keeps every file and leaves it to the system when to write it, both as in a session (XY-027), and shows a drive that gets slower as it fills. Eight hours of that need 29 TB free; one hour, 4 TB.
+- `--whole` keeps every file and leaves it to the system when to write it, both as in a session (XY-029), and shows a drive that gets slower as it fills. Eight hours of that need 29 TB free; one hour, 4 TB.
 - It ends with 0 only if the count of what was lost is true. **None lost is the target**, and the record's table says how many there were, and when: the
   second-by-second numbers are in the `.csv` beside it.
 - Both folders are new ones, and are removed at the end.

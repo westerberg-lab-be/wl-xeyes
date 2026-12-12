@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "setting_names.hpp"
+#include "xeyes/suggest.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/validity.hpp"
 
@@ -21,12 +22,14 @@ constexpr const char* kUsage =
     "xeyes-find --width W --height H --um-per-px U [--settings FILE] [--rate-hz R] [--alone] [--time PASSES]\n"
     "           < pictures > rows.csv\n"
     "xeyes-find [--settings FILE] --print-settings\n"
+    "xeyes-find --width W --height H --um-per-px U --rate-hz R --suggest [--settings FILE] < pictures > settings\n"
     "\n"
     "Pictures are 8-bit, W x H bytes each, one after another. One row each comes out, after a row of names.\n"
     "--settings   lines of `name = number`, or `name = [numbers]`; what it leaves out keeps its default\n"
     "--rate-hz    also judge each picture, as pictures 0, 1, 2... of one eye at this rate\n"
     "--alone      each picture as the first ever seen: nothing carried over from the one before\n"
-    "--time       instead, go through the pictures this many times and print the nanoseconds each took\n";
+    "--time       instead, go through the pictures this many times and print the nanoseconds each took\n"
+    "--suggest    instead, all the settings as they are suggested from these pictures, with the reasons as comments\n";
 
 struct All {
   xeyes::Settings find;
@@ -103,13 +106,15 @@ constexpr const char* kJudged =
 
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given;
-  bool print = false, alone = false;
+  bool print = false, alone = false, suggest = false;
   for (std::size_t k = 1; k < args.size(); ++k) {
     const std::string name = args[k];
     if (name == "--print-settings") {
       print = true;
     } else if (name == "--alone") {
       alone = true;
+    } else if (name == "--suggest") {
+      suggest = true;
     } else if ((name == "--width" || name == "--height" || name == "--um-per-px" || name == "--settings" ||
                 name == "--rate-hz" || name == "--time") &&
                k + 1 < args.size()) {
@@ -139,6 +144,23 @@ int run(std::span<char*> args) {
   xeyes::Finder finder = new_finder();
   xeyes::Judge judge = new_judge();
   std::vector<std::uint8_t> image(static_cast<std::size_t>(width) * height);
+
+  if (suggest) {
+    if (!given.contains("--rate-hz")) throw std::invalid_argument("--suggest needs --rate-hz");
+    std::vector<std::vector<std::uint8_t>> pictures;
+    while (std::fread(image.data(), 1, image.size(), stdin) == image.size()) pictures.push_back(image);
+    xeyes::CameraFacts camera{};
+    camera.width = width, camera.height = height, camera.um_per_px = um;
+    const xeyes::Suggestion said = xeyes::suggest(pictures, camera, number(given["--rate-hz"]), all.find, all.judge);
+    std::printf("# %s\n", said.why.c_str());
+    const auto known = xeyes::setting_names(all.find, all.judge);
+    for (const auto& one : said.settings) {
+      std::printf("# %s: %s\n", one.name.c_str(), one.why.c_str());
+      for (std::size_t k = 0; k < one.is.size(); ++k) known.at(one.name)[k](&one.is[k]);
+    }
+    print_settings(all);
+    return 0;
+  }
 
   if (timing) {
     std::vector<std::vector<std::uint8_t>> pictures;

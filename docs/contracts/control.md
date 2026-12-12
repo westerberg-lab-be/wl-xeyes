@@ -1,0 +1,144 @@
+# Commands and answers (format version 1), and the small pictures
+
+How a console runs `xeyes-track`: it asks, and is answered; and it can watch a few pictures a second of each eye. For wl-xcon, and for
+whoever writes another console.
+
+- Written and read by `Control` (`include/xeyes/control.hpp`) and `Preview` (`include/xeyes/preview.hpp`).
+- Examples: `tests/golden/control-v1/`, a request and its answer for every command, and for what is refused, as bytes and, in
+  `pairs.json`, for people. `tests/test_control.py` holds today's program to them, and the table of commands below to the program.
+- Ours, from the design's §3.2 to §3.4, §4.5, §5 and §6.
+
+**Nothing here can make a sample late.** Commands are answered by a thread that finds and sends nothing. A console that is gone changes
+nothing: the tracker goes on as it is.
+
+## The way there
+
+`xeyes-track --control HOST:PORT` opens a ZeroMQ `ROUTER` socket; connect with `DEALER` or `REQ`. It binds to the address it is given
+and to no other: `127.0.0.1` is this machine alone, and on a rig it is the PC's end of the cable to the console. **There is no password:**
+whoever can reach the port can give commands. A port of 0 takes one that is free, and stderr says which.
+
+A request is one msgpack map, and so is its answer:
+
+```
+{"v": 1, "id": 7, "do": "set", "who": "…", "eye": "left", "settings": {"p4_min_snr": 9}}
+{"v": 1, "id": 7, "ok": true, "why": "", "waiting": […]}
+{"v": 1, "id": 7, "ok": false, "why": "p4_min_snr (Dimmest fine reflection) is 5 to 40 x noise, not 99"}
+```
+
+- **Every request has one answer**, in the order they came. `id` is a whole number of the asker's own, and comes back; 0 where none could
+  be read.
+- **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty.
+- **Refused whole, with the reason:** what is not one whole msgpack value (also one more than 8 lists or maps deep, or with an extension
+  type), another `v`, an unknown command, an unknown name of a value, a missing value, one of the wrong kind or outside its limits. A whole
+  number is sent as one: 40.0 is not 40. A null is a value left out. Longer than 65,536 bytes is refused; longer than 1 MiB ends the
+  connection, and is the one thing without an answer.
+- **`who`** is the person who did it, for the files: 1 to 64 bytes of text. "automatic" is the program's own word, and refused.
+
+## The commands
+
+| `do` | Values | Gives | Refused, beside wrong values |
+|---|---|---|---|
+| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
+| `state` | | How it goes now (below). Ask as often as once a second | |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if the folder holds files already; with no storage |
+| `close` | `who` | `recording`, `until` | No session is open |
+| `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
+| `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
+| `video` | `who`, `video` | `video` | From condensed back to full; once video was stopped; no session |
+| `suggest` | `seconds` (1 to 10; 5 if left out), `again` | `stage`, `seconds_left`, `suggestion` | No pictures |
+| `accept` | `who`, `suggestion` (its `id`) | `waiting` | Any but the newest; one that changes nothing |
+| `set` | `who`, `eye` ("left", "right", "both"), `settings` (a map of names and values) | `waiting` | Outside its limits; settings that do not go together. All of them are taken, or none |
+| `automatic` | `who`, `on` | `on` | |
+| `apply` | `pulse` | `changed`, `number`, `from` | The change before it still waits for its pulse; a pulse more than 10 s ahead |
+| `check` | `what` ("animal", "model eye"); `seconds`, `again` | `stage`, `seconds_left`, and each eye's numbers | "model eye": no motor turns one yet |
+| `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
+
+### Sessions: `open`, `close`, `video`
+
+`folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
+there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
+under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; full if left out.
+
+`recording` is which of the session's recordings this is. **It is 1 until recordings are numbered** (the plan's Task 11); then opening the
+same session again after `close` is allowed and gives the next. Today it is refused, since the folder holds files. `from` is the first pulse
+recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
+copy to the lab's storage has the folder for itself, say, or when the drive is full.
+
+The recorder itself lets video go as the drive fills ([the steps](xeyes-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
+in `state` is what is kept now, whoever decided it: "full", "condensed" or "stopped".
+
+`close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
+`last_recording`, whose `whole` says whether every file was closed in order.
+
+### The lamp and the motors
+
+**There is no command, setting or file that asks for a level off the list**, and the list is part of the program. A level is never rounded
+to the nearest. It is set between sessions and stays; nothing sets it but this command. `state`'s `lamp_w_m2` is the last level taken,
+null before the first. The cap itself is in the lamp's sealed current limits, not here.
+
+`person_at_rig` is true only if a person at the rig has just confirmed **this** move. A console must not remember it.
+
+### Settings: `set`, `accept`, `automatic`, `apply`
+
+**A setting changes between trials and never inside one.** `set` and `accept` put changes aside, where `state` shows them as `waiting`;
+`apply`, sent when a trial ends, takes up all that waits. With `pulse`, the change holds from the first pulse after that one, or from the next
+image if it has gone by. `from` is the first pulse it holds for: the same for both eyes, the samples' settings number and the files. **So a
+console sends `apply` at the end of every trial**, whether it knows of a change or not; with nothing waiting, `changed` is empty.
+
+`settings` in `facts` is what the console can show and change: for each its name, `label`, what it `means`, `unit`, `low`, `high`, `step`,
+whether it is `whole`, how many `numbers` it has and its `usual` value. Setting one back to what it is now takes it off the list that waits.
+
+`suggest` looks at both eyes for some seconds and then thinks: ask until `stage` is "ready". A suggestion has for each eye the share of open
+images measured well now and with the new settings (`good_percent_now`, `good_percent_then`), and for each setting `was`, `is` and `why`.
+Without `again` it gives the newest there is. **Nothing is taken up by itself:** a person accepts it, or sets what they like better.
+
+With `automatic` on the program looks by itself, at once and then every minute, and the next `apply` takes the suggestion up, as
+"automatic" in the files. It can be switched off at any time.
+
+**After a change, twice as many lost samples** (and at least one in a hundred more) over the next 10 s bring the old settings back as a
+suggestion, with `back` true and a warning in `state`. Only a person accepts that one, and nothing automatic happens until they have, or have
+asked to look `again`.
+
+## `state`
+
+| Name | What it is |
+|---|---|
+| `running` | "running". More words come with the watchdog (the plan's Task 11) |
+| `run`, `rate_hz`, `newest_pulse`, `newest_age_ms` | The newest sample's, its age since it was sent. Null before the first |
+| `clock` | `trusted`; `error_us`, null if unknown; `arrival_time`: times are this PC's, at arrival; `cameras_apart`: samples whose two cameras disagreed |
+| `eyes.left`, `eyes.right` | `camera`: "running", or why it stopped; `signal`: "precise" where at least half of the last 10 s were, else "coarse" or "none"; `precise_lost_percent`, `coarse_lost_percent`, `dropped_percent` of the last 10 s; `lost`: samples by reason, of the session, or since the start without one; `images`, all that came, and `images_late` |
+| `pulses_without_sample` | Pulses for which neither eye had anything |
+| `settings` | Their `number`, and each eye's values |
+| `waiting`, `last_changes`, `automatic` | Above |
+| `look` | `stage`: "none", "collecting", "thinking", "ready"; the newest `suggestion`'s id; `back` |
+| `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
+| `storage` | `free_gb`; `hours_left` and `waiting_for_nas` are null until the plan's Task 8 is joined to this |
+| `lamp_w_m2` | Above |
+| `warnings` | What a person should know now, in words; empty when all is well |
+
+A name may be added without a new version. A console ignores the ones it does not know.
+
+## The pictures
+
+A ZeroMQ `PUB`-kind socket at `facts`' `pictures.port`, on the address of `--pictures` (this machine alone if left out). Subscribe to
+`left/small`, `right/small`, and, for the one eye a person has enlarged, `left/full` or `right/full`. Five a second of each. Two parts: the
+topic, and a msgpack map:
+
+| Name | What it is |
+|---|---|
+| `v` | 1 |
+| `eye`, `pulse`, `age_ms` | Whose, which, and how old the image was when this left |
+| `number` | Counts this eye's pictures. A number left out is a picture dropped on the way |
+| `width`, `height`, `pixels` | One byte a pixel, row by row from the top left. As the camera saw it: not mirrored |
+| `shrink` | A pixel here is the mean of so many by so many: 4, or 1 in a full one |
+| `um_per_px` | Of the full image, at the eye |
+| `fine_mark`, `coarse_mark` | 0 good; the others in `facts`' `marks` |
+| `found` | What was found **in this very image**, in the full image's pixels: `pupil`, its `axes` (full widths) and `angle_rad`, `p1`, `p4`, `lids_mm`; `p1_dn`, `p4_dn`, `noise_dn`, `p4_snr`; `p4_width_um`, the smaller the sharper. Null where not found. **Found is not believed:** the marks say what is |
+
+To draw a found point on a small picture: `(x + 0.5) / shrink` pixels from its left edge, and the same from its top. **A reader that stops
+reading loses pictures**, and nobody waits for it.
+
+## Changing it
+
+A command or a value may be added without a new version. Taking one away, or another meaning for one, takes version 2 and golden pairs in a
+new folder.

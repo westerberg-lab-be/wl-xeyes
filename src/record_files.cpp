@@ -106,11 +106,17 @@ int write_json(const std::filesystem::path& path, const Json& json) {
 
 Log::Log(const std::filesystem::path& folder, std::string name, std::size_t item, std::size_t room, double retry_s)
     : name_(std::move(name)),
+      path_(folder / name_),
       item_(item),
       ring_(room),
-      file_(::open((folder / name_).c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644)),
+      file_(::open(path_.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644)),
       patience_(retry_s) {
   if (!file_) throw RecordError(name_ + ": " + std::strerror(errno));
+}
+
+Log::~Log() {
+  std::error_code ignored;
+  if (!kept_) std::filesystem::remove(path_, ignored);
 }
 
 bool Log::put(std::span<const std::byte> bytes) noexcept {
@@ -210,7 +216,7 @@ Video::Video(Plan plan)
 
 Video::~Video() {
   if (!thread_.joinable()) return;
-  end({}, std::numeric_limits<std::int64_t>::min());  // nothing is let go on the way out
+  end({}, 0);  // nothing is let go on the way out
   join();
 }
 

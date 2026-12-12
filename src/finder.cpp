@@ -642,17 +642,19 @@ struct Finder::Work {
     const double beside = half > 0 ? iris_beside(pupil, x, top + start, levels) : levels.around;
     const double above = half > 0 ? top + start - (middle - half) : 0.0;
     const double below = half > 0 ? middle + half - (top + start) : 0.0;
-    const double upper = lid([&](int k) { return column[start - k]; }, start + 1, above, beside, levels);
-    const double lower = lid([&](int k) { return column[start + k]; }, size - start, below, beside, levels);
+    // Toward the pupil's side its edge runs ever steeper through the columns, and ends each less exactly.
+    const double short_by = half > 0 ? px(kLidOnPupilMm) * pupil.column(pupil.x)[1] / half : 0.0;
+    const double upper = lid([&](int k) { return column[start - k]; }, start + 1, above, short_by, beside, levels);
+    const double lower = lid([&](int k) { return column[start + k]; }, size - start, below, short_by, beside, levels);
     return {(pupil.y - (top + start - upper)) * um / 1000, (pupil.y - (top + start + lower)) * um / 1000};
   }
 
   template <class V>
-  double lid(V value, int size, double edge_at, double beside, const Levels& levels) {
+  double lid(V value, int size, double edge_at, double short_by, double beside, const Levels& levels) {
     int begin = 0;
     if (edge_at > 0) {
       const double ends = edge(value, size, levels);
-      if (ends < edge_at - px(kLidOnPupilMm)) return ends;
+      if (ends < edge_at - short_by) return ends;
       begin = std::min(static_cast<int>(std::ceil(edge_at)) + 2, size);
     }
     total[0] = 0;
@@ -943,6 +945,8 @@ Found Finder::find(std::span<const std::uint8_t> image) noexcept {
   work.image = nullptr;
   return work.last;
 }
+
+void Finder::follow(const Finder& other) noexcept { work_->last = other.work_->last; }
 
 std::optional<std::array<double, 6>> learn_p4_model(std::span<const Found> found, double um_per_px) {
   std::array<std::array<double, 3>, 3> m{};

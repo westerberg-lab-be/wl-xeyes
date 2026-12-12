@@ -71,7 +71,7 @@ TEST(Setup, SaysWhatIsGivenUpAsTheDriveFills) {
   const SpaceLimits all{.warn_hours = 2, .condense_minutes = 20.5, .patches_hours = 0, .rows_hours = 12, .condensed_part = 0.3, .look_s = 5};
   EXPECT_EQ(loaded("space_warn_hours = 2\nspace_condense_minutes = 20.5\nspace_patches_hours = 0\nspace_rows_hours = 12\nspace_condensed_part = 0.3\n"
                    "space_look_s = 5\n" + camera).space, all);
-  EXPECT_NE(why_not(camera + "space_warn_hours = -1").find("space_warn_hours is not a number from 0 up"), std::string::npos);
+  EXPECT_NE(why_not(camera + "space_warn_hours = -1").find("space_warn_hours is not a number from 0 to 1000000"), std::string::npos);
   EXPECT_NE(why_not(camera + "space_warn_hours = nan").find("space_warn_hours is not a number"), std::string::npos);
   EXPECT_NE(why_not(camera + "space_rows_hours = \"8\"").find("space_rows_hours is not a number"), std::string::npos);
   EXPECT_NE(why_not(camera + "space_condensed_part = 1.5").find("more than all of it"), std::string::npos);

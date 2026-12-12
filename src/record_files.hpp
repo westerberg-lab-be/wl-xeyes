@@ -65,6 +65,12 @@ class Log {
  public:
   /// `item` is the bytes of one, or 0 for lines. Makes the file; throws `RecordError` if it is there.
   Log(const std::filesystem::path& folder, std::string name, std::size_t item, std::size_t room, double retry_s);
+  /// Takes the file it made away again, unless it was told to keep it.
+  ~Log();
+  Log(const Log&) = delete;
+  Log& operator=(const Log&) = delete;
+  /// The recording has begun.
+  void keep() noexcept { kept_ = true; }
 
   // The giving thread's.
   /// Whether there was room. All of it goes in, or nothing.
@@ -97,6 +103,8 @@ class Log {
   std::size_t write_some() noexcept;
 
   const std::string name_;
+  const std::filesystem::path path_;
+  bool kept_ = false;
   const std::size_t item_;
   std::vector<std::byte> ring_;
   Descriptor file_;

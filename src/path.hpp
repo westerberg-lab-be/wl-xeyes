@@ -88,6 +88,7 @@ struct Copy {
   std::vector<std::uint8_t> pixels;
   ImageHeader header;
   std::uint32_t start = 0;  ///< how many times the pulse count had started over
+  std::uint16_t settings = 0, recording = 0;  ///< which change of each it comes after
 };
 
 /// **The newest image, and only that.** One thread fills, one takes; neither waits. Three copies: one being

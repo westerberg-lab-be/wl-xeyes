@@ -177,7 +177,7 @@ int path(const std::vector<std::string>& a) {
   constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
   SteppedClock clock(kStart);
   Listener listener(a[9]);
-  Recorder recorder({a[3], a[4], a[5], a[6]}, setup, Keep::full, roomy(), clock);
+  Recorder recorder({a[3], a[4], a[5], a[6], "example-" + a[6], "simulated"}, setup, Keep::full, roomy(), clock);
   const std::uint64_t video = std::stoull(a[7]), patches = std::stoull(a[8]);
   std::array<TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
