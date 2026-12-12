@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-023.**
+**Next free ID: XY-024.**
 
 ## Brainstorms queued for the PI
 
@@ -34,6 +34,8 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-020** Let a lid that rests over the top of the pupil be no blink: past a quarter of the edge it is marked one for as long as it stays. — 2026-12-12, [design §4.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#44-good-not-good-and-blinks) — waits on: the first hour of an animal's video, for how low its lids rest
 
 ## Debt
+
+- **XY-023** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
 
 ## Needs the rig
 

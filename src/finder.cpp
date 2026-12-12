@@ -533,9 +533,11 @@ struct Finder::Work {
       int count = 0;
       for (int beside = -2; beside <= 2; ++beside) {
         const double ends = raw[(k + beside + rays) % rays];
-        if (std::isfinite(ends)) around[count++] = ends;
+        if (!std::isfinite(ends)) continue;
+        int at = count++;  // sorted by hand: g++ 13 takes std::sort of so few for a read past the array
+        for (; at > 0 && around[at - 1] > ends; --at) around[at] = around[at - 1];
+        around[at] = ends;
       }
-      std::sort(around.begin(), around.begin() + count);
       away[k] = count && std::abs(raw[k] - around[(count - 1) / 2]) <= px(kOddRayMm) ? raw[k] : kNotFound;
     }
   }
