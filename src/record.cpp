@@ -8,10 +8,10 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <thread>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -587,9 +587,10 @@ std::string drawn_at_random() {
   return text.data();
 }
 
-/// Both folders, found empty or not there yet, and neither made; or why not.
+[[noreturn]] void no(const std::string& why) { throw RecordError(why); }
+
+/// The session's folder in both places, neither made; or why there can be none.
 std::pair<fs::path, fs::path> folders(const Places& p) {
-  const auto no = [](const std::string& why) { throw RecordError(why); };
   if (p.session.empty()) no("no folder for the session's rows");
   if (p.storage_name.empty() || p.storage_root.empty() || p.storage_path.empty()) {
     no("no place for video and patches: the storage root's name, where it is, and this session's folder under it");
@@ -605,27 +606,50 @@ std::pair<fs::path, fs::path> folders(const Places& p) {
   if (std::mismatch(whole.begin(), whole.end(), far.begin(), far.end()).first == whole.end()) {
     no(p.storage_path + ": video and patches may not lie in the session's own folder");
   }
-  for (const fs::path& folder : {session, storage}) {
-    if (fs::exists(folder) && !(fs::is_directory(folder) && fs::is_empty(folder))) {
-      no(folder.string() + ": something is there already, and a session's files are never written twice");
-    }
-  }
   return {session, storage};
 }
 
-/// Both folders, made. **Unless the recording begins, what was made is taken away again**, and only that: an empty folder, or one that was
+/// 12 for "12"; 0 for what is no recording's name.
+std::uint32_t number_of(const std::string& name) {
+  const bool is = !name.empty() && name.size() <= 9 && name[0] != '0' && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
+  return is ? static_cast<std::uint32_t>(std::stoul(name)) : 0;
+}
+
+/// The highest number a recording has there, and 0 for none. **They must be this session's:** what `about` in the newest one says.
+std::uint32_t highest(const fs::path& folder, const char* about, const std::string& session) {
+  if (!fs::exists(folder)) return 0;
+  if (!fs::is_directory(folder)) no(folder.string() + ": there, and not a folder");
+  if (fs::exists(folder / about)) no(folder.string() + ": a recording lies there itself, and not in a folder with a number");
+  std::uint32_t out = 0;
+  for (const fs::directory_entry& one : fs::directory_iterator(folder)) out = std::max(out, number_of(one.path().filename().string()));
+  if (out == 0) return 0;
+  std::ifstream file(folder / std::to_string(out) / about);
+  const Json said = Json::parse(file, nullptr, false);
+  if (!said.is_object()) return out;  // killed before it was written
+  if (const Json its = said.value("session", Json(nullptr)); its != text_or_null(session)) {
+    no(folder.string() + ": the recordings there are of " + (its.is_string() ? "session " + its.get<std::string>() : "no session that they name"));
+  }
+  return out;
+}
+
+/// Both folders of one recording, made. **Unless the recording begins, what was made is taken away again**, and only that: an empty folder, or one that was
 /// there before, is nobody's recording, and would keep the next try out.
 class Folders {
  public:
   explicit Folders(const Places& places) {
     try {
-      std::tie(session, storage) = folders(places);
+      number = places.number != 0 ? places.number : next_recording(places);
+      const auto [all, far] = folders(places);
+      session = all / std::to_string(number), storage = far / std::to_string(number);
       make(session);
       make(storage);
       make(storage / "video");
     } catch (const fs::filesystem_error& e) {
       undo();
       throw RecordError(e.what());
+    } catch (...) {
+      undo();
+      throw;
     }
   }
   ~Folders() {
@@ -635,10 +659,12 @@ class Folders {
   Folders& operator=(const Folders&) = delete;
   void keep() noexcept { kept_ = true; }
 
+  std::uint32_t number = 0;
   fs::path session, storage;
 
  private:
   void make(const fs::path& folder) {
+    if (fs::exists(folder)) no(folder.string() + ": something is there already, and a recording is never written twice");
     const std::size_t before = made_.size();
     for (fs::path at = folder; !at.empty() && !fs::exists(at); at = at.parent_path()) made_.push_back(at);
     std::reverse(made_.begin() + static_cast<std::ptrdiff_t>(before), made_.end());  // the outermost first
@@ -655,13 +681,13 @@ class Folders {
 
 }  // namespace
 
-LabClock lab_time(const Clock& clock) {
-  const auto ahead = [&clock] {
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() - clock.now();
-  };
-  if (&clock == &real_clock()) return [ahead](std::int64_t ns) { return LabTime{ns + ahead()}; };
-  return [fixed = ahead()](std::int64_t ns) { return LabTime{ns + fixed}; };
+std::uint32_t next_recording(const Places& places) {
+  try {
+    const auto [session, storage] = folders(places);
+    return std::max(highest(session, "live.json", places.session_id), highest(storage, "storage.json", places.session_id)) + 1;
+  } catch (const fs::filesystem_error& e) {
+    throw RecordError(e.what());
+  }
 }
 
 void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept {
@@ -716,6 +742,7 @@ struct Recorder::Work final : RowsTell {
         keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}),
         space_limits(setup.space),
         needs(needed(setup)),
+        lab_clock_every_ns(std::llround(setup.lab_clock_every_s * 1e9)),
         condensed_ns(keep == Keep::condensed ? clock.now() : kNotYet),
         drives({folder.storage.string(), folder.session.string()}, limits, setup.space.look_s) {
     try {
@@ -772,7 +799,7 @@ struct Recorder::Work final : RowsTell {
 
   void describe(const Places& places, const Setup& setup, Keep keep) {
     const LabTime now = lab(clock.now());
-    const Json where{{"root", places.storage_name}, {"path", places.storage_path}};
+    const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
     const Json program{{"name", "wl-xeyes"}, {"version", version()}};
     about = {
         {"format", "xeyes-files"},
@@ -780,6 +807,7 @@ struct Recorder::Work final : RowsTell {
         {"recording", id},
         {"session", text_or_null(places.session_id)},
         {"animal", text_or_null(places.animal)},
+        {"number", folder.number},
         {"program", program},
         {"opened_lab_ns", now.ns},
         {"rate_hz", rate_hz},
@@ -797,7 +825,7 @@ struct Recorder::Work final : RowsTell {
         {"barcode",
          {{"line_bit", or_null(setup.barcode.line_bit)},
           {"inverted", or_null(setup.barcode.inverted)},
-          {"read_at", or_null(setup.barcode.read_at)}}},
+          {"read_at", setup.barcode.read_at ? Json{{"ns", setup.barcode.read_at->ns}, {"error_ns", setup.barcode.read_at->error_ns}} : Json(nullptr)}}},
         {"blink_pad", {{"before_ms", limits.pad_before_ms}, {"after_ms", limits.pad_after_ms}}},
         {"longest_filled_s", limits.fill_s},
         {"storage", where},
@@ -815,7 +843,7 @@ struct Recorder::Work final : RowsTell {
         {"closed", nullptr},
     };
     stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
-              {"session", text_or_null(places.session_id)},
+              {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", described<PatchRow>("patches.bin")}, {"closed", nullptr}};
     for (const auto& [path, json] : {std::pair{folder.storage / "storage.json", &stored}, {folder.session / "live.json", &about}}) {
@@ -843,6 +871,7 @@ struct Recorder::Work final : RowsTell {
     const Space room = space();
     tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"},
                 {"hours_left", {{"full", room.hours_left(Keep::full)}, {"condensed", room.hours_left(Keep::condensed)}}}});
+    mind_the_lab_clock();
     for (;;) {
       const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
       bool busy = take_words();
@@ -852,6 +881,7 @@ struct Recorder::Work final : RowsTell {
       mind_the_space();
       tell_errors();
       if (now - told_ns >= kTellNs) told_ns = now, tell_losses();
+      if (const std::int64_t its = clock.now(); its - lab_clock_looked_ns >= kTellNs) mind_the_lab_clock();
       if (last && !busy) break;
       if (!busy) std::this_thread::sleep_for(kNap);
     }
@@ -859,6 +889,17 @@ struct Recorder::Work final : RowsTell {
     drives.stop();  // here, so that whoever owns the recorder never waits for a drive
     ended.store(true, std::memory_order_release);
     for_owner.call();
+  }
+
+  /// Says how the lab's clock stands: at first, when it turns from synchronized to not or back, and every minute.
+  void mind_the_lab_clock() {
+    const std::int64_t now = lab_clock_looked_ns = clock.now();
+    const LabClockState is = limits.lab_clock ? limits.lab_clock() : lab_clock_state();
+    if (lab_clock_said_ns && is.is == lab_clock_was && now - *lab_clock_said_ns < lab_clock_every_ns) return;
+    lab_clock_said_ns = now, lab_clock_was = is.is;
+    constexpr std::array kWords{"unknown", "synchronized", "not synchronized"};
+    tell_event({{"event", "lab_clock"}, {"state", kWords[static_cast<std::size_t>(is.is)]}, {"offset_ns", or_null(is.offset_ns)},
+                {"error_ns", or_null(is.error_ns)}, {"most_ns", or_null(is.most_ns)}}, now);
   }
 
   /// What the room that is left calls for, one step after the other, though they come due together.
@@ -1050,8 +1091,9 @@ struct Recorder::Work final : RowsTell {
   Json stamp(std::int64_t at_ns, std::optional<std::uint64_t> pulse) const {
     return {{"lab_ns", lab(at_ns).ns}, {"run", rows.run()}, {"pulse", pulse.value_or(rows.newest())}};
   }
-  void tell_event(const Json& event) {
-    Json line = stamp(clock.now(), std::nullopt);
+  void tell_event(const Json& event) { tell_event(event, clock.now()); }
+  void tell_event(const Json& event, std::int64_t at_ns) {
+    Json line = stamp(at_ns, std::nullopt);
     line.update(event);
     put(events, line);
   }
@@ -1177,6 +1219,10 @@ struct Recorder::Work final : RowsTell {
   static constexpr std::int64_t kNotYet = std::numeric_limits<std::int64_t>::min();
   const SpaceLimits space_limits;
   const Space::Needs needs;
+  const std::int64_t lab_clock_every_ns;
+  std::int64_t lab_clock_looked_ns = 0;
+  std::optional<std::int64_t> lab_clock_said_ns;
+  LabClockState::Is lab_clock_was = LabClockState::Is::unknown;
   std::atomic<std::int64_t> condensed_ns;
   std::atomic<SpaceState> given_up{SpaceState::enough};
   Drives drives;
@@ -1279,6 +1325,8 @@ bool Recorder::wait(std::chrono::nanoseconds longest) noexcept {
 }
 
 bool Recorder::closed() const noexcept { return work_->ended.load(std::memory_order_acquire) && work_->in_order; }
+
+std::uint32_t Recorder::number() const noexcept { return work_->folder.number; }
 
 Recorder::Counts Recorder::counts() const noexcept {
   const Work& w = *work_;

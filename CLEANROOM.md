@@ -46,6 +46,7 @@ finder's builder reads the spike's §3-§8 and leaves out §7b.1 and §7b.2.
 | The builder of the plan's Task 7, the clocks | 2026-12-12 | The design; Tasks 1 to 5's code; RFC 5905; chrony.conf(5) 4.6 and clock_gettime(2) 6.19; search results and abstracts on keeping clocks together; wl-xcon's `gaze.py`, `run.py`, `welfare.py` and ADR-0009. None of the three files above; no OpenIris page or repository | Wrote the two clocks, the time messages, their contract and the tools that measure the cable. Changed nothing in the finder, the validity rules or the simulated eyes |
 | The builder of the plan's Task 8, writing at full rate and the copy to the lab's storage | 2026-12-12 | The design; Tasks 1 to 7's code; the zstd 1.5.7 release (its licenses, its headers and how it is built) and the licenses of backports.zstd 1.8.1. None of the three files above; no OpenIris page or repository; on the web only those two projects' releases | Wrote the packed form of the video, the copying, the recorder's room on the drives and the tools that measure them. Changed nothing in the finder, the validity rules or the simulated eyes |
 | The builder of the plan's Task 10, the commands, pictures, suggestions and mock-ups | 2026-12-12 | The design; the plan; Tasks 1 to 7's code and reports; wl-xcon's `web.py`, for how its pages look; the lab's style; libzmq's and cppzmq's own sources and headers. None of the three files above, and no OpenIris page or repository | Wrote the control, the pictures, the suggested settings and the mock-ups. Changed one line of the finder, in both languages: how exactly the pupil's edge is met beside its middle |
+| The builder of the plan's Task 11, faults and the restarter | 2026-12-13 | The design; the plan; Tasks 1 to 8 and 10's code and reports; wl-xpreproc's answers (`docs/asks/wl-xpreproc.md`); parts of wl-xcon's `gaze.py`, `run.py` and `simulate.py`; adjtimex(2) and chrony.conf(5) 4.6. None of the three files above, and no OpenIris page or repository | Wrote the numbered recordings, the lab clock's state, `xeyes-run` and what each fault does. Changed nothing in the finder, the validity rules or the simulated eyes |
 
 ## Each choice of method, and its source
 Every commit that makes or changes a choice of method adds or edits a line.
@@ -106,10 +107,13 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | A change of settings holds for both eyes from one pulse on, made ready beforehand and taken up by the eyes' own threads | Ours, for the design's §3.4 | The plan's Task 10, 2026-12-12 |
 | Suggested settings: P4 looked for over a wide circle, its place learned from where it lay in most of the images, then limits set from how bright and how wide it was, each tried on the images and kept only if more are measured | Ours; `learn_p4_model` as in Task 3 | The plan's Task 10, 2026-12-12 |
 | Old settings are offered again when twice as many samples are lost | Ours, the design's §3.4 | The plan's Task 10, 2026-12-12 |
-
-## Exposures
-None.
 | Packed video: the mean picture of 32 images taken off each, then zstd's quickest level (`docs/contracts/xeyes-files.md`) | Ours, from trials on simulated images (`docs/measurements/dev-mac/2026-12-12-compress.md`); taking an average off a run of images is general practice | The plan's Task 8, 2026-12-12 |
 | The order of the copying, the mark on the lab's storage, and a lock as the sign of an open session | Ours, from the design's §3.5 and general practice | The plan's Task 8, 2026-12-12 |
 | What is given up as a drive fills, and when | The design's §7; ours, how much room is kept for patches (4 h) and for measurements (8 h) | The plan's Task 8, 2026-12-12 |
 | What the console is told of the drive, and that files waiting to be copied are counted where they lie | Ours, from the design's §3.4, §3.5 and §7 | The plan's Task 8, 2026-12-12 |
+| How this PC's calendar clock stands, as the kernel says it, told at the start, at each change and once a minute | adjtimex(2), [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html); when it is told is ours, as wl-xpreproc asked | The plan's Task 11, 2026-12-13 |
+| A folder for each recording, and the numbers they take | Ours, agreed with wl-xpreproc | The plan's Task 11, 2026-12-13 |
+| The middles of a count's first half second, worked back from the camera's own times (`files.open(…).middles`) | Ours | The plan's Task 11, 2026-12-13 |
+
+## Exposures
+None.

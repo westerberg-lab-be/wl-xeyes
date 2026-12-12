@@ -1,8 +1,12 @@
 """Reads what a session left: `docs/contracts/xeyes-files.md` is the format, `include/xeyes/record.hpp` writes it.
 
-    session = files.open("SESSION/xeyes", storage="/where/the/storage/root/is/here")
-    good = session.rows[session.rows.left_fine_mark == Mark.GOOD]
-    print("\\n".join(session.check()) or "whole")
+    storage = "/where/the/storage/root/is/here"
+    one = files.open("SESSION/xeyes/1", storage)                      # one recording
+    good = one.rows[one.rows.left_fine_mark == Mark.GOOD]
+    print("\\n".join(one.check()) or "whole")
+    for one in files.recordings("SESSION/xeyes", storage): ...        # each of them, in order
+    session = files.whole("SESSION/xeyes", storage)                   # or all as one
+    print(session.gaps)                                               # and where it has nothing
 
 The columns come from `live.json`, not from this file, and nothing here changes a recording. Video that `xeyes-copy` has packed
 is read as if it were not; `storage` is then where the lab's storage is here."""
@@ -11,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -26,6 +31,9 @@ from wl_xeyes.rawvideo import Eye, Record
 FORMAT = "xeyes-files"
 #: 0 until wl-xpreproc has agreed to the format (`docs/asks/wl-xpreproc.md`).
 FORMAT_VERSION = 0
+#: What two cameras on one trigger may differ by (`kTogetherNs`), and what a camera's clock may gain on this PC's in 1 s
+#: (`ClockPair::kFastest` and `kWander`): for `Session.middles`.
+TOGETHER_NS, FASTEST = 20_000, 520e-6
 #: How long before the trust in the rig's clock ended no sample counts as promised (`docs/contracts/time-messages.md`).
 DOUBTED_NS = 1_000_000_000
 
@@ -163,10 +171,13 @@ def _lines(path: Path) -> tuple[list[dict], list[str]]:
 
 
 def open(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> Session:
-    """The session in that `xeyes/` folder. `storage` is where the storage root that `live.json` names is on
+    """The recording in that folder, `SESSION/xeyes/1`. `storage` is where the storage root that `live.json` names is on
     this machine; without it there are measurements, and no patches or video. **`session` is the id of the session it
     should be:** files of another, or that name none, are then refused. Raises `FormatError`."""
     folder = Path(folder)
+    if not (folder / "live.json").is_file() and (there := _numbers(folder)):
+        raise FormatError(f"{folder}: no live.json here, but the recordings {', '.join(map(str, there))}. "
+                          f"Open one of them, {folder / str(there[0])}, or all with files.whole")
     try:
         about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -178,11 +189,115 @@ def open(folder: str | Path, storage: str | Path | None = None, session: str | N
     return Session(folder, about, None if storage is None else Path(storage))
 
 
+def _numbers(folder: Path) -> list[int]:
+    """The recordings that have a folder there, whatever is in it."""
+    if not folder.is_dir():
+        return []
+    return sorted(int(p.name) for p in folder.iterdir() if p.is_dir() and re.fullmatch(r"[1-9]\d{0,8}", p.name))
+
+
+def recordings(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> list[Session]:
+    """Every recording of the session in that `xeyes/` folder, in order. One that was killed before it had written what it is
+    has no measurement, and is left out: `whole(...).check()` names it."""
+    folder = Path(folder)
+    there = _numbers(folder)
+    if not there:
+        raise FormatError(f"{folder}: no recordings there: no folder 1, 2, ...")
+    return [open(folder / str(n), storage, session) for n in there if (folder / str(n) / "live.json").is_file()]
+
+
+def whole(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> Whole:
+    """The same, read as one."""
+    return Whole(Path(folder), tuple(recordings(folder, storage, session)))
+
+
+@dataclass(frozen=True)
+class Gap:
+    """A time between two recordings of which nothing is known. **Nothing is ever put there.** By the lab's clock: from the
+    last row before it to the first one after, so a killed recording's last 0.3 s, whose rows it still held, are in it."""
+
+    after: int  #: that recording's number
+    before: int
+    from_ns: int
+    until_ns: int
+    closed: bool  #: whether the recording before it ended in order, as by a person's word. If not, its program was stopped
+
+    @property
+    def seconds(self) -> float:
+        return (self.until_ns - self.from_ns) / 1e9
+
+
+@dataclass(frozen=True)
+class Whole:
+    """A session's recordings one after another. `rows` is a copy of them all; for a long session take them one by one.
+
+    **A row is named by its recording, its `restarts` and its `pulse`:** each recording counts from its own beginning."""
+
+    folder: Path
+    recordings: tuple[Session, ...]
+
+    @cached_property
+    def rows(self) -> np.recarray:
+        if not self.recordings:
+            raise FormatError(f"{self.folder}: no recording there that can be read")
+        every = [one.rows for one in self.recordings]
+        if len(every) == 1:
+            return every[0]
+        if any(rows.dtype != every[0].dtype for rows in every):
+            raise FormatError(f"{self.folder}: the recordings have different columns. Read them one by one")
+        return np.concatenate(every).view(np.recarray)
+
+    @cached_property
+    def recording(self) -> np.ndarray:
+        """Which recording each row is of."""
+        return np.repeat([one.number for one in self.recordings], [len(one.rows) for one in self.recordings])
+
+    @cached_property
+    def trusted(self) -> np.ndarray:
+        return np.concatenate([np.empty(0, bool), *(one.trusted for one in self.recordings)])
+
+    @cached_property
+    def promised(self) -> np.ndarray:
+        return np.concatenate([np.empty(0, bool), *(one.promised for one in self.recordings)])
+
+    @cached_property
+    def gaps(self) -> list[Gap]:
+        """Between each recording that has rows and the next one that has, in order."""
+        out, last = [], None
+        for one in self.recordings:
+            at = one.rows["lab_ns"][one.rows["lab_ns"] != 0]
+            if len(at):  # what a recording has nothing of belongs to the gap
+                if last is not None:
+                    out.append(Gap(last.number, one.number, int(until), int(at[0]), last.about["closed"] is not None))
+                last, until = one, at[-1]
+        return out
+
+    def check(self) -> list[str]:
+        """Each recording's own list, with its number, and what they do not agree on."""
+        wrong = [f"{one.number}: {what}" for one in self.recordings for what in one.check()]
+        read = [int(one.folder.name) for one in self.recordings]
+        wrong += [f"{n}: no live.json: its program was stopped before it had begun" for n in _numbers(self.folder) if n not in read]
+        for one in self.recordings:
+            if one.number != int(one.folder.name):
+                wrong.append(f"{one.folder.name}: says that it is recording {one.number}")
+            for name in ("session", "animal"):
+                if one.about[name] != self.recordings[0].about[name]:
+                    wrong.append(f"{one.number}: of {name} {one.about[name]}, and recording {read[0]} of {self.recordings[0].about[name]}")
+        return wrong
+
+
 @dataclass(frozen=True)
 class Session:
+    """One recording."""
+
     folder: Path
     about: dict  #: live.json
     storage_root: Path | None = None
+
+    @property
+    def number(self) -> int:
+        """Which of the session's recordings this is."""
+        return self.about["number"]
 
     @cached_property
     def rows(self) -> np.recarray:
@@ -202,7 +317,7 @@ class Session:
     @cached_property
     def promised(self) -> np.ndarray:
         """**Which rows' `mid_ns` is right within `mid_error_ns`: the mask for an analysis.** Those that were trusted, less
-        the second before the trust ended or the run number changed: a clock that was set shows only in the next answer,
+        the whole second before the trust ended or the run number changed: a clock that was set shows only in the next answer,
         so the last samples before it may be wrong and not know (`docs/contracts/time-messages.md`)."""
         out, sampled = self.trusted.copy(), np.flatnonzero(self.rows["sent"])
         trusted, run, sent = out[sampled], self.rows["run"][sampled], self.rows["sent_pc_ns"][sampled]
@@ -210,6 +325,35 @@ class Session:
         for end in ends:
             out[sampled[np.searchsorted(sent, sent[end] - DOUBTED_NS) : end]] = False
         return out
+
+    @cached_property
+    def middles(self) -> tuple[np.ndarray, np.ndarray]:
+        """`mid_pc_ns` and `mid_pc_error_ns`, with **a count's first half second worked back** from the first row that has them.
+        Nobody can know them while it goes on: a camera's clock is placed on this PC's by the quickest image of half a second.
+        Where they stay unknown it is 0 and 4294967295, as in the rows."""
+        rows = self.rows
+        middle, error = np.array(rows["mid_pc_ns"]), np.array(rows["mid_pc_error_ns"])
+        shutters = {eye: rows[f"{eye}_camera_ns"] + rows[f"{eye}_exposure_ns"].astype(np.int64) // 2 for eye in ("left", "right")}
+        for count in np.unique(rows["restarts"]):
+            of = np.flatnonzero(rows["restarts"] == count)
+            first = int((middle[of] != 0).argmax())
+            if middle[of[first]] == 0:
+                continue
+            made, off = np.zeros((2, first), np.int64), np.full((2, first), np.inf)
+            for k, (eye, shutter) in enumerate(shutters.items()):
+                came = rows[f"{eye}_came"][of] == 1
+                early, anchors = np.flatnonzero(came[:first]), first + np.flatnonzero(came[first:] & (middle[of[first:]] != 0))
+                if not len(anchors):
+                    continue
+                at = of[anchors[0]]
+                before = shutter[at] - shutter[of[early]]
+                made[k, early] = middle[at] - before
+                off[k, early] = float(error[at]) + TOGETHER_NS + np.ceil(FASTEST * before)
+            apart = np.isfinite(off).all(0) & (np.abs(made[0] - made[1]) > TOGETHER_NS + off.min(0))
+            good = np.flatnonzero(np.isfinite(off).any(0) & ~apart)
+            best = off[:, good].argmin(0)
+            middle[of[good]], error[of[good]] = made[best, good], off[best, good]
+        return middle, error
 
     @cached_property
     def settings(self) -> list[dict]:

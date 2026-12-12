@@ -107,7 +107,7 @@ def all_there(bench: Bench, all_of_it: dict[str, bytes]) -> None:
 
 def feed(bench: Path, number: int, lines: list[str], minute_s: float) -> list:
     (bench / "pc").mkdir(parents=True, exist_ok=True)
-    return [program("xeyes_record_tool"), "feed", bench / "session" / "xeyes" / str(number), "eyes", bench / "pc", f"one/{number}",
+    return [program("xeyes_record_tool"), "feed", bench / "session" / "xeyes", "eyes", bench / "pc", "one",
             "full", "1000", str(WIDE), str(HIGH), str(minute_s)]
 
 
@@ -721,7 +721,7 @@ def test_the_disk_filling(tmp_path):
                              capture_output=True, text=True, timeout=60)
         assert run.returncode == 1, run.stdout + run.stderr  # it did not end in order: there was no room for that
         block = os.statvfs(drive).f_frsize
-        session = files.open(drive / "session" / "xeyes", drive / "storage")
+        session = files.open(drive / "session" / "xeyes" / "1", drive / "storage")
         rows, events = np.array(session.rows), session.events
         videos = {eye: np.concatenate([f.looked.headers["pulse"] for f in session.video_files(eye)]) for eye in Eye}
         del session  # it has the drive's files open
@@ -798,7 +798,7 @@ def test_full_rate_for_one_minute(tmp_path):
     """A tenth of the rate for 10 s at whole size. How fast this machine is is nobody's business: what was lost is, to the image."""
     said = write_at(tmp_path, 100, 10, 60, "no")
     assert said["given"] == 2000 == said["written"] + said["lost"]
-    session = files.open(tmp_path / "one" / "xeyes", tmp_path / "storage")
+    session = files.open(tmp_path / "one" / "xeyes" / "1", tmp_path / "storage")
     there = [set(f.looked.headers["pulse"].tolist()) for eye in Eye for f in session.video_files(eye)]
     assert sum(map(len, there)) == said["written"]
     assert [w for w in session.check() if not re.search("images are not in it", w)] == []

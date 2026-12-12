@@ -40,7 +40,7 @@ A request is one msgpack map, and so is its answer:
 |---|---|---|---|
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
-| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if the folder holds files already; while the drive for video does not answer; with no storage |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
 | `close` | `who` | `recording`, `until` | No session is open |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
@@ -60,8 +60,8 @@ A request is one msgpack map, and so is its answer:
 there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
 under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; full if left out.
 
-`recording` is which of the session's recordings this is. **It is 1 until recordings are numbered** (the plan's Task 11); then opening the
-same session again after `close` is allowed and gives the next. Today it is refused, since the folder holds files. `from` is the first pulse
+`recording` is which of the session's recordings this is: 1, and after `close` the same session may be opened again, which gives the next number.
+Each has a folder of its own, `xeyes/1/`, `xeyes/2/`. `from` is the first pulse
 recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 

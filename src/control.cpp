@@ -285,15 +285,17 @@ struct Control::Work {
   }
   Recording begin(const Places& places, Keep keep) {
     Recording made;
-    if (drive) drive->recording_to(places.storage_path);  // before it has files that could be counted
+    made.places = places;
+    made.places.number = next_recording(places);
+    if (drive) drive->recording_to(places.storage_path + "/" + std::to_string(made.places.number));  // before it has files that could be counted
     try {
-      made.recorder = std::make_unique<Recorder>(places, setup, keep, parts.limits, clock);
+      made.recorder = std::make_unique<Recorder>(made.places, setup, keep, parts.limits, clock);
     } catch (...) {
       if (drive) drive->recording_to("");
       throw;
     }
     ++begun;
-    made.places = places, made.condensed = keep == Keep::condensed;
+    made.condensed = keep == Keep::condensed;
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
     return made;
   }
@@ -333,7 +335,7 @@ struct Control::Work {
     for (const std::string& line : of.recorder->given_up()) given_up.push_back(Json::parse(line));
     return {{"session", of.places.session_id.empty() ? Json(nullptr) : Json(of.places.session_id)},
             {"animal", of.places.animal.empty() ? Json(nullptr) : Json(of.places.animal)},
-            {"recording", 1},
+            {"recording", of.places.number},
             {"from", of.from ? Json(*of.from) : Json(nullptr)},
             {"video", of.video()},
             {"given_up", given_up},
@@ -720,7 +722,7 @@ struct Control::Work {
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     const std::uint64_t from = open(places, keep);
     recording->recorder->event({.event = "opened_by", .who = who});
-    return {{"recording", 1}, {"from", from}};
+    return {{"recording", recording->places.number}, {"from", from}};
   }
 
   Json do_close(Asked& asked) {
@@ -728,7 +730,7 @@ struct Control::Work {
     asked.nothing_else();
     const std::uint64_t until = close();
     recording->recorder->event({.event = "closed_by", .who = who});
-    return {{"recording", 1}, {"until", until}};
+    return {{"recording", recording->places.number}, {"until", until}};
   }
 
   static Keep kept(const Json& given) {

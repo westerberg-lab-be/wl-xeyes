@@ -16,6 +16,7 @@
 #include "xeyes/camera.hpp"
 #include "xeyes/clock.hpp"
 #include "xeyes/finder.hpp"
+#include "xeyes/lab_clock.hpp"
 #include "xeyes/live.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/space.hpp"
@@ -31,14 +32,20 @@ struct RecordError : std::runtime_error {
 
 /// Where the files go. **Two places**: what is listed as done when a session ends may not change afterward, and
 /// video does (it is compressed and moved). None has a default.
+///
+/// **Each recording of a session has a folder of its own in both, always**, also when there is only one: `1/`, `2/`...
 struct Places {
-  std::string session;       ///< the session's `xeyes/` folder: made here, or there and empty
+  std::string session;       ///< the session's `xeyes/` folder, which holds them
   std::string storage_name;  ///< what the files call the storage root. Its place on this PC is in no file
   std::string storage_root;  ///< that root here. It must be there: a drive that is not mounted is not made up
-  std::string storage_path;  ///< this session's own folder under that root
+  std::string storage_path;  ///< this session's own folder under that root, which holds them too
   std::string session_id = {};  ///< as whoever runs the session calls it: a folder copied to the wrong place then shows. Empty: not stated
   std::string animal = {};      ///< likewise
+  std::uint32_t number = 0;     ///< which recording of the session this is. 0: the next one, `next_recording`
 };
+/// The number after the highest there is in either place; 1 in a new session. Throws `RecordError` where none can be: for one,
+/// where another session's recordings are.
+std::uint32_t next_recording(const Places& places);
 
 struct RecordLimits {
   double minute_s = 60;        ///< a video file's longest
@@ -53,20 +60,11 @@ struct RecordLimits {
   double retry_s = 1;          ///< how long after a write that failed the next is tried
   /// The free bytes of the drive a folder is on; nothing if that cannot be told. For tests. `nullptr`: the system's word.
   std::function<std::optional<std::uint64_t>(const std::string& folder)> free_bytes = nullptr;
+  /// How the lab's clock stands. For tests. `nullptr`: `lab_clock_state`.
+  std::function<LabClockState()> lab_clock = nullptr;
   /// Called by each thread of the recorder as it starts. For its priority and cores, and for tests.
   std::function<void()> at_thread_start = nullptr;
 };
-
-/// A moment on the lab's clock: ns since 1970, UTC. 0: not known.
-struct LabTime {
-  std::int64_t ns = 0;
-  std::uint32_t error_ns = live::kErrorUnknown;
-};
-/// The lab's time of a moment on the program's clock.
-using LabClock = std::function<LabTime(std::int64_t)>;
-/// By this PC's own calendar clock, whose error nobody states yet. For a clock a test
-/// moves: as if it had started at the calendar's time of this call.
-LabClock lab_time(const Clock& clock);
 
 /// 24 x 24 pixels around each reflection that was found.
 inline constexpr int kPatch = 24;
@@ -114,9 +112,9 @@ class Recorder {
     std::uint64_t not_noted = 0;   ///< images, measurements and samples that came to no row
   };
 
-  /// Makes both folders and opens the files. Throws `RecordError` if it cannot, and **if a session is there
-  /// already, closed or not**: a file once left is never opened to write again. One that could not begin leaves nothing
-  /// behind, so that the same can be tried again.
+  /// Makes the recording's two folders and opens the files. Throws `RecordError` if it cannot. **A recording that is there
+  /// already, closed or not, is never opened to write again:** this one has another number. One that could not begin leaves
+  /// nothing behind, and so uses up no number.
   /// `clock` is the program's, on which every `arrived_ns` is. `lab` left out is `lab_time(clock)`; it is called from
   /// several threads.
   Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits = {}, Clock& clock = real_clock(),
@@ -190,6 +188,8 @@ class Recorder {
   /// Whether it ended with every file closed in order. What was lost before is in `counts`.
   bool closed() const noexcept;
 
+  /// Which of the session's recordings this is.
+  std::uint32_t number() const noexcept;
   Counts counts() const noexcept;
   /// What is kept from now on, whether a person let the rest go or the recorder itself did.
   struct Kept {

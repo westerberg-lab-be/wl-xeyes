@@ -106,7 +106,7 @@ struct Program {
   }
   std::vector<Json> events(const std::string& name) const {
     std::vector<Json> out;
-    std::istringstream lines(text(places(name).session + "/events.jsonl"));
+    std::istringstream lines(text(places(name).session + "/1/events.jsonl"));
     for (std::string line; std::getline(lines, line);) out.push_back(Json::parse(line));
     return out;
   }
@@ -118,7 +118,7 @@ struct Program {
     return out;
   }
   bool tells(const std::string& name, const std::string& event) const {
-    return comes([&] { return text(places(name).session + "/events.jsonl").find("\"event\":\"" + event + "\"") != std::string::npos; });
+    return comes([&] { return text(places(name).session + "/1/events.jsonl").find("\"event\":\"" + event + "\"") != std::string::npos; });
   }
 };
 
@@ -140,7 +140,7 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     const Json opened = program.open(name);
     ASSERT_TRUE(opened["ok"]) << name << opened;
     EXPECT_EQ(at(root), Held::recorder) << name;
-    EXPECT_EQ(at(root / name), Held::recorder) << name;
+    EXPECT_EQ(at(root / name / "1"), Held::recorder) << name;
     EXPECT_THROW(copy(name), CopyError) << name;
     if (name != "a") {
       EXPECT_THROW(copy("a"), CopyError) << "another session's, while " << name << " is recorded";
@@ -156,9 +156,9 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     EXPECT_TRUE(last["whole"]) << last;
     EXPECT_EQ(last["rows"], 20) << name;
     EXPECT_EQ(at(root), Held::nobody) << name;
-    EXPECT_EQ(at(root / name), Held::nobody) << name;
+    EXPECT_EQ(at(root / name / "1"), Held::nobody) << name;
     EXPECT_EQ(last["video"], name == "c" ? "full" : "condensed") << name;
-    const std::vector<std::string> roomy{"closed", "closed_by", "opened", "opened_by", "run"}, filled{"closed", "closed_by", "condensed", "opened", "opened_by", "run", "space_low"};
+    const std::vector<std::string> roomy{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}, filled{"closed", "closed_by", "condensed", "lab_clock", "opened", "opened_by", "run", "space_low"};
     EXPECT_EQ(program.named(name), name == "c" ? roomy : filled) << name;
     const CopyCounts counts = copy(name);
     EXPECT_EQ(counts.stopped, "");
@@ -223,7 +223,7 @@ TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   ASSERT_TRUE(opened["ok"]) << opened;
   program.images(5);
   EXPECT_TRUE(program.close()["whole"]);
-  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "opened", "opened_by", "run"}));
+  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}));
 }
 
 bool says(const Json& answer, const std::string& words) {
@@ -370,9 +370,6 @@ TEST(Storage, what_waits_for_the_labs_storage_is_counted) {
   EXPECT_TRUE(waiting(0)) << "what is being recorded does not wait";
   program.close();
   EXPECT_TRUE(waiting(3)) << "both eyes' video, and the patches: " << program.state()["storage"];
-  EXPECT_FALSE(program.open("a")["ok"]) << "it is there already";
-  std::this_thread::sleep_for(50ms);
-  EXPECT_TRUE(waiting(3)) << "and waits as before";
   ASSERT_TRUE(program.open("b")["ok"]);
   program.images(5);
   EXPECT_TRUE(waiting(3)) << "those of the session before, while the next is recorded";
@@ -386,6 +383,12 @@ TEST(Storage, what_waits_for_the_labs_storage_is_counted) {
   EXPECT_TRUE(waiting(3));
   EXPECT_EQ(copy_recordings({.from = (root / "b").string(), .to = out + "/b", .keep = true}).checked, 3U);
   EXPECT_TRUE(waiting(0)) << "still here, as asked, and no longer waiting";
+  EXPECT_EQ(program.open("b")["recording"], 2);
+  program.images(5);
+  std::this_thread::sleep_for(50ms);
+  EXPECT_TRUE(waiting(0)) << "nor does the session's second recording, while it is written";
+  EXPECT_EQ(program.close()["recording"], 2);
+  EXPECT_TRUE(waiting(3)) << "and then that one alone";
 }
 
 TEST(Storage, a_drive_that_has_answered_owes_nothing_until_it_is_asked_again) {
@@ -462,9 +465,10 @@ TEST(Sessions, a_refused_open_takes_away_only_what_it_made) {
   }
   EXPECT_TRUE(fs::is_empty(session)) << "it was there before, and stays";
   EXPECT_TRUE(fs::is_empty(storage));
-  std::ofstream(storage / "mine") << "x";
-  EXPECT_NE(program.open("a")["why"].get<std::string>().find("something is there already"), std::string::npos);
-  EXPECT_EQ(text(storage / "mine"), "x");
+  fs::create_directories(storage / "1");
+  std::ofstream(storage / "1" / "mine") << "x";
+  EXPECT_EQ(program.open("a")["recording"], 2);
+  EXPECT_EQ(text(storage / "1" / "mine"), "x");
 }
 
 }  // namespace

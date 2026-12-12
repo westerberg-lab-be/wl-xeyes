@@ -25,8 +25,9 @@ struct Folder {
     std::filesystem::remove_all(at, ignored);
   }
   Places places() const { return {(at / "session/xeyes").string(), "eyes", (at / "storage").string(), "one"}; }
-  std::filesystem::path session() const { return at / "session/xeyes"; }
-  std::filesystem::path storage() const { return at / "storage/one"; }
+  /// The session's first recording.
+  std::filesystem::path session() const { return at / "session/xeyes/1"; }
+  std::filesystem::path storage() const { return at / "storage/one/1"; }
 };
 
 inline std::string text(const std::filesystem::path& path) {

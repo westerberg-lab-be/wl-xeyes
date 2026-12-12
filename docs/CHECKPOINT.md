@@ -30,9 +30,8 @@ nothing has been measured.**
 - **Task 6 is built: the files a session leaves.** `docs/contracts/xeyes-files.md`, written by `include/xeyes/record.hpp` on
   threads of its own and read by `wl_xeyes/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
-  500/s: `tests/golden/files-v1/`. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
-  in a DONE until its reader is merged. A restarted program cannot go on in the
-  same folder yet (Task 11).
+  500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
+  in a DONE until its reader is merged.
 - **Task 7 is built: the rig's time on every sample, and its error.** `include/xeyes/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xeyes-track --time HOST:PORT` asks the rig; `python -m wl_xeyes.timepeer` stands in for it. Two
   things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
@@ -74,12 +73,12 @@ nothing has been measured.**
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Task 6 built (the last part of its file); wl-xcon's four parts and wl-stack's
+  answered, and wl-xpreproc is to be told what Tasks 6, 8 and 11 built (the last three parts of its file); wl-xcon's four parts and wl-stack's
   have not been sent yet.
 
 ## What is next
 
-**Phase B: Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027), **and Task 12.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
+**Phase B: Task 11 (faults and restarts; its first half, the numbered recordings, is built) and Task 12.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 
@@ -94,7 +93,8 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run (XY-028), which writes 29 TB to a drive.
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
-4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
-5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected.
-6. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+4. **Who writes wl-xpreproc's DONE for `xeyes`.** It proposes the tool that copies to the lab's storage, with BLAKE3 sums (`docs/asks/wl-xpreproc.md`, the last part).
+5. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
+6. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected.
+7. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

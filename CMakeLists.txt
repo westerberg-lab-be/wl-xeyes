@@ -82,7 +82,7 @@ set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/copy.cpp src/finder.cpp
-  src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_files.cpp src/send.cpp
+  src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_files.cpp src/send.cpp
   src/space.cpp src/storage_watch.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
@@ -133,7 +133,7 @@ if(BUILD_TESTING)
   add_executable(xeyes_tests
     tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
     tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
-    tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/send_test.cpp
+    tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/recordings_test.cpp tests/cpp/send_test.cpp
     tests/cpp/sessions_test.cpp tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xeyes_tests PRIVATE src)

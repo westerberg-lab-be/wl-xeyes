@@ -1,14 +1,15 @@
 {
  "format": "xeyes-files",
  "version": 0,
- "recording": "70c76cf5dce8cf4e",
- "session": "example-500",
+ "recording": "1457d5247f1fb03f",
+ "session": "example-killed",
  "animal": "simulated",
+ "number": 2,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
- "opened_lab_ns": 1797109766308057000,
+ "opened_lab_ns": 1797000002500000000,
  "rate_hz": 500.0,
  "setup": 3,
  "settings_number": 14,
@@ -1032,7 +1033,10 @@
  "barcode": {
   "line_bit": 0,
   "inverted": false,
-  "read_at": "start of exposure (simulated)"
+  "read_at": {
+   "ns": 0,
+   "error_ns": 1000
+  }
  },
  "blink_pad": {
   "before_ms": 50.0,
@@ -1041,7 +1045,7 @@
  "longest_filled_s": 10.0,
  "storage": {
   "root": "example",
-  "path": "500"
+  "path": "killed/2"
  },
  "video": {
   "kept": "full",
@@ -1063,8 +1067,8 @@
   "left": {
    "camera": {
     "name": "example",
-    "width_px": 420,
-    "height_px": 420,
+    "width_px": 280,
+    "height_px": 280,
     "pixel_um": 9.0,
     "um_per_px": 30.0,
     "rate_hz": 500.0,
@@ -1127,8 +1131,8 @@
   "right": {
    "camera": {
     "name": "example",
-    "width_px": 420,
-    "height_px": 420,
+    "width_px": 280,
+    "height_px": 280,
     "pixel_um": 9.0,
     "um_per_px": 30.0,
     "rate_hz": 500.0,
@@ -1190,24 +1194,24 @@
   }
  },
  "closed": {
-  "lab_ns": 1797109768306057000,
+  "lab_ns": 1797000003298000000,
   "live.bin": {
-   "bytes": 432000,
-   "crc32": "0xdfe07a10"
+   "bytes": 172800,
+   "crc32": "0xfac8810a"
   },
   "events.jsonl": {
-   "bytes": 751,
-   "crc32": "0x1aef0761"
+   "bytes": 735,
+   "crc32": "0xcef64604"
   },
   "settings.jsonl": {
    "bytes": 0,
    "crc32": "0x00000000"
   },
   "exchanges.bin": {
-   "bytes": 3800,
-   "crc32": "0x4e07c9b6"
+   "bytes": 6400,
+   "crc32": "0x4d16b2e5"
   },
-  "rows": 1000,
+  "rows": 400,
   "rows_lost": 0,
   "video_kept": "full"
  }

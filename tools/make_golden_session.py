@@ -1,4 +1,5 @@
-"""Writes `tests/golden/files-v1/`: the same 2 simulated seconds as a session at 1000 images a second and at 500.
+"""Writes `tests/golden/files-v1/`: the same 2 simulated seconds as a session at 1000 images a second and at 500, and a session
+whose program was killed and started again.
 
     python tools/make_golden_session.py
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,7 +29,9 @@ from pictures import program  # noqa: E402
 from wl_xeyes.rawvideo import Eye  # noqa: E402
 
 GOLDEN = ROOT / "tests" / "golden" / "files-v1"
-SECONDS, VIDEO_IMAGES, PATCHES_MS, FIRST_PULSE = 2, 1, 500, 5000
+SECONDS, PATCHES_MS, FIRST_PULSE = 2, 500, 5000
+#: Of each eye, as many as fit a repository; one more where the second eye's image was on its way when the video was stopped.
+VIDEO_IMAGES = {"1000": 2, "500": 1, "killed": 1}
 #: In ms from the first image, which is pulse 5000 at either rate. The lids take 30 ms to shut and 60 to open.
 EYES = {
     "left": {"shut_ms": [150, 170], "p4_lost_ms": [330, 342], "dropped_ms": 400, "late_ms": 440},
@@ -36,6 +40,13 @@ EYES = {
 #: The rig's clock is 37 s ahead, and set on by 50 ms at 1790 ms: the answer at 1800 ms shows it. Trust needs half a second of
 #: images and ten answers, so it is there from about 500 ms until then; the second before its end does not count (`promised`).
 RIG = {"ahead_ms": 37_000, "asked_every_ms": 20, "answers_from_ms": 100, "set_at_ms": 1790, "set_by_ms": 50}
+#: When this PC's calendar clock stops being synchronized, in ms; 0: nobody can tell. It is looked at once a second.
+LAB_CLOCK = {"1000": {"synchronized_until_ms": 900}, "500": {"synchronized_until_ms": 0}, "killed": {"synchronized_until_ms": 5000}}
+#: The third session, at 500 images a second: killed in the middle and started again, with nothing else in it. The second recording's
+#: pulses start over, as a camera's do when it is opened again, and its first image comes `starts_ms` after the first one's.
+KILLED = {"rate_hz": 500, "killed_ms": 900, "recordings": [
+    {"first_pulse": 5000, "starts_ms": 0, "seconds": 1.0}, {"first_pulse": 0, "starts_ms": 2500, "seconds": 0.8}]}
+KILLED_SIZE, KILLED_PATCHES = (280, 280), 20
 BARCODES = [{"starts_ms": 500, "value": 305419896}, {"starts_ms": 1500, "value": 305419897}]
 
 
@@ -50,9 +61,20 @@ def line(ms: float) -> bool:
     return False
 
 
+def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig: list[int], dies: bool = False) -> None:
+    run = subprocess.run([
+        program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, GOLDEN / name / "xeyes", "example",
+        GOLDEN / "storage", name, str(VIDEO_IMAGES[name] - 1), str(patches), folder / "messages", str(LAB_CLOCK[name]["synchronized_until_ms"]), str(kill),
+        *map(str, rig)])
+    if run.returncode != (-signal.SIGKILL if dies else 0):
+        raise SystemExit(f"{name}: the recorder ended with {run.returncode}")
+
+
 def main() -> None:
     shutil.rmtree(GOLDEN, ignore_errors=True)
     (GOLDEN / "storage").mkdir(parents=True)
+    read_at = "barcode_bit = 0\nbarcode_inverted = false\nbarcode_read_at_ns = 0\nbarcode_read_at_error_ns = 1000\n"
+    asked = [RIG["asked_every_ms"], RIG["answers_from_ms"]]
     for rate in (1000, 500):
         with tempfile.TemporaryDirectory() as made:
             folder, period = Path(made), 1000 // rate
@@ -62,16 +84,18 @@ def main() -> None:
                     blink_at=has["shut_ms"][0], p4_gone=range(has["p4_lost_ms"][0] // period, has["p4_lost_ms"][1] // period),
                     dropped={has["dropped_ms"] // period}, late={has["late_ms"] // period}, first_pulse=FIRST_PULSE,
                     rate_hz=rate, line=line)
-            settings = sessions.settings_file(
-                folder, sessions.camera_file(folder, rate_hz=rate),
-                'barcode_bit = 0\nbarcode_inverted = false\nbarcode_read_at = "start of exposure (simulated)"\n')
-            subprocess.run([
-                program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
-                GOLDEN / f"{rate}" / "xeyes", "example", GOLDEN / "storage", f"{rate}", str(VIDEO_IMAGES),
-                str(PATCHES_MS // period), folder / "messages", *(str(RIG[name]) for name in (
-                    "asked_every_ms", "answers_from_ms", "set_at_ms", "set_by_ms"))], check=True)
+            settings = sessions.settings_file(folder, sessions.camera_file(folder, rate_hz=rate), read_at)
+            record(folder, settings, f"{rate}", PATCHES_MS // period, 0, [*asked, RIG["set_at_ms"], RIG["set_by_ms"]])
+    for number, one in enumerate(KILLED["recordings"], 1):
+        with tempfile.TemporaryDirectory() as made:
+            folder, rate, dies = Path(made), KILLED["rate_hz"], number == 1
+            for eye in Eye:
+                sessions.draw(folder / f"{eye.name.lower()}.ximg", eye, round(one["seconds"] * rate), first_pulse=one["first_pulse"], rate_hz=rate,
+                              line=lambda ms: False, starts_ms=one["starts_ms"], size=KILLED_SIZE)
+            settings = sessions.settings_file(folder, sessions.camera_file(folder, *KILLED_SIZE, rate_hz=rate), read_at)
+            record(folder, settings, "killed", KILLED_PATCHES, KILLED["killed_ms"] * rate // 1000 if dies else 0, asked, dies)
     what = {"seconds": SECONDS, "first_pulse": FIRST_PULSE, "video_images": VIDEO_IMAGES, "patches_ms": PATCHES_MS,
-            "eyes": EYES, "barcodes": BARCODES, "rig": RIG}
+            "eyes": EYES, "barcodes": BARCODES, "rig": RIG, "lab_clock": LAB_CLOCK, "killed": KILLED}
     (GOLDEN / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
 
 

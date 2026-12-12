@@ -155,8 +155,6 @@ TEST_F(Changing, a_camera_without_images_holds_nothing_up) {
 
 TEST_F(Changing, a_recording_begins_and_ends_between_two_images) {
   const Folder first;
-  Places second = first.places();
-  second.session += "-2", second.storage_path = "two";
   one(1);
   Recorder a(first.places(), two_eyes(), Keep::full, {}, clock);
   ASSERT_EQ(rig->tracker->record(&a), 2U);
@@ -169,14 +167,14 @@ TEST_F(Changing, a_recording_begins_and_ends_between_two_images) {
   a.close();
   ASSERT_TRUE(a.wait(30s));
   one(5);
-  Recorder b(second, two_eyes(), Keep::full, {}, clock);
+  Recorder b(first.places(), two_eyes(), Keep::full, {}, clock);
   ASSERT_EQ(rig->tracker->record(&b), 6U);
   one(6);
   rig->end();
   b.close();
   ASSERT_TRUE(b.wait(30s));
   EXPECT_TRUE(a.closed() && b.closed());
-  const RowsOnDisk in_a(first.session()), in_b(second.session);
+  const RowsOnDisk in_a(first.session()), in_b(first.at / "session/xeyes/2");
   ASSERT_EQ(in_a.size(), 2U);
   EXPECT_EQ(in_a.at(0, "pulse"), 2U);
   EXPECT_EQ(in_a.at(1, "pulse"), 3U);

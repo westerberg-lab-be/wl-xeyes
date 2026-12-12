@@ -1,7 +1,11 @@
 {
  "seconds": 2,
  "first_pulse": 5000,
- "video_images": 1,
+ "video_images": {
+  "1000": 2,
+  "500": 1,
+  "killed": 1
+ },
  "patches_ms": 500,
  "eyes": {
   "left": {
@@ -45,5 +49,32 @@
   "answers_from_ms": 100,
   "set_at_ms": 1790,
   "set_by_ms": 50
+ },
+ "lab_clock": {
+  "1000": {
+   "synchronized_until_ms": 900
+  },
+  "500": {
+   "synchronized_until_ms": 0
+  },
+  "killed": {
+   "synchronized_until_ms": 5000
+  }
+ },
+ "killed": {
+  "rate_hz": 500,
+  "killed_ms": 900,
+  "recordings": [
+   {
+    "first_pulse": 5000,
+    "starts_ms": 0,
+    "seconds": 1.0
+   },
+   {
+    "first_pulse": 0,
+    "starts_ms": 2500,
+    "seconds": 0.8
+   }
+  ]
  }
 }

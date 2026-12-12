@@ -127,9 +127,11 @@ publishes:
       What a session leaves: one row for every image pulse with both eyes'
       measurements, the reason for each refused number and the number itself; the
       pixels around P1 and P4; the video, full or condensed, as recorded or
-      packed on the lab's storage; events and settings. The files describe their own columns. Format version 0 until
-      wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
-      1000 and 500 images a second in tests/golden/files-v1/.
+      packed on the lab's storage; events and settings. One folder for each
+      recording of a session. The files describe their own columns. Format
+      version 0 until wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden
+      sessions at 1000 and 500 images a second, and one whose program was
+      killed, in tests/golden/files-v1/.
   - name: eye-control
     kind: document
     at: docs/contracts/control.md

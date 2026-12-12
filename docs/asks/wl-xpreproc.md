@@ -57,17 +57,17 @@ What differs from, or goes past, what you have seen:
 6. **`restarts` and `pulse` name a row**, not `run` and not the row's number. `restarts` rises when the pulse count starts over. A
    silence of both cameras of more than 10 s has no rows, only an event (`absent`). Everywhere else every pulse has its row. `run`,
    the number the samples carried, also changes in mid-count when the rig's clock turns out to be another.
-7. `barcode` in `live.json` says which bit, whether inverted, and when in the exposure it is read; null until a camera is chosen.
+7. `barcode` in `live.json` says which bit (`line_bit`), whether inverted, and when in the exposure it is read (`read_at`: `ns` and `error_ns`); null until a camera is chosen.
 8. **`mid_ns` is the middle of the exposure on the rig's clock, and not every row's is promised.** Use it where `files.open(…).promised` is true:
-   the rows trusted live, less the second before the trust ended or the run number changed. `docs/contracts/xeyes-files.md` has the rule in
+   the rows trusted live, less the whole second before the trust ended or the run number changed. `docs/contracts/xeyes-files.md` has the rule in
    two steps, for a reader of your own. The golden sessions hold both: no rig for 0.1 s, trust from 0.5 s, and a clock that is set at 1.79 s.
 9. **This PC's own times are beside the rig's** (`mid_pc_ns`, `sent_pc_ns`), and every exchange of times with the rig is in **`exchanges.bin`**,
    so a wrong clock can be repaired afterward. With `live.json`'s other files it belongs under DONE.
 10. **`session` in `live.json` and `storage.json` is the session's id as wl-xcon gives it**, as you asked on 2026-12-12; `files.open(…, session="…")` refuses
    another's. Null only where a recording was started by hand without one. `settings.jsonl`'s lines also have the `number` that the rows' `settings`
    say from that pulse on.
-11. **Each recording of a session will have a folder of its own**, `xeyes/1/`, `xeyes/2/`, and the same numbers under the storage root, always, also when
-   there is one (agreed 2026-12-12). The plan's Task 11 builds it; until then the files lie in `xeyes/` itself.
+11. **Each recording of a session has a folder of its own**, `xeyes/1/`, `xeyes/2/`, and the same numbers under the storage root, always, also when
+   there is one. Agreed 2026-12-12, and built: the next part.
 
 **Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
 ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.
@@ -84,3 +84,29 @@ ms (XY-014); and plan on barcode and lab time to place the file, since the volta
    program was killed keeps `closed: null`, and is copied and checked like the others.
 5. **Checksums are of the unpacked bytes**, as they were taken while recording: `bytes` and `crc32` in each description, `closed` for `patches.bin`. Where a
    killed program left none, `sum_taken` says "when it was copied".
+
+## Its answer of 2026-12-12, and what was built for it (the plan's Task 11), not yet sent
+
+**Agreed there:** the row of 432 bytes; the name `xeyes`; `restarts` and `pulse` as a row's name within a recording; `promised`; CRC-32 in our files.
+
+1. **A folder for each recording, always**: `xeyes/1/`, `xeyes/2/`, and the same numbers under `<storage root>/<under>/`, each complete with its own
+   `live.json` or `storage.json`, which say `number`. `live.json`'s `storage.path` has the number in it. A killed recording keeps `closed: null` and is never
+   touched again; the program that comes after it writes the next number. **A number may be missing, or its folder empty**: that program was
+   stopped before it had begun.
+2. **Reading several as one:** `files.recordings(…)` lists them, `files.whole(…)` joins them and names each gap: after which, before which, from when to when by
+   the lab's clock, and whether the one before was closed. **A row of a session is named by `number`, `restarts` and `pulse`**: after a restart the pulses may be
+   the same numbers again. Each recording's samples have another `run`.
+3. **The lab clock's state** is the event `lab_clock`: synchronized, not synchronized or unknown, with `offset_ns`, `error_ns` (estimated) and `most_ns` (at most),
+   as the kernel has them. At the opening, at each change (looked at once a second) and every minute. Null and "unknown" where nobody can tell.
+4. **`barcode.read_at`** is `{"ns": …, "error_ns": …}` from the start of the exposure, or null. No camera is chosen, so it is null in every real
+   file until then; the golden sessions have 0 ± 1000 ns, made up.
+5. **The text on `promised` now says what the code does**: a row sent exactly 1 s before the trust ended is dropped too.
+6. **`mid_pc_ns` is 0 for the first half second because nobody can know it then**: the camera's clock is placed on this PC's by the quickest image of any half
+   second. It can be worked back afterward from `camera_ns`. `files.open(…).middles` does it, with an error; the contract has the three steps.
+7. **A third golden session, `killed`**, at 500/s: killed at 900 ms, started again 2500 ms after its first image, its pulses from 0 again. Its first
+   recording has no `closed`, video files without `images`, and lacks the rows the program still held. `what.json` says it all. All three
+   have today's layout; the 1000/s one has a lab clock that stops being synchronized, the 500/s one's is unknown.
+8. **The session's id** is the one wl-xcon gave, the same in each of its recordings. The recorder refuses to put a recording beside another session's.
+
+**Still to agree: who writes DONE, and when.** With several recordings a session is over only when wl-xcon says so, not when a recording closes. Your proposal, that
+the tool which copies to the lab's storage writes it, with BLAKE3 sums, is open with the PI. After that the version becomes 1.

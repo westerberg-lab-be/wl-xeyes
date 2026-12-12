@@ -5,25 +5,26 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 
 **`version` is 0 until wl-xpreproc has agreed** (`docs/asks/wl-xpreproc.md`); until then anything here may change.
 
-- Written by `Recorder` (`include/xeyes/record.hpp`), read by `wl_xeyes.files`. `files.open(folder, storage).check()` says
-  in words everything that is missing, cut or damaged; an empty list is a whole session.
+- Written by `Recorder` (`include/xeyes/record.hpp`), read by `wl_xeyes.files`. `files.open(folder, storage)` is one recording,
+  and its `check()` says in words everything that is missing, cut or damaged; an empty list is a whole recording.
+  `files.recordings(…)` lists a session's, and `files.whole(…)` reads them as one, with the gaps between them named.
 - **The files describe themselves.** A reader can be built from the JSON alone, and ours is. The tables below are for
   people; `tests/test_files.py` holds them to the files.
-- Examples: `tests/golden/files-v1/`, the same 2 simulated seconds at 1000 and at 500 images a second. `what.json` there
-  says where each blink, loss, dropped and late image is.
+- Examples: `tests/golden/files-v1/`, the same 2 simulated seconds at 1000 and at 500 images a second, and `killed`, a session
+  whose program was killed and started again. `what.json` there says where each blink, loss, dropped and late image is, and the gap.
 - All numbers are little-endian. `f32` is IEEE 754 single precision. There is nothing between columns or rows.
 - Ours, from the design's §4.4 and §5. Nothing here comes from OpenIris's files.
 
 ## Two places
 
 ```
-<session>/xeyes/                  in the session's own folder
+<session>/xeyes/<n>/              in the session's own folder: recording 1, 2, ...
     live.json                     what the columns are, the cameras, the settings, how it ended
     live.bin                      one row a pulse
     events.jsonl                  what happened, one line each
     settings.jsonl                every change of a setting, one line each
     exchanges.bin                 every exchange of times with the rig
-<storage root>/<path>/            outside the session's folder: too large for what archives it
+<storage root>/<under>/<n>/       outside the session's folder, the same number: too large for what archives it
     storage.json                  the same `recording` id, and what a patch record is
     patches.bin                   the pixels around P1 and P4
     video/left-0001.ximg          one minute of one eye
@@ -33,18 +34,22 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 
 After a session `xeyes-copy` takes the second place to the lab's storage, with the video packed ("On the lab's storage", below).
 
-`live.json` names the storage root and gives the path under it (`storage`). **Where that root is on a given machine is in no
-file**: the reader is told. Where it is in the lab is not decided yet, and the recorder has no default for it.
+**Each recording has a folder of its own in both places, always, also when a session has only one.** `number` in `live.json` and `storage.json`
+says which it is. A session has more than one when somebody closed it and opened it again, or when the program stopped and was
+started again (`docs/contracts/faults.md`). Each recording is complete by itself, and **none is ever written to again**, closed or killed:
+the next takes the number after the highest in either place. A number may be missing or hold nothing: that program was stopped before it had begun.
 
-A folder that holds anything is refused, so a session is never opened again for writing, closed or not.
+**Between two recordings nothing is known, and nothing is put there.** Each counts its rows, its `restarts` and perhaps its pulses from its own
+beginning, so **a row of a session is named by `number`, `restarts` and `pulse`**, and another recording's samples carried another `run`. The gap
+is the time from one recording's last `lab_ns` to the next one's first; if the first of the two has `closed: null`, its program was stopped.
+
+`live.json` names the storage root and gives the path under it, number and all (`storage`). **Where that root is on a given machine is in no
+file**: the reader is told. Where it is in the lab is not decided yet, and the recorder has no default for it.
 
 **Whose files these are, they say themselves.** `session` in `live.json` and in `storage.json` is the session's id as wl-xcon gives
 it, and `animal` in `live.json` the animal's. So a folder copied to the wrong place is caught: `files.open(folder, session="…")`
-refuses the files of another session, and files that name none. Both are `null` for a recording started by hand without them; a
+refuses the files of another session, and files that name none, and the recorder refuses to put a recording beside another session's. Both are `null` for a recording started by hand without them; a
 console cannot open one without (`docs/contracts/control.md`).
-
-**Soon each recording gets a folder of its own**, always (agreed with wl-xpreproc, 2026-12-12; the plan's Task 11): `xeyes/1/`,
-`xeyes/2/`, with the same numbers under the storage root. Until then everything lies in `xeyes/` as drawn above.
 
 ## How to read a row: good, refused, and not there
 
@@ -162,15 +167,30 @@ little from `sent_pc_ns` put on the rig's clock.
 
 1. Of the rows with a sample (`sent` not 0), in order, find each one that follows a trusted one and is itself not trusted or has
    another `run`.
-2. From each, take back the trust of every row whose `sent_pc_ns` is less than 1 s (1,000,000,000 ns) before that row's.
+2. From each, take back the trust of every row whose `sent_pc_ns` is 1 s (1,000,000,000 ns) or less before that row's. A row sent
+   exactly 1 s before is dropped too.
 
 Nothing comes after a file's last second that could show a clock's being set in it. Where that matters, leave that second out too.
 
+**`mid_pc_ns` is 0 for the first half second, and why.** A camera stamps each image on a clock of its own, and this PC knows only
+when the image arrived, which is later by a delay that differs from image to image. What is known of that delay is how long the *quickest* image of
+any half second takes (`image_delay_ms`, `docs/contracts/time-messages.md`). So the camera's clock can be placed on this PC's only after half a second of
+images, and before that nobody can say the middle of an exposure, only when its image came (`arrived_ns`). It is so again after each `restarts`. The file
+keeps what was known at the time. **Afterward it can be worked back**, and `files.open(…).middles` does, with its error:
+
+1. For an eye, an exposure's middle on its camera's clock is `camera_ns + exposure_ns / 2`.
+2. Take the count's first row with a `mid_pc_ns`. An earlier row's is that `mid_pc_ns` less the difference of the two rows' middles on the camera's clock.
+3. Its error is that row's `mid_pc_error_ns`, and 0.02 ms for the two cameras, and 0.52 µs for each ms between: two clocks' rates differ by no more (ASSUMED,
+   as in `time-messages.md`).
+
 In a row with no sample (`sent` 0) all these are 0, the errors are unknown, and `lab_ns` is the first image's arrival, if one came.
 
-**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`, whose own error is not known. To place a session among
+**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`, and `lab_error_ns` says that nobody knows its error. How that clock
+stood is told in the events, `lab_clock`: at the opening, when it became synchronized or no longer was, and once a minute (`lab_clock_every_s` in the
+settings file). To place a session among
 other recordings there are two ways: the barcode line, `barcode` in every row, and `lab_ns`. `live.json`'s `barcode` says which of
-the camera's bits the line is, whether it is inverted, and when in the exposure it is read; null where nobody has said.
+the camera's bits the line is (`line_bit`), whether it is `inverted`, and when the camera reads it, `read_at`: `ns` from the start of the exposure and `error_ns`,
+plus or minus. Each is null where nobody has said; `read_at` is whole or null, since a time without its error is not known.
 
 ## `exchanges.bin`, 40 bytes a record
 
@@ -298,10 +318,16 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `space_low` | `why`, `value` | The drive has room for less than an hour more |
 | `cannot_write`, `writing_again` | `file`, `why` | A disk that is full, a folder that is gone |
 | `rows_lost`, `patches_lost`, `video_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count`, and `eye` for video | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
+| `lab_clock` | `state`: "synchronized", "not synchronized" or "unknown"; `offset_ns`, `error_ns`, `most_ns`, or null | How this PC's calendar clock stands, below |
 | `opened_by`, `closed_by` | `who` | A person asked for it at the console |
 | `lamp_level` | `value`, W/m² at the eye | The lamp's level for the whole session. No such line: no lamp was asked |
 | `automatic` | `value` 1 or 0, `who` | Suggested settings are taken up between trials without asking, or no more |
 | `worse_since_change` | `why` | At least twice as many samples are lost since the settings changed. The ones before are offered |
+
+**`lab_clock`** is what the system itself says, on Linux the kernel's own count (`adjtimex`, read and never set; [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html),
+2026-12-13): `offset_ns` is what the clock still has to be moved by, `error_ns` the estimated error (`esterror`) and `most_ns` the largest (`maxerror`). It is looked
+at once a second, so a change is told at most that late. **"unknown" is never "fine":** it stands on a Mac, and wherever the system does not say, with three nulls.
+The time service must keep the kernel's count up; that chrony does so only with its `rtcsync` setting is UNVERIFIED, and is tried with the tracker PC's recipe (XY-001).
 
 **As the drive fills** the recorder takes these steps itself, with `who` "automatic" and in `value` the hours of video left: `space_low`, `condensed`,
 `video_stopped`, `patches_stopped`, in that order, each once and never back. Rows are written to the last byte. When each is due is in

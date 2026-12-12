@@ -47,7 +47,7 @@ constexpr const char* kUsage =
     "             been sent, and time is only what the images say. Not with --time\n"
     "\n"
     "--record     the session's xeyes/ folder: measurements, changes and events (docs/contracts/xeyes-files.md).\n"
-    "             Left out, nothing is written. A folder that holds a session is refused\n"
+    "             This recording gets a folder of its own in it, 1/, or the next number. Left out, nothing is written\n"
     "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
     "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
