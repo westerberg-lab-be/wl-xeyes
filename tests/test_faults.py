@@ -90,7 +90,7 @@ def killed(folder: Path) -> None:
     """Nothing is sent until another is there; it has the settings, the lamp's level and the session, in files of its own."""
     with Console(folder, "--lamp", "simulated", run=()) as console:
         console.do("lamp", who=WHO, level_w_m2=30)
-        console.opened("killed", viewing="left")
+        console.opened("killed", viewing="left", video="full")  # the default is condensed; this one is told otherwise
         console.do("set", who=WHO, eye="left", settings={"p4_min_snr": 9})
         console.do("apply")
         console.do("set", who="b", eye="right", settings={"p4_min_snr": 10})
@@ -222,7 +222,7 @@ def link_cut_and_back(folder: Path) -> None:
 def disk_full(folder: Path) -> None:
     """Video goes first, then patches, measurements never; and no sample is missed. Each step is named."""
     with Console(folder, settings="space_patches_hours = 1e6\nspace_rows_hours = 1e6\n", run=()) as console:
-        console.opened("full")
+        console.opened("full", video="full")  # a burst of full video, as the console can ask for
         state = said(console, "only measurements are kept any more")
         assert state["running"] == "running" and state["recording"]["video"] == "stopped"
         wait_for(lambda: console.state()["recording"]["rows"] > 1000)

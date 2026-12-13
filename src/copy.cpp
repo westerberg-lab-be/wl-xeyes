@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -45,6 +47,7 @@ using namespace std::chrono_literals;
 constexpr const char* kMark = "xeyes-lab-storage.json";
 constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
+constexpr const char* kRecordings = "recordings.json";
 constexpr std::int64_t kAskNs = 500'000'000;  // whether a session has begun, at most this often while a file is copied
 
 /// This file stays where it is, and the next one is tried.
@@ -701,34 +704,92 @@ class Copying {
       return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over");
     }
     lab_.still_there();
-    const Json done{{"format", "xeyes-done"},
-                    {"version", 0},
-                    {"session", id_of_session.empty() ? Json(nullptr) : Json(id_of_session)},
-                    {"lab_ns", lab_now()},
-                    {"program", program()},
-                    {"sums", "BLAKE3, its 32 bytes in hex, of each file's bytes as they lie: of video as it is stored, packed"},
-                    {"session_folder", fs::canonical(options_.session).string()},
-                    {"storage", {{"root", lab_.root().string()}, {"id", lab_.id()}}},
-                    {"recordings", std::move(recordings)}};
-    write_done(session.get(), done);
+    const Json record{{"format", "xeyes-recordings"},
+                      {"version", 0},
+                      {"session", id_of_session.empty() ? Json(nullptr) : Json(id_of_session)},
+                      {"lab_ns", lab_now()},
+                      {"program", program()},
+                      {"sums", "BLAKE3, its 32 bytes in hex, of each file's bytes as they lie: of video as it is stored, packed"},
+                      {"session_folder", fs::canonical(options_.session).string()},
+                      {"storage", {{"root", lab_.root().string()}, {"id", lab_.id()}}},
+                      {"recordings", std::move(recordings)}};
+    // recordings.json first, and listed in DONE like any other file; DONE last, once every file it lists is in place.
+    write_file(session.get(), kRecordings, record.dump(1) + "\n", false);
+    write_done(session.get());
   }
 
-  void write_done(int session, const Json& done) {
-    Part part{session, unfinished(kDone)};
-    const auto failed = [](int error) { throw Over{std::string("DONE cannot be written: ") + in_words(error)}; };
+  /// A file of the session's folder whole or not at all: under another name first, synced, and then given its own. `once`: only if nothing
+  /// has that name; otherwise it replaces what is there, which is only ever what an earlier run of this wrote.
+  /// Returns false if `once` and the name is had.
+  bool write_file(int session, const std::string& name, const std::string& text, bool once) {
+    Part part{session, unfinished(name)};
+    const auto failed = [&](int error) { throw Over{name + " cannot be written: " + in_words(error)}; };
     const Descriptor file(openat(session, part.name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
     if (!file) failed(errno);
-    const std::string text = done.dump(1) + "\n";
     if (const int error = write_to(file.get(), std::as_bytes(std::span(text))).second) failed(error);
     if (fsync(file.get()) != 0) failed(errno);
-    // A second name for the same file, which fails if the name is had: no DONE is ever written over.
-    if (linkat(session, part.name.c_str(), session, kDone, 0) != 0) {
-      if (errno == EEXIST) return say("DONE is there already, and is never written again");
+    if (once) {
+      // A second name for the same file, which fails if the name is had: no DONE is ever written over.
+      if (linkat(session, part.name.c_str(), session, name.c_str(), 0) != 0) {
+        if (errno == EEXIST) return false;
+        failed(errno);
+      }
+      unlinkat(session, part.name.c_str(), 0);
+    } else if (renameat(session, part.name.c_str(), session, name.c_str()) != 0) {
       failed(errno);
     }
-    unlinkat(session, part.name.c_str(), 0);
     part.name.clear();
     fsync(session);
+    return true;
+  }
+
+  /// A YAML string that reads back as itself: in double quotes, with what is no plain text written out.
+  static std::string quoted(const std::string& text) {
+    constexpr const char* hex = "0123456789abcdef";
+    std::string out = "\"";
+    for (const unsigned char c : text) {
+      if (c == '"' || c == '\\') {
+        out += '\\';
+        out += static_cast<char>(c);
+      } else if (c < 0x20 || c == 0x7f) {
+        out += "\\x";
+        out += hex[c >> 4];
+        out += hex[c & 15];
+      } else {
+        out += static_cast<char>(c);
+      }
+    }
+    return out + "\"";
+  }
+
+  /// Now, with its offset, in ISO 8601: UTC, so "+00:00".
+  static std::string iso_now() {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+    const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count() % 1'000'000;
+    std::tm utc{};
+    gmtime_r(&seconds, &utc);
+    char text[48];
+    std::snprintf(text, sizeof text, "%04d-%02d-%02dT%02d:%02d:%02d.%06ld+00:00", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour,
+                  utc.tm_min, utc.tm_sec, static_cast<long>(micros));
+    return text;
+  }
+
+  /// `DONE` is wl-xpreproc's DoneMarker, version 1: YAML, and every file of the session's folder but DONE itself with its bytes and BLAKE3.
+  /// Written once, last, and never again.
+  void write_done(int session) {
+    Json sums = Json::object();
+    hash_all(session, "", sums, [](const std::string& path) { return path != kDone; },
+             [this](int in, const std::string& file, const std::string&) {
+               go_on();
+               return hashed(in, file);
+             });
+    std::string text = "schema_version: 1\nsystem: xeyes\ntransfer_finished_at: " + iso_now() + "\nfiles:\n";
+    for (const auto& [path, sum] : sums.items()) {
+      text += "- path: " + quoted(path) + "\n  bytes: " + std::to_string(sum["bytes"].get<std::uint64_t>()) +
+              "\n  blake3: " + quoted(sum["blake3"].get<std::string>()) + "\n";
+    }
+    if (!write_file(session, kDone, text, true)) return say("DONE is there already, and is never written again");
     counts_.done = true;
     say("DONE written: " + (fs::path(options_.session) / kDone).string());
   }

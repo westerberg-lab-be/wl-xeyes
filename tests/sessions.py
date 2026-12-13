@@ -80,7 +80,7 @@ def two_eyes(folder: Path, images: int) -> None:
     draw(folder / "right.ximg", Eye.RIGHT, images, az=2.0, blink_at=75, p4_gone=range(190, 196), dropped={152}, late={162})
 
 
-def record(folder: Path, name: str, *more, left=None, right=None, settings=None, clock="stepped", video="full",
+def record(folder: Path, name: str, *more, left=None, right=None, settings=None, clock="stepped", video: str | None = "full",
            says: int = 0) -> tuple[list[live.Message], str]:
     """Runs `xeyes-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
     (folder / "storage").mkdir(exist_ok=True)
@@ -92,7 +92,7 @@ def record(folder: Path, name: str, *more, left=None, right=None, settings=None,
             "--right", f"file:{right or folder / 'right.ximg'}", "--settings", settings or folder / "settings.toml",
             "--to", "127.0.0.1:{}".format(listens.getsockname()[1]), "--clock", clock,
             "--record", folder / name / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", name,
-            "--video", video, *more,
+            *(["--video", video] if video else []), *more,
         ], capture_output=True, text=True, timeout=120)
         assert run.returncode == says, run.stderr
         listens.setblocking(False)

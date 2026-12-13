@@ -43,7 +43,7 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 | Conflict | Followed |
 |---|---|
 | "Buy two now" (12), "our standard" (13), then "i dont want to commit yet" (15) | Round 15: the camera is open, and nothing is ordered (§3.1) |
-| "Full pictures at 1000, more drives" (14) vs "compress, store on the NAS, a switch" (15) | Round 15, starting on full |
+| "Full pictures at 1000, more drives" (14) vs "compress, store on the NAS, a switch" (15) | Round 15. Since 2026-12-13 real sessions record condensed video, and full is for short bursts |
 | A light above the screen (8) vs "build for one light" (14) | Round 14. What is left open for it is in §3.7 |
 | "0.9 the human limit" (14) vs no fault above the limit itself | **0.88**: the most that keeps any single fault under 1.0 (§3.2) |
 | "If a blink follows, the trial is a blink" (4) vs Calibration §5, where a blink counts as lost signal | Both: Calibration's rule inside the calibration block, round 4's when a task scores an answer |
@@ -165,8 +165,8 @@ A small microcontroller board **[call]** in one case:
 ### 3.5 Computer, network, model eye
 
 - **PC:** Linux, its own machine. Needs 8 or more fast cores; slots for the camera's card and the USB card; four fast drive slots for video, two filled; a direct network port to the task PC and a **10-gigabit port to the lab**. That is more than an ordinary desktop's lanes, so a workstation board. A second system drive holds Windows for OpenIris.
-- **Video storage** (PI, round 15). Fast drives in the PC hold the day: one 8 TB drive per camera, 4.4 hours at full size. After the session each one-minute file is compressed **without any loss [call]**, so a re-run gives the same answer; copied to the NAS; read back, unpacked and compared with the original's checksum; **and only then removed from the PC.** Nothing is compressed or copied during a session. A second pair of drives doubles what the PC holds.
-- **The NAS does not exist yet** (it is planned). What the tracker needs from it: **71 TB a week for full video, about 16 for condensed** (§3.6), a 10-gigabit link, and 0.3 GB/s of writing and reading together. **If it isn't there, the PC keeps every file and warns; nothing is deleted.** Full video then fills the drives in one 4-hour day; condensed in about five.
+- **Video storage** (PI, round 15). Fast drives in the PC hold the day: one 8 TB drive per camera, 4.4 hours at full size. **The drives are 4 TB per eye (PI, 2026-12-13), so half that: the full-size hours here are for bursts, and a session records condensed.** After the session each one-minute file is compressed **without any loss [call]**, so a re-run gives the same answer; copied to the NAS; read back, unpacked and compared with the original's checksum; **and only then removed from the PC.** Nothing is compressed or copied during a session. A second pair of drives doubles what the PC holds.
+- **The NAS does not exist yet** (it is planned). What the tracker needs from it: **about 16 TB a week for condensed video, which sessions record, and 71 for full, which is for short bursts only** (§3.6, PI 2026-12-13), a 10-gigabit link, and 0.3 GB/s of writing and reading together. **If it isn't there, the PC keeps every file and warns; nothing is deleted.** Full video (bursts only) then fills the drives in one 4-hour day; condensed, the video of sessions, in about five.
 - **Model eye:** Ocular Instruments OEMI-7, used in both papers. It shows **one extra reflection real eyes lack** (Ressmeyer 2026). A stepper turns it by known small steps (theirs: 0.54 arcmin). A second, printed target with pupils of known size checks mm.
 
 ### 3.6 Order list
@@ -202,7 +202,7 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 - Bases: Search 2 §5 and S0 §7.1 (read 2026-09-27/28). The Basler's prices are search text, its cables and rings ESTIMATE. All before tax and delivery; none is a quote.
 - **Not included:** the NAS, and a 10-gigabit link to it; a light power meter (about 1,900 new, ESTIMATE, if the lab has none; **the cap cannot be set without one**); the voltage box (604, low priority); a spare camera; the behavior cameras' move to 940 nm. All this replaces S0 §7.1's eye-tracker rows.
 
-**Space for video** (example camera, 1000/s, 4 hours a day, 5 days a week; ARITHMETIC, before compression)
+**Space for video** (example camera, 1000/s, 4 hours a day, 5 days a week; ARITHMETIC, before compression). **The Full row assumes full video for whole sessions and is now for bursts only: real sessions record condensed (PI, 2026-12-13). The drives are 4 TB per eye.**
 
 | | A day | A week on the NAS | Copy at 1 gigabit | Copy at 10 gigabit |
 |---|---|---|---|---|
@@ -311,7 +311,7 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 | `settings.jsonl`, `events.jsonl` | Changes; clock-sync state; drops, temperatures, restarts |
 | `improved/<n>/` | A re-read trace: same columns, with the program version, settings and input used. Never replaces `live.bin` |
 
-**The switch: full or condensed,** on the console, set for each session and logged. **It starts on full until the pass, and on condensed afterward [call].** During a session a person may go from full to condensed; what is already saved stays.
+**The switch: full or condensed,** on the console, set for each session and logged. **Real sessions record condensed video; full video is for short bursts in testing and development, chosen on the console (PI, 2026-12-13).** The console's default for a session is condensed. During a session a person may go from full to condensed; what is already saved stays.
 
 **Voltage copy (low priority):** gaze, pupil, per eye, through the ACCES box S0 chose. ACCES publishes [Linux code](https://github.com/accesio/aiousb-linux); support for this model is UNVERIFIED. Built last. It sends P1 − P4, so wl-xpreproc's matcher can find it. Without it, barcode, exposure pulse and lab time still place the file.
 
@@ -416,7 +416,7 @@ Building all of it: about 13-16 weeks (ESTIMATE: the spike's 7-10 weeks plus the
 | 8 | **The same-video comparison cannot be done**: OpenIris's video format is unknown | One minute of Blackfly video |
 | 9 | **The barcode is read at an unknown moment in the exposure** | Stage 2, test 4; exposure pulses are the second way |
 | 10 | **Coarse gaze too poor to score**: it moves 0.2-1° or more as the pupil changes (Kimmel 2012, via S5) | Simulation now; two background levels in stage 4 |
-| 11 | **The NAS is not there, or far too small, when full video starts.** A month of full video at 4 hours a day is about 290 TB before compression | Tell whoever plans the NAS now; measure compression on the first real images; the switch |
+| 11 | **The NAS is not there, or far too small, when full video starts.** Sessions record condensed; full video is for bursts. A month of full video at 4 hours a day, which no session does, would be about 290 TB before compression | Tell whoever plans the NAS now; measure compression on the first real images; the switch |
 | 12 | **The sensor in the Baumer and all three Emergents ends one day.** [Sony's page](https://www.sony-semicon.com/en/products/is/industry/global-shutter.html) lists it as available; no maker's end notice was found (Search 2 §3). Low | Ask in writing with the quote; keep the camera interface |
 | 13 | **Motors or the cameras' supply add noise to recordings** | Saline test |
 

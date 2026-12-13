@@ -175,11 +175,15 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     numbers. Golden: `deeper-v1/`, with every span made short so that 1.5 s shows each kind: `{"event":"audit","pulse":170,"pulses":100,…}` three times,
     0.5 s apart; `left-every-0001` holds pulses 300 to 1400; a blink of the left eye at pulses 700 to 709. With the defaults this is about 21% more video
     than condensed kept before at 1000/s, 25% at 500/s (sums, `xeyes-files.md`, "Size").
-11. **`DONE`** (`xeyes-files.md`, "DONE"): `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every
-    recording is whole on the lab's storage, and never again. It lists every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and
-    the BLAKE3 of each file: of the session's own, and of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with
-    `closed` false. `files.check_done(session, storage)` checks it in Python alone. Golden: `deeper-v1/session/xeyes/DONE`, with its sums; its
-    `session_folder` and storage `root` are the temporary folders it was made in, and its `session` is null, since the test recorder names none.
-12. **Still open for you (A13): where `<session>/xeyes/` is when you read it.** `DONE` is written into it on the tracker PC, where the recorder wrote it and where
+11. **`DONE`** (`xeyes-files.md`, "DONE"): your DoneMarker, version 1 (Task 12c; Task 12b wrote another shape, which your watcher would have refused).
+    `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
+    storage, last and never again. It lists every file of `<session>/xeyes/` but itself, with `bytes` and `blake3`. The record Task 12b put in it is
+    `recordings.json`, the first file written and listed in DONE: every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and the
+    BLAKE3 of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with `closed` false.
+    `files.check_done(session, storage)` checks both in Python alone. Golden: `deeper-v1/session/xeyes/{DONE,recordings.json}`; the `session_folder` and
+    storage `root` in `recordings.json` are the temporary folders it was made in, and its `session` is null, since the test recorder names none.
+12. **Was open (A13): where `<session>/xeyes/` is when you read it.** `DONE` is written into it on the tracker PC, where the recorder wrote it and where
     the copy runs. How that folder reaches the place you read sessions from, and whether `DONE` travels with it or you look for it on the tracker PC, is not
     decided. Tell us which you want (XY-056).
+    **Answered 2026-12-13: the folder and DONE travel; DONE is your DoneMarker; the record is recordings.json.** (Task 12c: `DONE` is now your YAML, version 1,
+    listing every file of `<session>/xeyes/`; what item 11 says it held is now in `recordings.json`, listed in it.)

@@ -18,7 +18,8 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 ## Two places
 
 ```
-<session>/xeyes/DONE              written once by xeyes-copy, when the session is over and all of it is on the lab's storage ("DONE", below)
+<session>/xeyes/recordings.json   written by xeyes-copy first, when the session is over and all of it is on the lab's storage ("DONE", below)
+<session>/xeyes/DONE              wl-xpreproc's DoneMarker v1, YAML, written last and once by xeyes-copy ("DONE", below)
 <session>/xeyes/<n>/              in the session's own folder: recording 1, 2, ...
     live.json                     what the columns are, the program, the cameras as they said, the optics, the settings, how it ended
     live.bin                      one row a pulse
@@ -400,7 +401,7 @@ that was taken while it was recorded, before it got its name.
   with its `bytes`, `crc32` and `sum_taken`; `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
   `copied`.
 - A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing, `checked_lab_ns`, `program`, and
-  `blake3`, the packed file's sum as it was read back from the lab's storage. `copied`'s `patches.bin` has its `blake3` too. `DONE` takes them.
+  `blake3`, the packed file's sum as it was read back from the lab's storage. `copied`'s `patches.bin` has its `blake3` too. `recordings.json` takes them.
 - **`sum_taken`: "when it was copied"** stands where a killed program left a file without a sum: its last video files, which have a description
   without `images`, `first` and `last`, and its `patches.bin`. Their copies were compared with two readings of the original. Whether the
   original was whole, nobody knows. `closed` stays null there too.
@@ -475,11 +476,12 @@ and CRC-32 (zlib's) of every file beside them. A video file's are in its own des
 tool once that recording and every one before it are whole on the lab's storage, never by the recorder: until then, a session may still be going
 on, or its files may still be on their way.
 
-## `DONE`
+## `DONE` and `recordings.json`
 
-`<session>/xeyes/DONE`, JSON: **the session is over and every file of it is on the lab's storage, checked**, with a BLAKE3 sum of each, so
-that a reader can tell what it has is what was recorded. `xeyes-copy --session <session>/xeyes` writes it (the PI, 2026-12-13), at the end of a
-run that copied every recording of the session it found and kept nothing back, and only if:
+`<session>/xeyes/DONE` is **wl-xpreproc's DoneMarker, version 1**: YAML, and its presence means the session is over and every file of it is on the
+lab's storage, checked. `<session>/xeyes/` travels to the lab's session storage like every system folder, and wl-xpreproc's watcher reads `xeyes/DONE`
+(answered 2026-12-13, A13). `xeyes-copy --session <session>/xeyes` writes both files (the PI, 2026-12-13), at the end of a run that copied every
+recording of the session it found and kept nothing back, and only if:
 
 - **wl-xcon has said the session is over**: the highest-numbered recording that began, the one with a `live.json`, has a `session_over` line in its
   `events.jsonl`. Without one a session may yet go on, under the next number. The copy says why it wrote none, and ends with 1.
@@ -490,11 +492,31 @@ run that copied every recording of the session it found and kept nothing back, a
   A `.part` left by a stopped program is no `DONE`. **A `DONE` that is there, whoever wrote it, is left as it is**: one written in error is taken
   away by a person, never by a program.
 
-What it holds:
+**Order.** `recordings.json` first (under a name of its own and renamed, so whole or not at all), and then `DONE`, last, once every file it lists is in
+place. `DONE` lists `recordings.json` like any other file.
+
+### `DONE`
+
+Exactly these keys, in this order, as wl-xpreproc's `DoneMarker` has them:
+
+| Key | What |
+|---|---|
+| `schema_version` | `1` |
+| `system` | `xeyes` |
+| `transfer_finished_at` | when it was written: ISO 8601, in UTC with its offset (`2026-12-13T14:08:14.104341+00:00`), never without a zone |
+| `files` | a list of `{path, bytes, blake3}` for **every file in `<session>/xeyes/`** but `DONE` itself, in the order of their paths |
+
+`path` is relative to `<session>/xeyes/`, POSIX, never absolute and never holding `..`; `blake3` is the lowercase hex of the whole file (the 32 bytes
+of the standard output). The copy writes the YAML itself, strings in double quotes, so a hex sum is never read as a number. Anything in the folder
+that is no file (a link, say) stops `DONE`, and it is said: wl-xpreproc frees the folder only when every file is listed.
+
+### `recordings.json`
+
+What the first `DONE` of Task 12b held, unchanged in content, with `format` `"xeyes-recordings"` (it was `"xeyes-done"`):
 
 | Field | What |
 |---|---|
-| `format`, `version` | `"xeyes-done"`, 0 |
+| `format`, `version` | `"xeyes-recordings"`, 0 |
 | `session` | the session's id, as the recordings' `live.json` say it; null if they name none |
 | `lab_ns`, `program` | when it was written, by which program |
 | `sums` | in words: BLAKE3 (the 32 bytes of its standard output, in lowercase hex) of each file's bytes as they lie |
@@ -513,14 +535,12 @@ A recording's entry has `number` and `state`, and `why` in words where it is not
 **A killed recording** is whole like any other once it is copied: its `closed` is false, and its sums are of what its files held when `DONE` was
 written, which is what was copied. Whether its last bytes are all that the program meant to write, nobody can tell, `DONE` or not.
 
-**What is summed, and what not.** Every file in the session's folders, as it is. On the lab's storage only `patches.bin` and the packed video, the
-files a recording's measurements are in. The descriptions there (`video/*.json`) and `storage.json` are not: a later run of `xeyes-copy --keep` writes
-them again (XY-055). A link, or anything else that is no file, in a session's folder stops `DONE`, and it is said. The sums on the lab's storage are
-those taken as each file was read back after it was copied, when its size has not changed since; a file this run did not copy is read again.
-`files.check_done(session, storage)` sums every file again in Python and says what differs.
-
-**Where it is.** `<session>/xeyes/` is on the tracker PC, where the recorder wrote it, when `DONE` is written there. How that folder reaches the place
-wl-xpreproc reads, and whether `DONE` goes with it, is not decided: `docs/asks/wl-xpreproc.md`.
+**What is summed, and what not.** `DONE` lists every file in the session's folder, as it is. `recordings.json` adds, on the lab's storage, only
+`patches.bin` and the packed video, the files a recording's measurements are in. The descriptions there (`video/*.json`) and `storage.json` are not:
+a later run of `xeyes-copy --keep` writes them again (XY-055). The sums on the lab's storage are those taken as each file was read back after it was
+copied, when its size has not changed since; a file this run did not copy is read again.
+`files.check_done(session, storage)` sums every file again in Python and says what differs: a file `DONE` lists that is not there, a file in the
+folder that `DONE` does not list, and each sum of `recordings.json`.
 
 ## Size
 
@@ -532,7 +552,10 @@ Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits,
 | `live.bin` | 0.79 GB | 1.58 GB |
 | `exchanges.bin` | 1.4 MB | 1.4 MB |
 | `patches.bin`, something found in every image | 4.2 GB | 8.4 GB |
-| Full video, both eyes | 1.79 TB | 3.57 TB |
+| Full video, both eyes (**bursts only**: real sessions record condensed, PI 2026-12-13) | 1.79 TB | 3.57 TB |
+
+The drives are 4 TB per eye (PI, 2026-12-13): full video fills one in about an hour at 1000/s, which is why a session records condensed and full is
+for short bursts in testing and development.
 
 Condensed video depends on the animal: 4 minutes of every session, and 1 s and more for each blink or loss. At 1000/s a minute of
 both eyes is 59.5 GB. On top of what an animal costs, the images that nothing the tracker sees chooses: with the settings' defaults

@@ -61,7 +61,8 @@ A request is one msgpack map, and so is its answer:
 
 `folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
 there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
-under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; full if left out.
+under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; **condensed if left out**: real sessions record condensed video, and full video is for short bursts in testing
+and development, chosen on the console (PI, 2026-12-13).
 `viewing` is "both", "left" or "right": the eyes that see the screen, where a filter put by hand covers the other. It goes into the files
 (`live.json`'s `viewing`), and is null there if left out; a restarted program keeps it.
 

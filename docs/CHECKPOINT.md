@@ -31,7 +31,7 @@ nothing has been measured.**
   threads of its own and read by `wl_xeyes/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
   500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
-  in a DONE until its reader is merged.
+  in a DONE until its reader is merged. (`DONE` is now wl-xpreproc's DoneMarker: Task 12c.)
 - **Task 7 is built: the rig's time on every sample, and its error.** `include/xeyes/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xeyes-track --time HOST:PORT` asks the rig; `python -m wl_xeyes.timepeer` stands in for it. Two
   things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
@@ -79,8 +79,13 @@ nothing has been measured.**
   `left-every-*` files and **2 s of each minute of the lab's clock** (`audit` lines), whatever the eye does, for both eyes; three settings.
   **`xeyes-copy --session <session>/xeyes` writes `DONE`** once `session_over` is there and every recording is whole on the lab's storage, with
   BLAKE3 sums (the reference C code, CC0; `wl_xeyes/blake3.py` checks them in Python), once and never again. Goldens made again, and a new one,
-  `tests/golden/deeper-v1/`: 10 bits, condensed, copied, with its `DONE`. Told to wl-xpreproc in its asks, items 8 to 12; A13, where it reads
-  `xeyes/` from, is its to answer (XY-056). What it left: XY-052 to XY-058.
+  `tests/golden/deeper-v1/`: 10 bits, condensed, copied, with its `DONE`. Told to wl-xpreproc in its asks, items 8 to 12. What it left: XY-052 to XY-058.
+- **Task 12c is built: `DONE` in wl-xpreproc's shape, and the PI's video rule.** wl-xpreproc answered A13 (XY-056 closed): the folder and `DONE` travel,
+  and `DONE` is its DoneMarker v1 (YAML: `schema_version`, `system`, `transfer_finished_at`, `files` of `{path, bytes, blake3}` for every file of
+  `xeyes/` but itself). The record 12b put in `DONE` is `recordings.json`, written first and listed in `DONE`; `files.check_done` checks both, failing
+  a listed file that is gone and a file `DONE` does not list. **Real sessions record condensed video; full is for short bursts in testing and development,
+  chosen on the console (PI, 2026-12-13):** `open` without `video` and `xeyes-track` without `--video` are condensed now, and the design's storage numbers for
+  full video are for bursts only (the drives are 4 TB per eye).
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -105,7 +110,7 @@ nothing has been measured.**
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Tasks 6, 8, 11, 12, 12a and 12b built (the last five parts of its file); wl-xcon's six parts and wl-stack's
+  answered, and wl-xpreproc is to be told what Tasks 6, 8, 11, 12, 12a and 12b built (the last five parts of its file; DONE is answered, item 12); wl-xcon's six parts and wl-stack's
   have not been sent yet.
 
 ## What is next

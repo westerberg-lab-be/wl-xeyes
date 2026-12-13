@@ -50,6 +50,16 @@ def ran(tmp_path_factory):
     return folder, messages, said
 
 
+def test_xeyes_track_records_condensed_unless_told_full(ran, tmp_path):
+    """No `--video` is condensed (PI, 2026-12-13); the session in `ran` was told "full" and says so."""
+    sessions.two_eyes(tmp_path, IMAGES)
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), "barcode_bit = 2\nbarcode_inverted = true\nbarcode_read_at_ns = 250\n"
+                           "barcode_read_at_error_ns = 40\n")
+    record(tmp_path, "one", video=None)
+    assert opened(tmp_path).about["video"]["kept"] == "condensed"
+    assert opened(ran[0]).about["video"]["kept"] == "full"
+
+
 def opened(folder, name="one", number=1) -> files.Session:
     return files.open(folder / name / "xeyes" / str(number), folder / "storage")
 
@@ -1314,7 +1324,7 @@ def test_the_golden_deeper_session_is_what_it_is_said_to_be():
         assert {(r.bits, r.pixel_format) for r in images} == {(10, rawvideo.PixelFormat.MONO10P)}
         assert set(np.flatnonzero(session.condensed_keeps()).tolist()) == {r.pulse for r in images}
         assert [r.pulse for r in session.video(eye, every=True)]
-    done = files.done(DEEPER / "session" / "xeyes")
+    done = files.recordings_json(DEEPER / "session" / "xeyes")
     assert [(r["number"], r["state"], r["closed"]) for r in done["recordings"]] == [(1, "whole", True)]
     assert files.check_done(DEEPER / "session" / "xeyes", DEEPER / "storage") == []
     assert sum(p.stat().st_size for p in DEEPER.rglob("*") if p.is_file()) < 2_000_000

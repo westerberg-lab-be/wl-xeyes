@@ -235,6 +235,24 @@ def test_a_setting_outside_its_limits_is_refused_and_named(running):
         assert running.state()["waiting"] == [], "all of them, or none"
 
 
+def test_session_default_is_condensed(folder):
+    """Real sessions record condensed video; full is for short bursts, chosen on the console (PI, 2026-12-13). An `open` that says nothing
+    of video gets condensed, and so does a `xeyes-track` that is not told."""
+    with Hand(folder) as hand, Console(folder, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        hand.to(100)
+        console.opened("by-default")
+        assert console.state()["recording"]["video"] == "condensed"
+        console.do("close", who=WHO)
+        hand.to(110)
+        assert wait_for(lambda: console.state()["last_recording"])["video"] == "condensed"
+        console.opened("by-asking", video="full")
+        assert console.state()["recording"]["video"] == "full"
+        console.do("close", who=WHO)
+        hand.to(120)
+        wait_for(lambda: console.state()["recording"] is None)
+
+
 def test_a_setting_waits_for_the_trial_boundary(folder):
     """Set at pulse 500, and applied at 900, while the images go on."""
     with Hand(folder) as hand, Console(folder, rate_hz=1000, clock="stepped", **hand.sources) as console:
@@ -430,7 +448,7 @@ def test_each_recording_tells_of_the_drive_anew(folder):
     """Three in one program's life, on a drive that never has room enough for full video: each gives it up once, and says so."""
     with Console(folder, settings="space_condense_minutes = 1e6\nspace_patches_hours = 0\nspace_rows_hours = 0\n") as console:
         for name in ("full-1", "full-2", "full-3"):
-            console.opened(name)
+            console.opened(name, video="full")
             wait_for(lambda: console.state()["recording"]["video"] == "condensed")
             assert "does not become full again" in console.no("video", who=WHO, video="full")
             wait_for(lambda: console.state()["recording"]["rows"] > 1000)  # two seconds: this program says it once a second

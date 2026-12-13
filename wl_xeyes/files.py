@@ -19,8 +19,9 @@ import re
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cached_property
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 
@@ -712,47 +713,85 @@ def _differs(name: str, size: int, crc: int, said: dict) -> list[str]:
 
 
 def done(session: str | Path) -> dict | None:
-    """What `<session>/xeyes/DONE` says, or None while there is none: `xeyes-copy --session` writes it once the session is over and
-    each recording is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE")."""
+    """What `<session>/xeyes/DONE` says, or None while there is none: wl-xpreproc's DoneMarker, version 1, YAML, which `xeyes-copy --session`
+    writes last, once the session is over and each recording is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE")."""
+    import yaml  # tests and tools only: nothing in a session reads DONE
+
     path = Path(session) / "DONE"
     if not path.is_file():
         return None
+    said = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(said, dict) or said.get("system") != "xeyes" or said.get("schema_version") != 1:
+        raise FormatError(f"{path}: not a DoneMarker of xeyes, version 1")
+    return said
+
+
+def recordings_json(session: str | Path) -> dict | None:
+    """What `<session>/xeyes/recordings.json` says, or None: each recording whole, missing or empty with its reason, and the sums of the
+    stored files; written by the same run as DONE, and listed in it."""
+    path = Path(session) / "recordings.json"
+    if not path.is_file():
+        return None
     said = json.loads(path.read_text(encoding="utf-8"))
-    if said.get("format") != "xeyes-done":
-        raise FormatError(f"{path}: not a DONE of xeyes")
+    if said.get("format") != "xeyes-recordings":
+        raise FormatError(f"{path}: not the recordings of xeyes")
     return said
 
 
 def check_done(session: str | Path, storage: str | Path) -> list[str]:
-    """Every file DONE names, summed again with BLAKE3 by Python alone (`wl_xeyes.blake3`): what differs, in words; an empty list if
-    nothing does. `storage` is where the lab's storage root that DONE names is here. Slow: it reads every byte in Python."""
+    """DONE and recordings.json against the folders, summed again with BLAKE3 by Python alone (`wl_xeyes.blake3`): what differs, in words; an
+    empty list if nothing does. A file DONE lists that is not there fails, and so does a file there that DONE does not list. `storage` is
+    where the lab's storage root that recordings.json names is here. Slow: it reads every byte in Python."""
     from wl_xeyes import blake3
 
+    session = Path(session)
     said = done(session)
     if said is None:
         return [f"{session}: no DONE"]
-    wrong, numbers = [], [one["number"] for one in said["recordings"]]
+    wrong: list[str] = []
+    if list(said) != ["schema_version", "system", "transfer_finished_at", "files"]:
+        wrong.append(f"DONE: its keys are {list(said)}")
+    when = said.get("transfer_finished_at")
+    if not isinstance(when, datetime) or when.tzinfo is None:
+        wrong.append("DONE: transfer_finished_at has no time zone")
+    listed: set[str] = set()
+    for one in said.get("files", []):
+        name = one["path"]
+        if name.startswith("/") or ".." in PurePosixPath(name).parts or name in listed:
+            wrong.append(f"DONE: {name}: not a path of the folder, or listed twice")
+            continue
+        listed.add(name)
+        wrong += _same(session / name, name, one, blake3)
+    for path in sorted(session.rglob("*")):
+        name = path.relative_to(session).as_posix()
+        if path.is_file() and name != "DONE" and name not in listed:
+            wrong.append(f"{name}: there, and DONE does not list it")
+    if "recordings.json" not in listed:
+        return list(dict.fromkeys(wrong + ["DONE: does not list recordings.json"]))
+    said = recordings_json(session)
+    numbers = [one["number"] for one in said["recordings"]]
     if numbers != list(range(1, len(numbers) + 1)):
-        wrong.append(f"DONE: the recordings are numbered {numbers}, not 1 to {len(numbers)}")
-    there = {int(p.name) for p in Path(session).iterdir() if p.is_dir() and p.name.isdigit()}
+        wrong.append(f"recordings.json: the recordings are numbered {numbers}, not 1 to {len(numbers)}")
+    there = {int(p.name) for p in session.iterdir() if p.is_dir() and p.name.isdigit()}
     if there - set(numbers):
-        wrong.append(f"DONE: says nothing of recordings {sorted(there - set(numbers))}")
-
-    def same(path: Path, name: str, sum_: dict) -> None:
-        if not path.is_file():
-            wrong.append(f"{name}: not there")
-        elif path.stat().st_size != sum_["bytes"] or blake3.of_file(path) != sum_["blake3"]:
-            wrong.append(f"{name}: not the bytes DONE was written for")
-
+        wrong.append(f"recordings.json: says nothing of recordings {sorted(there - set(numbers))}")
     for one in said["recordings"]:
         n = one["number"]
         if one["state"] != "whole":
-            if n in there and (Path(session) / str(n) / "live.json").is_file():
-                wrong.append(f"{n}: DONE says {one['state']}, and it holds a recording")
+            if n in there and (session / str(n) / "live.json").is_file():
+                wrong.append(f"{n}: recordings.json says {one['state']}, and it holds a recording")
             continue
         for name, sum_ in one["session_files"].items():
-            same(Path(session) / str(n) / name, f"{n}/{name}", sum_)
+            wrong += _same(session / str(n) / name, f"{n}/{name}", sum_, blake3)
         stored = Path(storage) / one["stored"]["path"]
         for name, sum_ in one["stored"]["files"].items():
-            same(stored / name, f"{one['stored']['path']}/{name}", sum_)
-    return wrong
+            wrong += _same(stored / name, f"{one['stored']['path']}/{name}", sum_, blake3)
+    return list(dict.fromkeys(wrong))  # a file that both name is told once
+
+
+def _same(path: Path, name: str, sum_: dict, blake3) -> list[str]:
+    if not path.is_file():
+        return [f"{name}: not there"]
+    if path.stat().st_size != sum_["bytes"] or blake3.of_file(path) != sum_["blake3"]:
+        return [f"{name}: not the bytes DONE was written for"]
+    return []

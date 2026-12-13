@@ -853,7 +853,7 @@ struct Control::Work {
       }
     }
     const Json* const video = asked.maybe("video");
-    const Keep keep = video ? kept(*video) : Keep::full;
+    const Keep keep = video ? kept(*video) : Keep::condensed;  // real sessions record condensed video (PI, 2026-12-13)
     asked.nothing_else();
     const fs::path folder(places.session);
     if (!folder.is_absolute()) throw No("folder is the session's xeyes folder, from the disk's root on");

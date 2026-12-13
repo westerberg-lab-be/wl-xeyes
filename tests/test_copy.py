@@ -22,7 +22,8 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pictures
@@ -708,15 +709,16 @@ def session_of(bench: Bench) -> Path:
     return bench.at / "session" / "xeyes"
 
 
-def test_done_is_written_once_the_session_is_over_and_its_sums_hold(over):
-    """Its sums taken again by Python's own BLAKE3: of the session's files, and of the patches and packed video as they lie on the lab's storage."""
+def test_recordings_json_holds_the_record(over):
+    """What the first DONE held, now in its own file: each number, the session and storage fields, and the sums of the patches and packed video as
+    they lie on the lab's storage, taken again by Python's own BLAKE3."""
     before = over.here()
     run = over.copy("--session", session_of(over))
     assert run.returncode == 0, run.stdout + run.stderr
     assert "DONE written" in run.stdout
     all_there(over, before)
-    said = files.done(session_of(over))
-    assert (said["format"], said["version"], said["sums"].split(",")[0]) == ("xeyes-done", 0, "BLAKE3")
+    said = files.recordings_json(session_of(over))
+    assert (said["format"], said["version"], said["sums"].split(",")[0]) == ("xeyes-recordings", 0, "BLAKE3")
     assert said["storage"]["root"] == str(over.lab.resolve()) and said["session_folder"] == str(session_of(over).resolve())
     one, two = said["recordings"]
     assert (one["state"], one["closed"], two["state"], two["closed"]) == ("whole", False, "whole", True)
@@ -734,11 +736,49 @@ def test_done_is_written_once_the_session_is_over_and_its_sums_hold(over):
     assert files.check_done(session_of(over), over.lab) == [f"animal/one/2/video/{video.name}: not the bytes DONE was written for"]
 
 
+def test_done_is_a_donemarker(over):
+    """wl-xpreproc's shape, read as YAML: four keys in order, a time with its zone, and every file of the folder but DONE with its bytes and BLAKE3."""
+    import yaml
+    from wl_xeyes import blake3
+
+    assert over.copy("--session", session_of(over)).returncode == 0
+    folder = session_of(over)
+    text = (folder / "DONE").read_text(encoding="utf-8")
+    said = yaml.safe_load(text)
+    assert list(said) == ["schema_version", "system", "transfer_finished_at", "files"]
+    assert said["schema_version"] == 1 and said["system"] == "xeyes"
+    assert text.startswith("schema_version: 1\nsystem: xeyes\n")
+    assert isinstance(said["transfer_finished_at"], datetime) and said["transfer_finished_at"].utcoffset() is not None
+    assert abs((datetime.now(timezone.utc) - said["transfer_finished_at"]).total_seconds()) < 3600
+    on_disk = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != "DONE"}
+    assert {one["path"] for one in said["files"]} == on_disk and len(said["files"]) == len(on_disk) and "recordings.json" in on_disk
+    for one in said["files"]:
+        assert list(one) == ["path", "bytes", "blake3"]
+        assert not one["path"].startswith("/") and ".." not in PurePosixPath(one["path"]).parts
+        path = folder / one["path"]
+        assert one["bytes"] == path.stat().st_size and one["blake3"] == blake3.of_file(path) and re.fullmatch(r"[0-9a-f]{64}", one["blake3"])
+    # recordings.json was in place first, and is not written again once DONE is there.
+    assert (folder / "recordings.json").stat().st_mtime_ns <= (folder / "DONE").stat().st_mtime_ns
+    assert files.check_done(folder, over.lab) == []
+
+
+def test_done_lists_an_unlisted_file_as_a_failure(over):
+    assert over.copy("--session", session_of(over)).returncode == 0
+    (session_of(over) / "2" / "late.txt").write_text("came after DONE\n")
+    assert files.check_done(session_of(over), over.lab) == ["2/late.txt: there, and DONE does not list it"]
+
+
+def test_done_names_a_missing_file(over):
+    assert over.copy("--session", session_of(over)).returncode == 0
+    (session_of(over) / "2" / "events.jsonl").unlink()
+    assert files.check_done(session_of(over), over.lab) == ["2/events.jsonl: not there"]
+
+
 def test_done_waits_for_the_session_to_be_over(bench):
     """Every recording whole on the lab's storage, and no word from wl-xcon yet: no DONE. Then it comes, and the next run writes it."""
     run = bench.copy("--session", session_of(bench))
     assert run.returncode == 1 and "wl-xcon has not said that the session is over: recording 2 has no session_over" in run.stdout, run.stdout
-    assert not (session_of(bench) / "DONE").exists() and bench.here() == {}
+    assert not (session_of(bench) / "DONE").exists() and not (session_of(bench) / "recordings.json").exists() and bench.here() == {}
     assert not list(session_of(bench).glob("DONE*"))
     with (session_of(bench) / "2" / "events.jsonl").open("a") as events:
         events.write('{"event":"session_over","who":"console"}\n')
@@ -768,9 +808,11 @@ def test_done_is_never_written_again(over):
     assert over.copy("--session", session_of(over)).returncode == 0
     done = session_of(over) / "DONE"
     was, inode = done.read_bytes(), done.stat().st_ino
+    record = (session_of(over) / "recordings.json").stat()
     run = over.copy("--session", session_of(over))
     assert run.returncode == 0 and "DONE is there already, and is never written again" in run.stdout, run.stdout
     assert (done.read_bytes(), done.stat().st_ino) == (was, inode)
+    assert (session_of(over) / "recordings.json").stat().st_ino == record.st_ino
     # Nor one that somebody else put there, whatever it holds.
     done.write_text("not ours\n")
     assert over.copy("--session", session_of(over)).returncode == 0
@@ -780,10 +822,10 @@ def test_done_is_never_written_again(over):
 def test_done_lists_each_number_and_says_why_one_holds_nothing(over):
     """Numbers 1 to the highest: one with no folder at all, and one whose folder holds no recording."""
     (session_of(over) / "4").mkdir()
-    shutil.copytree(session_of(over) / "2", session_of(over) / "2-moved")  # not a number: nothing of DONE's
+    shutil.copytree(session_of(over) / "2", session_of(over) / "2-moved")  # not a number: no recording, but its files are the session's, and DONE lists them
     run = over.copy("--session", session_of(over))
     assert run.returncode == 0, run.stdout + run.stderr
-    said = files.done(session_of(over))
+    said = files.recordings_json(session_of(over))
     assert [(one["number"], one["state"]) for one in said["recordings"]] == [(1, "whole"), (2, "whole"), (3, "missing"), (4, "empty")]
     assert said["recordings"][2]["why"].startswith("no folder of this number in the session")
     assert said["recordings"][3]["why"].startswith("its folder holds no live.json")

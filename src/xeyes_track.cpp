@@ -65,7 +65,7 @@ constexpr const char* kUsage =
     "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
     "--animal\n"
     "--viewing    both, left or right: the eyes that see the screen, where a filter covers the other. Left out, not stated\n"
-    "--video      how much video is kept; full if left out\n"
+    "--video      how much video is kept; condensed if left out (full is for short bursts in testing)\n"
     "\n"
     "--control    where it answers the console (docs/contracts/control.md), which can then open and close sessions itself,\n"
     "             under --storage. 127.0.0.1:PORT is for this machine alone; port 0 takes one that is free, and says which\n"
@@ -279,11 +279,11 @@ int run(std::span<char*> args) {
     given[name] = args[k + 1];
   }
   const bool enough = given.contains("--left") && given.contains("--right") && given.contains("--settings") && given.contains("--to");
-  const bool condensed = given.contains("--video") && given["--video"] == "condensed";
+  const bool full = given.contains("--video") && given["--video"] == "full";
   const bool timed = given.contains("--time");
   const bool no_console = !given.contains("--control") && (given.contains("--pictures") || given.contains("--lamp") || given.contains("--lost-over"));
   if (!enough || no_console || (given.contains("--lamp") && given["--lamp"] != "simulated") || (given["--clock"] != "real" && given["--clock"] != "stepped") ||
-      (given.contains("--video") && given["--video"] != "full" && !condensed)) {
+      (given.contains("--video") && given["--video"] != "condensed" && !full)) {
     std::fputs(kUsage, stderr);
     return 2;
   }
@@ -347,7 +347,7 @@ int run(std::span<char*> args) {
   if (given["--left"].starts_with("sim:") && given["--right"].starts_with("sim:")) box = std::make_unique<xeyes::SimEyeBox>();
   parts.box = box.get();
   parts.record = places(given);
-  parts.keep = condensed ? xeyes::Keep::condensed : xeyes::Keep::full;
+  parts.keep = full ? xeyes::Keep::full : xeyes::Keep::condensed;
   if (const auto where = storage(given)) std::tie(parts.storage_name, parts.storage_root) = *where;
   if (given.contains("--control")) parts.address = "tcp://" + given["--control"];
   if (given.contains("--lost-over")) {

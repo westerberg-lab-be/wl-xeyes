@@ -90,7 +90,8 @@ struct Program {
   }
   Json open(const std::string& name, Json more = Json::object()) {
     fs::create_directories(folder.at / name);
-    Json values{{"who", "a tester"}, {"session", name}, {"animal", "simulated"}, {"folder", places(name).session}};
+    // These tests are of full video giving way to condensed: they ask for full. Left unsaid, a session is condensed (PI, 2026-12-13).
+    Json values{{"who", "a tester"}, {"session", name}, {"animal", "simulated"}, {"folder", places(name).session}, {"video", "full"}};
     values.update(more);
     return ask("open", values);
   }
