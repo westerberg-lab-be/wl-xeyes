@@ -1,6 +1,6 @@
 # Commands and answers (format version 1), and the small pictures
 
-How a console runs `xeyes-track`: it asks, and is answered; and it can watch a few pictures a second of each eye. For wl-xcon, and for
+How a console runs `xeyes-track`, by itself or behind `xeyes-run`: it asks, and is answered; and it can watch a few pictures a second of each eye. For wl-xcon, and for
 whoever writes another console.
 
 - Written and read by `Control` (`include/xeyes/control.hpp`) and `Preview` (`include/xeyes/preview.hpp`).
@@ -14,7 +14,8 @@ nothing: the tracker goes on as it is.
 ## The way there
 
 `xeyes-track --control HOST:PORT` opens a ZeroMQ `ROUTER` socket; connect with `DEALER` or `REQ`. It binds to the address it is given
-and to no other: `127.0.0.1` is this machine alone, and on a rig it is the PC's end of the cable to the console. **There is no password:**
+and to no other. **Behind `xeyes-run`, that listens there in its place** and hands on what is asked, so a console does not lose its
+connection when the tracker is started again ([what happens then](faults.md)). `127.0.0.1` is this machine alone, and on a rig it is the PC's end of the cable to the console. **There is no password:**
 whoever can reach the port can give commands. A port of 0 takes one that is free, and stderr says which.
 
 A request is one msgpack map, and so is its answer:
@@ -27,7 +28,8 @@ A request is one msgpack map, and so is its answer:
 
 - **Every request has one answer**, in the order they came. `id` is a whole number of the asker's own, and comes back; 0 where none could
   be read.
-- **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty.
+- **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty. One exception, from
+  `xeyes-run` alone: a tracker that stopped, or stood still, before it answered may have done it; `why` says so, and `state` knows.
 - **Refused whole, with the reason:** what is not one whole msgpack value (also one more than 8 lists or maps deep, or with an extension
   type), another `v`, an unknown command, an unknown name of a value, a missing value, one of the wrong kind or outside its limits. A whole
   number is sent as one: 40.0 is not 40. A null is a value left out. Longer than 65,536 bytes is refused; longer than 1 MiB ends the
@@ -40,8 +42,9 @@ A request is one msgpack map, and so is its answer:
 |---|---|---|---|
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
-| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if the folder holds files already; while the drive for video does not answer; with no storage |
-| `close` | `who` | `recording`, `until` | No session is open |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
+| `close` | `who` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
+| `restart` | `who` | | By an `xeyes-track` that runs by itself. [What it does](faults.md#restart) |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
 | `video` | `who`, `video` | `video` | From condensed back to full; once video was stopped; no session |
@@ -60,8 +63,8 @@ A request is one msgpack map, and so is its answer:
 there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
 under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; full if left out.
 
-`recording` is which of the session's recordings this is. **It is 1 until recordings are numbered** (the plan's Task 11); then opening the
-same session again after `close` is allowed and gives the next. Today it is refused, since the folder holds files. `from` is the first pulse
+`recording` is which of the session's recordings this is: 1, and after `close` the same session may be opened again, which gives the next number.
+Each has a folder of its own, `xeyes/1/`, `xeyes/2/`. `from` is the first pulse
 recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 
@@ -96,8 +99,8 @@ answered, and everything else goes on; an `open` is refused within a second.
 ### The lamp and the motors
 
 **There is no command, setting or file that asks for a level off the list**, and the list is part of the program. A level is never rounded
-to the nearest. It is set between sessions and stays; nothing sets it but this command. `state`'s `lamp_w_m2` is the last level taken,
-null before the first. The cap itself is in the lamp's sealed current limits, not here.
+to the nearest. It is set between sessions and stays; nothing sets it but this command, and a restart, **which asks again for the level the
+session had, or for 0 if that is not known**. `state`'s `lamp_w_m2` is the last level taken, null before the first. The cap itself is in the lamp's sealed current limits, not here.
 
 `person_at_rig` is true only if a person at the rig has just confirmed **this** move. A console must not remember it.
 
@@ -126,10 +129,11 @@ asked to look `again`.
 
 | Name | What it is |
 |---|---|
-| `running` | "running". More words come with the watchdog (the plan's Task 11) |
+| `running` | "running"; "restarting", until the first sample after a restart; "stopped", until a person says `restart`. [Who says which, and what else is there then](faults.md#state-in-the-three-cases) |
+| `reason`, `restarts` | Why it was last started again, empty if never; and how often since `xeyes-run` was started |
 | `run`, `rate_hz`, `newest_pulse`, `newest_age_ms` | The newest sample's, its age since it was sent. Null before the first |
 | `clock` | `trusted`; `error_us`, null if unknown; `arrival_time`: times are this PC's, at arrival; `cameras_apart`: samples whose two cameras disagreed |
-| `eyes.left`, `eyes.right` | `camera`: "running", or why it stopped; `signal`: "precise" where at least half of the last 10 s were, else "coarse" or "none"; `precise_lost_percent`, `coarse_lost_percent`, `dropped_percent` of the last 10 s; `lost`: samples by reason, of the session, or since the start without one; `images`, all that came, and `images_late` |
+| `eyes.left`, `eyes.right` | `camera`: "running", or why it stopped; `signal`: "precise" where at least half of the last 10 s were, else "coarse" or "none"; `precise_lost_percent`, `coarse_lost_percent`, `dropped_percent` of the last 10 s; `p1_percent`: how bright P1 is, of what it was in the first 10 s at this level of the lamp, null until those are over; `lost`: samples by reason, of the session, or since the start without one; `images`, all that came, and `images_late` |
 | `pulses_without_sample` | Pulses for which neither eye had anything |
 | `settings` | Their `number`, and each eye's values |
 | `waiting`, `last_changes`, `automatic` | Above |

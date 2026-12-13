@@ -366,7 +366,7 @@ int write(double seconds, const std::string& settings, const std::array<std::str
   xeyes::RecordLimits limits;
   limits.minute_s = file_seconds;
   xeyes::Recorder recorder({session, "storage", storage, "written"}, setup, xeyes::Keep::full, limits);
-  Found files(std::filesystem::path(storage) / "written" / "video", record, images, reuse);
+  Found files(std::filesystem::path(storage) / "written" / std::to_string(recorder.number()) / "video", record, images, reuse);
   std::array<int, 2> ends{};
   if (socketpair(AF_UNIX, SOCK_DGRAM, 0, ends.data()) != 0) throw std::runtime_error("no sockets");
   const xeyes::Descriptor nobody_reads(ends[1]);  // what is sent has its place here until that is full, and is counted then

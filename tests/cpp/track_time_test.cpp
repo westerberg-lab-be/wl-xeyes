@@ -252,8 +252,19 @@ TEST(TrackerTime, two_cameras_that_disagree_are_neither_believed) {
   const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
   const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{-kExposure, -kExposure}, ImageDelay{-kExposure + kMs, -kExposure + kMs}}});
   expect_onward(got);
-  for (const Got& one : got) EXPECT_FALSE(one.trusted());
+  std::uint64_t alone = 0;
+  for (const Got& one : got) {
+    EXPECT_FALSE(one.trusted());
+    if (one.sample.flags & live::kInStep) {
+      EXPECT_EQ(alone, 0U) << "not taken back while they are apart";
+      continue;
+    }
+    ++alone;  // the two eyes together are not to be used, and each by itself is as good as before
+    EXPECT_EQ(one.sample.left.coarse_mark, got.front().sample.left.coarse_mark);
+    EXPECT_EQ(one.sample.right.coarse_mark, got.front().sample.right.coarse_mark);
+  }
   EXPECT_GT(counts.apart, 300U);
+  EXPECT_GE(alone, counts.apart);
 }
 
 }  // namespace

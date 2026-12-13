@@ -34,8 +34,9 @@ class LampLevel {
   int w_per_m2_;
 };
 
-/// Whatever sets the lamp's level. **Only a person's word reaches `ask`:** nothing in this program calls it by itself,
-/// at its start, after a fault or ever.
+/// Whatever sets the lamp's level. **Only a person's word reaches `ask`:** a command's; and after a restart, once, the level that
+/// the last command had set, or 0 if that is not known (`Control`, `take_up_lamp`). Nothing else in this program calls it, and
+/// nothing ever asks for more than a person did.
 class Lamp {
  public:
   virtual ~Lamp() = default;

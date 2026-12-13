@@ -71,16 +71,22 @@ Setup load_setup(const std::string& path) {
   out.setup = stated<std::uint16_t>(path, file, "setup");
   out.number = stated<std::uint32_t>(path, file, "number");
   out.barcode = {said<std::int64_t>(path, file, "barcode_bit", "a whole number"),
-                 said<bool>(path, file, "barcode_inverted", "true or false"),
-                 said<std::string>(path, file, "barcode_read_at", "text")};
-  std::set<std::string_view> others{"setup", "number", "camera", "left", "right", "barcode_bit", "barcode_inverted", "barcode_read_at"};
+                 said<bool>(path, file, "barcode_inverted", "true or false"), std::nullopt};
+  const auto at = said<std::int64_t>(path, file, "barcode_read_at_ns", "a whole number"),
+             error = said<std::int64_t>(path, file, "barcode_read_at_error_ns", "a whole number");
+  if (at.has_value() != error.has_value()) fail(path, "barcode_read_at_ns and barcode_read_at_error_ns go together: a time without its error is not known");
+  if (error && *error < 0) fail(path, "barcode_read_at_error_ns is less than 0");
+  if (at) out.barcode.read_at = {*at, *error};
+  std::set<std::string_view> others{"setup", "number", "camera", "left", "right", "barcode_bit", "barcode_inverted", "barcode_read_at_ns", "barcode_read_at_error_ns"};
   SpaceLimits& space = out.space;
   for (const auto& [name, number] : {std::pair<std::string_view, double*>{"space_warn_hours", &space.warn_hours},
                                      {"space_condense_minutes", &space.condense_minutes},
                                      {"space_patches_hours", &space.patches_hours},
                                      {"space_rows_hours", &space.rows_hours},
                                      {"space_condensed_part", &space.condensed_part},
-                                     {"space_look_s", &space.look_s}}) {
+                                     {"space_look_s", &space.look_s},
+                                     {"lab_clock_every_s", &out.lab_clock_every_s},
+                                     {"lamp_dim_part", &out.lamp_dim_part}}) {
     others.insert(name);
     const toml::node* node = file.get(name);
     if (!node) continue;
@@ -89,6 +95,7 @@ Setup load_setup(const std::string& path) {
     *number = *value;
   }
   if (space.condensed_part > 1) fail(path, "space_condensed_part is more than all of it");
+  if (out.lamp_dim_part > 1) fail(path, "lamp_dim_part is more than all of it");
   if (!(space.look_s > 0)) fail(path, "space_look_s is 0: the drives would never be looked at");
   for (const auto& [at, side] : {std::pair<std::size_t, std::string>{0, "left"}, {1, "right"}}) {
     const toml::node* node = file.get(side);

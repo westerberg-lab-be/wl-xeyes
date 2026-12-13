@@ -22,7 +22,8 @@ status:
     those and has seen no real eye, a program that runs it on two simulated
     cameras, through which a simulated wl-xcon session has been played and which
     records what it measures, and the rules by which wl-xcon joins the two gaze
-    signals. A console can run it and watch it, for now as mock-ups only.
+    signals. A console can run it and watch it, for now as mock-ups only. A
+    second program starts it again when it stopped, and the session goes on.
     Each sample can be put on the rig's clock with an error that holds,
     tried on simulated clocks only.
     No camera is chosen. This block is kept short on purpose;
@@ -127,9 +128,11 @@ publishes:
       What a session leaves: one row for every image pulse with both eyes'
       measurements, the reason for each refused number and the number itself; the
       pixels around P1 and P4; the video, full or condensed, as recorded or
-      packed on the lab's storage; events and settings. The files describe their own columns. Format version 0 until
-      wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden sessions at
-      1000 and 500 images a second in tests/golden/files-v1/.
+      packed on the lab's storage; events and settings. One folder for each
+      recording of a session. The files describe their own columns. Format
+      version 0 until wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden
+      sessions at 1000 and 500 images a second, and one whose program was
+      killed, in tests/golden/files-v1/.
   - name: eye-control
     kind: document
     at: docs/contracts/control.md
@@ -140,6 +143,15 @@ publishes:
       change between trials only, suggested settings a person accepts, and how
       it goes; and the few small pictures a second of each eye. ZeroMQ and
       msgpack, version 1. Golden pairs in tests/golden/control-v1/.
+  - name: eye-faults
+    kind: document
+    at: docs/contracts/faults.md
+    stability: provisional
+    what: >-
+      What wl-xcon sees when the eye tracker, a camera, the link, the lamp or a
+      drive fails, and what it does: the pause between trials is wl-xcon's, the
+      restart is xeyes-run's. Version 1. Welfare item 1: the PI reviews both
+      halves, as built, before any animal. Tried on simulated cameras only.
   - name: eye-time-messages
     kind: document
     at: docs/contracts/time-messages.md

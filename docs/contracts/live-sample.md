@@ -46,7 +46,7 @@ in a row cost nothing.
 | 16 | u32 | `error_ns` | that time's error, ± ns; 4294967295 unknown |
 | 20 | u16 | `gap` | pulses with no sample since the last one; stops at 65535 |
 | 22 | u8 | `barcode` | barcode line: 0 low, 1 high, 2 unknown |
-| 23 | u8 | `flags` | bit 0, the two eyes are in step, so vergence may be used; bit 1, the clock is trusted; bit 2, the time is arrival time |
+| 23 | u8 | `flags` | bit 0, the two eyes are in step, so vergence may be used: off with one eye missing, and where the two cameras put this exposure at two times; bit 1, the clock is trusted; bit 2, the time is arrival time |
 | 24 | eye | `left` | left eye, 56 bytes |
 | 80 | eye | `right` | right eye, 56 bytes |
 

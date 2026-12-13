@@ -171,7 +171,7 @@ def test_the_bridge_is_a_test_tool():
     for file in files:
         text = file.read_text(encoding="utf-8").lower()
         # The recorder writes its files as JSON, what copies them reads them, and the console's messages are packed by the same library.
-        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xeyes_measure"))
+        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xeyes_measure", "xeyes_run"))
         words = ("bridge", REQUEST.decode().lower()) + (() if uses_it else ("json",))
         for word in words:
             assert word not in text, f"{file} names {word}"

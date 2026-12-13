@@ -8,11 +8,14 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -42,6 +45,9 @@ int ended(Recorder& recorder) {
   return recorder.closed() ? 0 : 1;
 }
 
+/// The folder of the recording that this one is.
+std::string own(const std::string& session, const Recorder& recorder) { return session + "/" + std::to_string(recorder.number()); }
+
 /// feed SESSION NAME ROOT UNDER full|condensed RATE WIDE HIGH [MINUTE_S]: a line of input is a pulse, "PULSE LEFT RIGHT"
 /// with a letter for each eye (feed.hpp), or a word for the recorder.
 int feed(const std::vector<std::string>& a) {
@@ -62,7 +68,7 @@ int feed(const std::vector<std::string>& a) {
     else if (word == "clock") to.another_clock(static_cast<std::uint32_t>(std::stoul(left)));
     else if (word == "exchange") recorder.exchange({.sequence = static_cast<std::uint32_t>(std::stoul(left)), .sent = 1, .received = 2, .answered = 3, .came = 4});
     else if (word == "stray") to.stray(left == "right" ? Eye::right : Eye::left, std::stoull(right));
-    else if (word == "settled") to.settled(a[0]);
+    else if (word == "settled") to.settled(own(a[0], recorder));
     else if (word == "condense") recorder.condense("a test");
     else if (word == "keep_all") recorder.keep_all("a test");
     else if (word == "stop_video") recorder.stop_video("a test");
@@ -165,9 +171,10 @@ class Listener {
   std::thread thread_;
 };
 
-/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES RIG...: two videos in step through the tracker, as
+/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES LAB KILL RIG...: two videos in step through the tracker, as
 /// their records say, with video kept of the first VIDEO pulses and patches of the first PATCHES. What was sent goes to the
-/// file MESSAGES; RIG is `SimRig`'s.
+/// file MESSAGES; this PC's calendar clock is synchronized until LAB ms, or unknown if that is 0; KILL pulses after the first this
+/// program is killed, or never if that is 0; RIG is `SimRig`'s. The lab's time of the moment 5 s is always the same.
 int path(const std::vector<std::string>& a) {
   Setup setup = load_setup(a[2]);
   for (auto& eye : setup.eyes) {  // as `xeyes-track` has a file's images
@@ -175,9 +182,21 @@ int path(const std::vector<std::string>& a) {
     eye.camera.image_delay = {at_once, at_once};
   }
   constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
-  SteppedClock clock(kStart);
+  constexpr std::int64_t kLab = 1'797'000'000'000'000'000;
+  std::int64_t start = 0;  // and in this one
+  std::ifstream(a[0], std::ios::binary).seekg(40).read(reinterpret_cast<char*>(&start), sizeof(start));
+  SteppedClock clock(start);
   Listener listener(a[9]);
-  Recorder recorder({a[3], a[4], a[5], a[6], "example-" + a[6], "simulated"}, setup, Keep::full, roomy(), clock);
+  RecordLimits limits = roomy();
+  limits.lab_clock = [&clock, until = std::stoll(a[10]) * 1'000'000]() -> LabClockState {
+    if (until == 0) return {};
+    if (clock.now() - kStart < until) return {LabClockState::Is::synchronized, -1'500, 40'000, 900'000};
+    return {LabClockState::Is::not_synchronized, 0, 16'000'000'000, 16'000'000'000};
+  };
+  const std::uint64_t kill_at = std::stoull(a[11]);
+  Recorder recorder({a[3], a[4], a[5], a[6], "example-" + a[6], "simulated"}, setup, Keep::full, limits, clock,
+                    [](std::int64_t ns) { return LabTime{kLab - kStart + ns}; });
+  const std::string session = own(a[3], recorder);
   const std::uint64_t video = std::stoull(a[7]), patches = std::stoull(a[8]);
   std::array<TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
@@ -186,27 +205,32 @@ int path(const std::vector<std::string>& a) {
   }
   live::Message header;
   header.setup = setup.setup, header.settings = setup.number;
-  SimRig rig({a.begin() + 10, a.end()}, kStart, recorder);
-  std::uint64_t first = 0;
+  SimRig rig({a.begin() + 12, a.end()}, kStart, recorder);
+  std::optional<std::uint64_t> first;
   std::atomic<const Tracker*> running{nullptr};
   const auto before = [&](Eye eye, std::uint64_t pulse) {
     if (eye == Eye::right) return;
     const Tracker* const sends = running;
     while (sends && sends->counts().send.sent > listener.read + 3) std::this_thread::sleep_for(20us);  // few fit a socket
-    if (first == 0) first = pulse;
-    rig.at(kStart + std::llround(static_cast<double>(pulse - first) * 1e9 / setup.eyes[0].camera.rate_hz));
-    if (pulse != first + video && pulse != first + patches) return;
-    if (pulse == first + video) recorder.stop_video("shortened, to keep the example small");
-    if (pulse == first + patches) recorder.stop_patches("shortened, to keep the example small");
+    if (!first) first = pulse;
+    const std::uint64_t place = pulse - *first;
+    if (kill_at != 0 && place == kill_at) {
+      while (std::filesystem::file_size(session + "/live.bin") < (kill_at - 310) * 432) std::this_thread::sleep_for(1ms);  // 256 pulses and a blink's pads are held back
+      std::raise(SIGKILL);
+    }
+    rig.at(start + std::llround(static_cast<double>(place) * 1e9 / setup.eyes[0].camera.rate_hz));
+    if (place != video && place != patches) return;
+    if (place == video) recorder.stop_video("shortened, to keep the example small");
+    if (place == patches) recorder.stop_patches("shortened, to keep the example small");
     // The next image comes when this one is found, so nothing runs ahead while the word gets there.
-    const char* const name = pulse == first + video ? "video_stopped" : "patches_stopped";
+    const char* const name = place == video ? "video_stopped" : "patches_stopped";
     for (std::string text; text.find(name) == std::string::npos;) {
       std::this_thread::sleep_for(1ms);
-      std::ifstream in(a[3] + "/events.jsonl");
+      std::ifstream in(session + "/events.jsonl");
       text.assign(std::istreambuf_iterator<char>(in), {});
     }
   };
-  Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<Sender>(listener.give(), header), 1,
+  Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<Sender>(listener.give(), header), recorder.number(),
                   {.in_step = true, .clock = clock, .rig_time = &rig.map, .before_finding = before, .recorder = &recorder});
   running = &tracker;
   tracker.start();
@@ -222,7 +246,7 @@ int main(int argc, char** argv) {
   try {
     if (args.size() >= 9 && args[0] == "feed") return feed({args.begin() + 1, args.end()});
     if (args.size() == 5 && args[0] == "fill") return fill({args.begin() + 1, args.end()});
-    if (args.size() >= 13 && args[0] == "path") return path({args.begin() + 1, args.end()});
+    if (args.size() >= 15 && args[0] == "path") return path({args.begin() + 1, args.end()});
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
     return 1;

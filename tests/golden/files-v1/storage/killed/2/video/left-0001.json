@@ -1,0 +1,30 @@
+{
+ "format": "xeyes-video",
+ "version": 0,
+ "recording": "1457d5247f1fb03f",
+ "file": "left-0001.ximg",
+ "eye": "left",
+ "number": 1,
+ "restarts": 0,
+ "kept": "yes",
+ "images": 1,
+ "image_bytes": 78448,
+ "bytes": 78448,
+ "crc32": "0x122aaebb",
+ "first": {
+  "frame": 7000,
+  "pulse": 0,
+  "camera_ns": 2500040000,
+  "arrived_ns": 7500000000,
+  "lab_ns": 1797000002500000000,
+  "lab_error_ns": 4294967295
+ },
+ "last": {
+  "frame": 7000,
+  "pulse": 0,
+  "camera_ns": 2500040000,
+  "arrived_ns": 7500000000,
+  "lab_ns": 1797000002500000000,
+  "lab_error_ns": 4294967295
+ }
+}

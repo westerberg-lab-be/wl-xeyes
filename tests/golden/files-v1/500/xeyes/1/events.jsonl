@@ -1,0 +1,7 @@
+{"lab_ns":1797000000000000000,"run":0,"pulse":0,"event":"opened","video":"full","hours_left":{"full":1800850.0725494386,"condensed":8330869.886333811}}
+{"lab_ns":1797000000000000000,"run":0,"pulse":0,"event":"lab_clock","state":"unknown","offset_ns":null,"error_ns":null,"most_ns":null}
+{"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
+{"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5001,"right_from":5001}
+{"lab_ns":1797000000104000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
+{"lab_ns":1797000000500000000,"run":1015568748,"pulse":5250,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":251}
+{"lab_ns":1797000001998000000,"run":1015568748,"pulse":5999,"event":"closed"}

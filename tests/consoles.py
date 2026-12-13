@@ -55,15 +55,21 @@ def videos(folder: Path, images: int = 24, eye: simeyes.Eye | None = None, snr: 
 
 
 class Console:
-    """`xeyes-track` with a control port. `ask` gives the answer, whatever it is; `do` insists on a yes."""
+    """`xeyes-track` with a control port. `ask` gives the answer, whatever it is; `do` insists on a yes. With `run`, it is started by
+    `xeyes-run` with those options. `delay_ms`: the cameras' `image_delay_ms`, if they have one."""
 
     def __init__(self, folder: Path, *more, settings: str = "", rate_hz: float = 500.0, kind: str = "sim",
-                 clock: str = "real", storage: bool = True, left: str = "", right: str = "") -> None:
+                 clock: str = "real", storage: bool = True, left: str = "", right: str = "", run: tuple[str, ...] | None = None,
+                 delay_ms: tuple[float, float] | None = None) -> None:
         self.folder = folder
         (folder / "storage").mkdir(exist_ok=True)
         self.settings = folder / "settings.toml"
+        facts = camera_file(folder, WIDE, HIGH, rate_hz)
+        if delay_ms:
+            (folder / "delayed.toml").write_text(facts.read_text(encoding="utf-8") + f"\nimage_delay_ms = {list(delay_ms)}\n", encoding="utf-8")
+            facts = folder / "delayed.toml"
         self.settings.write_text(
-            f'camera = "{camera_file(folder, WIDE, HIGH, rate_hz).name}"\nsetup = 3\nnumber = 14\n{settings}{"" if "space_" in settings else ROOMY}', encoding="utf-8")
+            f'camera = "{facts.name}"\nsetup = 3\nnumber = 14\n{settings}{"" if "space_" in settings else ROOMY}', encoding="utf-8")
         self.samples = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.samples.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
         self.samples.bind(("127.0.0.1", 0))
@@ -73,6 +79,8 @@ class Console:
             "--control", "127.0.0.1:0", *more]
         if storage:
             command += ["--storage", f"eyes={folder / 'storage'}"]
+        if run is not None:
+            command = [program("xeyes-run"), *run, "--", *command[1:]]
         self.run = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
         self.said: list[str] = []
         self.address = ""
@@ -185,6 +193,7 @@ class Hand:
         self.images = [next(rawvideo.read(folder / f"{side}.ximg")) for side in ("left", "right")]
         self.ends: list[socket.socket] = []
         self.at = 0
+        self.late_ms = (0.0, 0.0)  #: how long after its pulse each camera exposes
 
     @property
     def sources(self) -> dict:
@@ -197,22 +206,56 @@ class Hand:
         self.close()
 
     def connect(self) -> None:
+        """Also to a program started again: waits until it listens."""
         for path in self.paths:
-            end = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            end.connect(path)
-            end.settimeout(30)
-            self.ends.append(end)
+            def there(path=path):
+                end = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    end.connect(path)
+                    return end
+                except OSError:
+                    end.close()
 
-    def to(self, pulse: int, ms: float = 1.0) -> None:
-        """Every image up to that pulse."""
+            self.ends.append(wait_for(there))
+            self.ends[-1].settimeout(30)
+
+    def _send(self, side: int, k: int, ms: float) -> None:
+        image, at = self.images[side], round((k * ms + self.late_ms[side]) * 1e6)
+        self.ends[side].sendall(rawvideo.pack(Record(image.eye, image.barcode, k, k, at, 950_000, WIDE, HIGH, 2_000_000_000 + at, image.pixels)))
+
+    def _used(self, side: int) -> None:
+        """The image has been used, and in step its sample sent."""
+        assert len(self.ends[side].recv(8, socket.MSG_WAITALL)) == 8
+
+    def to(self, pulse: int, ms: float = 1.0, without: frozenset[int] | set[int] = frozenset()) -> None:
+        """Every image up to that pulse; but the right camera's for those in `without`, which are dropped, and not the last."""
+        owed = False  # the left one's word: its sample waits until the right one's next image shows that none comes
         for k in range(self.at + 1, pulse + 1):
-            for image, end in zip(self.images, self.ends, strict=True):
-                end.sendall(rawvideo.pack(Record(
-                    image.eye, image.barcode, k, k, round(k * ms * 1e6), 950_000, WIDE, HIGH, 2_000_000_000 + round(k * ms * 1e6),
-                    image.pixels)))
-            for end in self.ends:
-                assert len(end.recv(8, socket.MSG_WAITALL)) == 8  # the image has been used, and in step its sample sent
+            if k in without:
+                self._send(0, k, ms)
+                owed = True
+                continue
+            self._send(1, k, ms)
+            if owed:
+                self._used(0)
+                owed = False
+            self._send(0, k, ms)
+            for side in (0, 1):
+                self._used(side)
+        assert not owed
         self.at = pulse
+
+    def only(self, side: int, pulses: range, ms: float = 1.0) -> None:
+        """One camera's alone, the other one being gone."""
+        for k in pulses:
+            self._send(side, k, ms)
+            self._used(side)
+        self.at = pulses[-1]
+
+    def close_ends(self) -> None:
+        for end in self.ends:
+            end.close()
+        self.ends = []
 
     def close(self) -> None:
         for end in self.ends:

@@ -50,9 +50,11 @@ def lid(ms: float, shuts_at: float) -> float:
 
 
 def draw(path: Path, eye: Eye, images: int, *, az: float = 0.0, blink_at: float = math.inf, p4_gone=(), dropped=(),
-         late=(), first_pulse: int = 100, rate_hz: float = 1000.0, seed: int = 1, line=lambda ms: ms // 5 % 2) -> None:
+         late=(), first_pulse: int = 100, rate_hz: float = 1000.0, seed: int = 1, line=lambda ms: ms // 5 % 2, starts_ms: float = 0.0,
+         size: tuple[int, int] = (WIDE, HIGH)) -> None:
     """A video of one eye: images counted from 0, `blink_at` in ms. A late image comes half a pulse after its time.
-    `line` is the barcode line's level at a time in ms."""
+    `line` is the barcode line's level at a time in ms. `starts_ms`: how long after the others' first image this one's is."""
+    camera_model = camera(*size)
     rng = np.random.default_rng([seed, eye])
     period = 1000 / rate_hz
 
@@ -64,10 +66,10 @@ def draw(path: Path, eye: Eye, images: int, *, az: float = 0.0, blink_at: float 
             state = simeyes.State(az, 0.0, simmotion.PUPIL_MM, upper, min(simmotion.LID_LOWER_MM, upper),
                                   p4_snr=1.0 if k in p4_gone else simeyes.USUAL_SNR)
             # A paced file says itself when an image arrived, by its camera's time: so late there is late here.
-            start = round(k * period * MS) + (round(period * MS / 2) if k in late else 0)
-            yield Record(eye, Barcode(int(line(k * period))), 7000 + k, first_pulse + k, 40_000 + start + int(eye), 950_000, WIDE,
-                         HIGH, START_NS + start,
-                         simeyes.render(CAMERA, simeyes.Eye(), state, rng)[0].tobytes())
+            start = round(k * period * MS) + (round(period * MS / 2) if k in late else 0) + round(starts_ms * MS)
+            yield Record(eye, Barcode(int(line(k * period))), 7000 + k, first_pulse + k, 40_000 + start + int(eye), 950_000, *size,
+                         START_NS + start,
+                         simeyes.render(camera_model, simeyes.Eye(), state, rng)[0].tobytes())
 
     rawvideo.write(path, records())
 

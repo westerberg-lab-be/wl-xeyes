@@ -55,13 +55,19 @@ TEST(Setup, WhatIsLeftOutIsTheDefaultOrNotStated) {
 
 TEST(Setup, SaysHowTheBarcodeLineIsRead) {
   const std::string camera = "camera = \"" + kCamera + "\"\n";
-  const auto line = loaded(camera + "barcode_bit = 3\nbarcode_inverted = true\nbarcode_read_at = \"start\"").barcode;
+  const auto line = loaded(camera + "barcode_bit = 3\nbarcode_inverted = true\nbarcode_read_at_ns = 500\nbarcode_read_at_error_ns = 20").barcode;
   EXPECT_EQ(line.line_bit, 3);
   EXPECT_EQ(line.inverted, true);
-  EXPECT_EQ(line.read_at, "start");
+  ASSERT_TRUE(line.read_at);
+  EXPECT_EQ(line.read_at->ns, 500);
+  EXPECT_EQ(line.read_at->error_ns, 20);
   EXPECT_NE(why_not(camera + "barcode_bit = \"one\"").find("barcode_bit is not a whole number"), std::string::npos);
   EXPECT_NE(why_not(camera + "barcode_inverted = 1").find("barcode_inverted is not true or false"), std::string::npos);
-  EXPECT_NE(why_not(camera + "barcode_read_at = 1").find("barcode_read_at is not text"), std::string::npos);
+  EXPECT_NE(why_not(camera + "barcode_read_at_ns = 0.5\nbarcode_read_at_error_ns = 1").find("barcode_read_at_ns is not a whole number"), std::string::npos);
+  for (const char* const half : {"barcode_read_at_ns = 0", "barcode_read_at_error_ns = 0"}) {
+    EXPECT_NE(why_not(camera + half).find("go together"), std::string::npos) << half;
+  }
+  EXPECT_NE(why_not(camera + "barcode_read_at_ns = 0\nbarcode_read_at_error_ns = -1").find("less than 0"), std::string::npos);
   EXPECT_NE(why_not(camera + "[left]\nbarcode_bit = 1").find("barcode_bit"), std::string::npos) << "both cameras read one line";
 }
 
@@ -77,6 +83,12 @@ TEST(Setup, SaysWhatIsGivenUpAsTheDriveFills) {
   EXPECT_NE(why_not(camera + "space_condensed_part = 1.5").find("more than all of it"), std::string::npos);
   EXPECT_NE(why_not(camera + "space_look_s = 0").find("never be looked at"), std::string::npos);
   EXPECT_NE(why_not(camera + "[left]\nspace_warn_hours = 1").find("space_warn_hours"), std::string::npos) << "both eyes fill one drive";
+}
+
+TEST(Setup, SaysHowOftenTheLabClockIsToldOf) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  EXPECT_EQ(loaded(camera).lab_clock_every_s, 60);
+  EXPECT_EQ(loaded(camera + "lab_clock_every_s = 5").lab_clock_every_s, 5);
 }
 
 TEST(Setup, ACameraIsBesideTheFile) {

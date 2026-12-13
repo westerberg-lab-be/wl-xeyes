@@ -109,4 +109,49 @@ first: `web.py`, for how its pages look and are built, on 2026-12-12.
    (wl-xcon keeps them: `check` gives today's numbers only).
 9. **Before `open`, ask `check` with "storage" and the hours planned**, and show its `warnings`: they say whether full video fits, or only
    condensed. The hours left, what the recorder gave up as the drive filled, and the files that wait for the lab's storage are in `state`.
-10. **What is drawn there and not built here yet:** running, restarting, stopped (Task 11); the trembling of gaze and the model eye's check, which need a calibration and the motor. `state` says null, or `check` refuses, until then.
+10. **What is drawn there and not built here yet:** the trembling of gaze and the model eye's check, which need a calibration and the motor. `state` says null, or `check` refuses, until then.
+
+## 5. The pause and the restart (the design's §7; welfare item 1)
+
+Not sent yet. [The contract](../contracts/faults.md) has every fault, what is sent meanwhile and what is true after. What was read there first:
+`taskd.py`, `run.py`, `link.py` and `web.py`, for how a session pauses today, on 2026-12-13.
+
+**The pause between trials is yours to build, and the restart is built here. Together they are welfare item 1: the PI reviews both halves, as built,
+before any animal.** It belongs in the welfare-reviewed code, because it decides how long an animal sits without being able to earn anything.
+
+The rule: **no trial starts without an eye signal, the session waits by itself and goes on by itself, and nothing about a trial under way changes.**
+
+1. **Before each trial, at the boundary where a pause is taken up today, ask: is the signal there?** It is, if
+   - the newest sample is younger than 0.1 s, and samples have come without a break of more than 0.1 s for the last 0.5 s, all with one run number; and
+   - the signal that the task needs (fine for holds) was good in at least one of them, in the eye or eyes it uses. Closed eyes are no fault: an animal
+     that blinks for long is for the tasks' own rules, so judge this over the last 10 s, not over one blink.
+
+   Decide it from the samples alone. `state` says why, and never whether. All four numbers are console settings.
+2. **Is it not there, pause by itself**, with the loop that a person's pause has: the housekeeping, the limits and the clocks go on. Keep the two apart:
+   - It is a pause of its own, "waiting for the eye tracker", with its own start. **It never ends a person's pause, and a person's `resume` does not end it.** Both may
+     hold at once, and the session goes on when neither does.
+   - The screen shows what it shows between two trials. Nothing is drawn for the animal to look at, and **nothing is given**: no reward is owed
+     for the wait. A manual reward stays what it is, a person's, while paused.
+   - The time counts for every limit that a person's pause counts for, the cage-to-cage limit above all. If you want a limit of its own ("after 5 minutes say
+     so loudly"), it is a warning.
+3. **Ask `state` once a second meanwhile**, from a process that draws nothing, and show `reason` and `warnings` as they are: "waiting for the eye tracker:
+   it was killed (signal 9)". A `state` without an answer within 2 s is "the eye tracker's program does not answer".
+4. **`running` "stopped": stay paused, and say it as loudly as the console can.** One button, "start the tracker again", sends `restart` with the name of
+   who clicked. **Never send it by itself in this case**: three restarts did not help, and a person should look at the rig.
+5. **Going on:** the same rule as in 1, held for 0.5 s without a break. Then
+   - **if the run number is another one** than at the last good sample: forget every sample before it (part 1), and **check the drift at the next central fixation**. Above
+     the limit: warn, and leave what to do to the person. Nobody's calibration is changed by itself;
+   - the trial that comes next is the one that was due. A trial lost to the fault is `TRACKER_LOST`, as today, and what is done about such a trial
+     (shown again, not counted) is as today.
+6. **In a trial nothing is new.** The grace in `tolerances.tracker_lost` ends it. A position is never carried over: no sample is no gaze, also if an
+   earlier one is in some buffer. **Tried here with your own rules:** `tests/test_faults.py` kills the tracker in the third trial of a simulated session. That
+   trial ends as `TRACKER_LOST`, no position is read in the gap, and the trials after it score.
+7. **A lost camera:** `state`'s `eyes.left.camera` (or `right`) is no longer "running". If the task can do with the other eye, go on. **Send `restart` once, at a
+   trial's end, before `apply`**, with `who` "wl-xcon", and wait as in 2 to 5. Is the camera still gone after that, do not send it again: the console
+   says so, and a person decides.
+8. **Write down** in the session's own record: each wait's start and end, the reason as `state` gave it, the run numbers before and after, and the drift
+   found. The tracker's files have `restarted` with the same reason and count, and a recording for each start.
+9. **If the link was cut**, all of the above happens too, and after it the run number is the same: no drift check is needed, and the files have the samples
+   that you missed.
+
+**To decide with the PI:** whether a session that has waited for long ends by itself, and after how long.

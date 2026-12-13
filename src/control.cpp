@@ -16,7 +16,9 @@
 #include <thread>
 #include <utility>
 
-#include "control_shape.hpp"
+#include "control_asked.hpp"
+#include "control_socket.hpp"
+#include "kept.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
@@ -29,7 +31,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
-using Json = nlohmann::ordered_json;
 
 constexpr std::array kEyes{"left", "right"};
 constexpr std::array kMarkWords{"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"};
@@ -37,101 +38,10 @@ constexpr std::array<int, 2> kSpeeds{500, 1000};  // the design's
 constexpr double kLookedPerSecond = 25;           // images of each eye, while somebody collects
 constexpr double kAheadS = 10;                    // the farthest a change may wait for its pulse
 constexpr double kDroppedPercent = 1;             // the design's warning (§7)
-constexpr std::size_t kMostParts = 8;             // of one message: who asks, and the request
 constexpr std::array kSteps{"enough", "low", "condensed", "no video", "no patches"};  // `SpaceState`
 constexpr double kLongestSessionH = 24;
 constexpr double kWorsePercent = 1;               // lost samples that doubled, but stay under this, are chance
-
-/// A "no", and why, in plain words.
-struct No : std::runtime_error {
-  using std::runtime_error::runtime_error;
-};
-
-std::string short_(double value) {
-  std::array<char, 32> text;
-  std::snprintf(text.data(), text.size(), "%.6g", value);
-  return text.data();
-}
-
-/// Somebody else's words, safe to say again: cut short, and nothing in it but plain letters.
-std::string in_quotes(std::string_view text) {
-  std::string out = "\"";
-  for (const char c : text.substr(0, 40)) out += c >= ' ' && c <= '~' && c != '"' ? c : '?';
-  return out + (text.size() > 40 ? "...\"" : "\"");
-}
-
-bool valid_utf8(const std::string& text) {
-  try {
-    (void)Json(text).dump();
-    return true;
-  } catch (const Json::exception&) {
-    return false;
-  }
-}
-
-/// A request's values, asked for by name. What nobody asked for is a mistake, and is named.
-class Asked {
- public:
-  explicit Asked(const Json& all) : all_(all) {}
-
-  const Json* maybe(const char* name) {
-    known_.insert(name);
-    const auto at = all_.find(name);
-    return at == all_.end() || at->is_null() ? nullptr : &*at;
-  }
-  const Json& must(const char* name) {
-    const Json* const value = maybe(name);
-    if (!value) throw No(std::string(name) + " is missing");
-    return *value;
-  }
-  static std::string text(const Json& value, const std::string& name, std::size_t longest) {
-    if (!value.is_string()) throw No(name + " is not text");
-    const std::string& is = value.get_ref<const std::string&>();
-    if (is.empty()) throw No(name + " is empty");
-    if (is.size() > longest) throw No(name + " is longer than " + std::to_string(longest) + " bytes");
-    if (!valid_utf8(is) || std::any_of(is.begin(), is.end(), [](char c) { return static_cast<unsigned char>(c) < ' ' || c == 127; })) {
-      throw No(name + " holds what is not text");
-    }
-    return is;
-  }
-  std::string text(const char* name, std::size_t longest = 64) { return text(must(name), name, longest); }
-  /// Whoever did it, for the files. A console that asks by itself says so.
-  std::string who() {
-    const std::string is = text("who");
-    if (is == "automatic") throw No("who is a person, or the program that asks; \"automatic\" is this program's own word");
-    return is;
-  }
-  bool yes(const char* name) {
-    const Json& value = must(name);
-    if (!value.is_boolean()) throw No(std::string(name) + " is not true or false");
-    return value.get<bool>();
-  }
-  /// A whole number, sent as one: 40.0 is not.
-  std::int64_t whole(const char* name) {
-    const Json& value = must(name);
-    if (!value.is_number_integer()) throw No(std::string(name) + " is not a whole number");
-    if (value.is_number_unsigned() && value.get<std::uint64_t>() > std::uint64_t{std::numeric_limits<std::int64_t>::max()}) {
-      throw No(std::string(name) + " is too large");
-    }
-    return value.get<std::int64_t>();
-  }
-  static double number(const Json& value, const std::string& name) {
-    if (!value.is_number()) throw No(name + " is not a number");
-    const double is = value.get<double>();
-    if (!std::isfinite(is)) throw No(name + " is not a finite number");
-    return is;
-  }
-  /// After everything was asked for, and before anything is done.
-  void nothing_else() const {
-    for (const auto& [name, value] : all_.items()) {
-      if (!known_.contains(name)) throw No("unknown: " + in_quotes(name));
-    }
-  }
-
- private:
-  const Json& all_;
-  std::set<std::string, std::less<>> known_{"v", "id", "do"};
-};
+constexpr double kSeenEnough = 0.25;              // of the images: P1 found in fewer says little of how bright it is
 
 Json list(const std::vector<double>& values) { return values.size() == 1 ? Json(values[0]) : Json(values); }
 /// To so many places. Null if there is no number.
@@ -156,32 +66,18 @@ struct Control::Work {
         lamp(parts.lamp ? *parts.lamp : no_lamp),
         motors(parts.motors ? *parts.motors : no_motors),
         clock(parts.options.clock) {
+    const std::optional<std::string> was = parts.kept ? parts.kept->text() : std::nullopt;
+    if (was) take_up_settings(*was);
     if (!parts.address.empty()) {
-      Preview::Options pictures;
-      pictures.address = parts.pictures, pictures.per_second = parts.pictures_per_second;
-      pictures.at_thread_start = parts.limits.at_thread_start;
-      pictures.clock = &clock;
-      preview = std::make_unique<Preview>(setup.eyes[0].camera, pictures);
-    }
-    if (!parts.address.empty()) {
-      try {
-        socket.emplace(context, zmq::socket_type::router);
-        socket->set(zmq::sockopt::maxmsgsize, std::int64_t{1} << 20);  // what is longer than a request may be is told so; this ends the connection
-        socket->set(zmq::sockopt::rcvhwm, 100);
-        socket->set(zmq::sockopt::sndhwm, 2000);
-        socket->set(zmq::sockopt::linger, 0);
-        socket->set(zmq::sockopt::sndtimeo, 0);
-        socket->bind(parts.address);
-        bound = socket->get(zmq::sockopt::last_endpoint);
-      } catch (const zmq::error_t& e) {
-        throw std::invalid_argument(parts.address + ": " + e.what());
-      }
+      preview = pictures();
+      console.emplace(context, parts.address);
     }
     if (!parts.storage_root.empty()) {
       drive = std::make_unique<StorageWatch>(
           StorageWatch::Options{parts.storage_root, setup.space.look_s, parts.limits.free_bytes, parts.limits.at_thread_start});
     }
-    if (parts.record) {
+    if (was) take_up_lamp();
+    if (parts.record && !was) {  // after a restart, what was open then
       Recording made = begin(*parts.record, parts.keep);
       rig_to(made.recorder.get());
       recording = std::move(made);
@@ -189,10 +85,135 @@ struct Control::Work {
     tracker = made(setup);
     tracker->start();
     snapshot();
+    if (was) take_up_session();
+    keep();
   }
   ~Work() {
     if (thinking.joinable()) thinking.join();
     if (preview) preview->collect_no_more();
+  }
+
+  std::unique_ptr<Preview> pictures() {
+    Preview::Options options;
+    options.address = parts.pictures, options.per_second = parts.pictures_per_second;
+    options.at_thread_start = parts.limits.at_thread_start;
+    options.clock = &clock;
+    // After a restart where they came from before, if nobody has taken that: whoever looks then goes on looking.
+    if (const std::uint32_t port = parts.kept ? parts.kept->signs().pictures.load() : 0; port != 0) {
+      Preview::Options same = options;
+      same.address = options.address.substr(0, options.address.rfind(':') + 1) + std::to_string(port);
+      try {
+        return std::make_unique<Preview>(setup.eyes[0].camera, same);
+      } catch (const std::invalid_argument&) {
+      }
+    }
+    return std::make_unique<Preview>(setup.eyes[0].camera, options);
+  }
+
+  // What outlives this program --------------------------------------------------------------------------------------
+
+  /// For the next one, should this one stop: the settings, what waits, the session and the lamp's level, as they are now.
+  void keep() {
+    if (!parts.kept) return;
+    Json all{{"number", setup.number}, {"rate_hz", rate_hz()}, {"waiting", said_waiting()}, {"automatic", automatic}};
+    for (std::size_t k = 0; k < 2; ++k) {
+      Json& eye = all[kEyes[k]] = Json::object();
+      Settings find = setup.eyes[k].find;
+      Limits judge = setup.eyes[k].judge;
+      for (const auto& [name, places] : setting_names(find, judge)) {
+        for (const Number& one : places) eye[name].push_back(one(nullptr));
+      }
+    }
+    all["lamp_w_m2"] = lamp.level() && !lamp_asked ? Json(*lamp.level()) : Json(nullptr);
+    all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
+    const bool open = recording && recording->stage == Recording::Stage::open;
+    if (open || owed) {
+      const Places& places = open ? recording->places : owed->places;
+      const bool full = open ? std::string_view(recording->video()) == "full" : owed->keep == Keep::full;
+      all["session"] = {{"folder", places.session}, {"under", places.storage_path}, {"session", places.session_id}, {"animal", places.animal},
+                        {"video", full ? "full" : "condensed"}};
+    } else {
+      all["session"] = nullptr;
+    }
+    if (!parts.kept->keep(all.dump(-1, ' ', false, Json::error_handler_t::replace))) trouble_kept = true;
+  }
+
+  /// As the one before had them. What cannot be used is left as the settings' file has it, and said.
+  void take_up_settings(const std::string& text) {
+    try {
+      before = Json::parse(text);
+      Setup was = setup;
+      was.number = before.at("number").get<std::uint32_t>();
+      for (std::size_t k = 0; k < 2; ++k) {
+        was.eyes[k].camera.rate_hz = before.at("rate_hz").get<double>();
+        const auto names = setting_names(was.eyes[k].find, was.eyes[k].judge);
+        for (const auto& [name, numbers] : before.at(kEyes[k]).items()) {
+          const auto is = numbers.get<std::vector<double>>();
+          if (names.at(name).size() != is.size()) throw std::invalid_argument(name);
+          for (std::size_t n = 0; n < is.size(); ++n) names.at(name)[n](&is[n]);
+        }
+      }
+      const Setup from_file = std::exchange(setup, was);
+      try {
+        with({});
+      } catch (...) {
+        setup = from_file;
+        throw;
+      }
+      for (const Json& one : before.at("waiting")) {
+        const Json& is = one.at("is");
+        waiting[{one.at("eye") == kEyes[1] ? 1U : 0U, one.at("setting").get<std::string>()}] = {
+            is.is_array() ? is.get<std::vector<double>>() : std::vector{is.get<double>()}, one.at("who").get<std::string>()};
+      }
+      automatic = before.at("automatic").get<bool>();
+      for (std::size_t k = 0; k < 2; ++k) {
+        if (const Json& usual = before.at("p1_usual").at(k); usual.is_number()) p1_usual[k] = usual.get<double>();
+      }
+    } catch (const std::exception& e) {
+      waiting.clear();
+      not_taken_up.push_back(std::string("the settings from before the restart could not be taken up, and those of the settings' file hold: ") + e.what());
+    }
+  }
+
+  /// **The lamp comes back only at the level that a person had set, or off if that cannot be known.** This asks for a level by
+  /// itself, and nothing else does (`Lamp`).
+  void take_up_lamp() {
+    if (!lamp.absent().empty()) return;
+    const Json level = before.is_object() ? before.value("lamp_w_m2", Json()) : Json();
+    const std::int64_t to = level.is_number_integer() ? level.get<std::int64_t>() : 0;
+    if (const std::string why = set_lamp(lamp, to, false); !why.empty()) not_taken_up.push_back("the lamp did not take its level again: " + why);
+    else if (!level.is_number_integer()) not_taken_up.push_back("the lamp is off: no level is known from before the restart");
+  }
+  /// The session that was open goes on, in a recording of its own, from the next image.
+  void take_up_session() {
+    const Json open = before.is_object() ? before.value("session", Json()) : Json();
+    if (!open.is_object()) return;
+    Places places;
+    places.session = open.value("folder", ""), places.storage_path = open.value("under", "");
+    places.session_id = open.value("session", ""), places.animal = open.value("animal", "");
+    places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
+    owed = Owed{places, open.value("video", "") == "full" ? Keep::full : Keep::condensed, "the drive that video goes to does not answer", 0};
+    if (drive && drive->answers(1s)) try_to_go_on();
+  }
+  /// The session of before is being recorded again.
+  void went_on() {
+    const Kept::Start start = parts.kept->start();
+    recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, 400), .value = static_cast<double>(start.restarts), .who = start.who});
+    owed.reset();
+  }
+  /// One that could not go on yet is tried again, while the drive answers.
+  void try_to_go_on() {
+    if (!owed || recording || real_clock().now() < owed->next_ns) return;
+    owed->next_ns = real_clock().now() + std::llround(parts.drive_s * 1e9);
+    if (!drive) return;
+    if (const StorageWatch::Seen seen = drive->seen(); !seen.looked || !seen.free_bytes || seen.quiet_s > parts.drive_s) return;
+    try {
+      open(owed->places, owed->keep);
+      went_on();
+      keep();
+    } catch (const std::exception& e) {
+      owed->why = e.what();
+    }
   }
 
   // The tracker -------------------------------------------------------------------------------------------------
@@ -200,6 +221,11 @@ struct Control::Work {
   std::unique_ptr<Tracker> made(const Setup& with) {
     Tracker::Options options = parts.options;
     options.recorder = recording ? recording->recorder.get() : nullptr;
+    if (parts.kept) {
+      // With one camera gone, the other eye's positions are worth having; at a first start a person is there to see to it.
+      options.one_camera_will_do = parts.kept->start().restarts > 0;
+      options.sent_at = &parts.kept->signs().sent_ns, options.sent_pulse = &parts.kept->signs().pulse;
+    }
     if (preview) {
       options.look = [to = preview.get()](const ImageHeader& header, std::span<const std::uint8_t> pixels, const Found& found,
                                           const live::EyeSample& said) { to->seen(header, pixels, found, said); };
@@ -224,12 +250,13 @@ struct Control::Work {
     std::int64_t at_ns = 0;
     Tracker::Counts counts;
   };
-  void snapshot() {
+  bool snapshot() {
     const std::int64_t now = real_clock().now();
-    if (!past.empty() && now - past.back().at_ns < 1'000'000'000) return;
+    if (!past.empty() && now - past.back().at_ns < 1'000'000'000) return false;
     past.push_back({now, tracker->counts()});
     // The oldest kept is the window's start; before a change, longer, to compare with.
     while (past.size() > 2 && now - past[1].at_ns >= std::llround(parts.window_s * 1e9)) past.pop_front();
+    return true;
   }
 
   /// Samples of one eye that were not good, percent of all pulses between two moments.
@@ -248,6 +275,87 @@ struct Control::Work {
       if (k == static_cast<std::size_t>(live::Mark::late) || k == static_cast<std::size_t>(live::Mark::no_image)) dropped += some;
     }
     return all == 0 ? kNotFound : 100.0 * static_cast<double>(dropped) / static_cast<double>(all);
+  }
+
+  // What is wrong now ------------------------------------------------------------------------------------------------
+
+  /// How bright P1 was on average between two moments; nothing if it was found in too few images to tell.
+  static double p1_between(const Tracker::EyeCounts& from, const Tracker::EyeCounts& to) {
+    const auto images = static_cast<double>(to.images - from.images), seen = static_cast<double>(to.p1_seen - from.p1_seen);
+    return seen > 0 && seen >= kSeenEnough * images ? (to.p1_sum - from.p1_sum) / seen : kNotFound;
+  }
+  /// P1 as bright as it was in the first seconds at this level of the lamp, 1; nothing until those are over.
+  double p1_part(const Tracker::Counts& from, const Tracker::Counts& to, std::size_t eye) const {
+    return p1_between(from.eyes[eye], to.eyes[eye]) / p1_usual[eye];
+  }
+  void learn_the_usual_p1() {
+    if (past.size() < 2 || past.back().at_ns - past.front().at_ns < std::llround((parts.window_s - 1) * 1e9)) return;
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (std::isfinite(p1_usual[k])) continue;
+      p1_usual[k] = p1_between(past.front().counts.eyes[k], past.back().counts.eyes[k]);
+      if (std::isfinite(p1_usual[k])) keep();
+    }
+  }
+
+  /// One thing that is wrong: its name in the files, whose it is, and words for a person.
+  struct Wrong {
+    std::string_view event;
+    Eye eye;
+    std::string words;
+  };
+  bool already(std::string_view event, Eye eye) const {
+    return std::any_of(wrong.begin(), wrong.end(), [&](const Wrong& one) { return one.event == event && one.eye == eye; });
+  }
+  /// Why that camera gives no more images, if nobody here ended it.
+  std::optional<std::string> gone(std::size_t eye) const {
+    auto over = tracker->over(eye == 0 ? Eye::left : Eye::right);
+    return over == "stopped" ? std::nullopt : over;
+  }
+  int cameras_gone() const { return (gone(0) ? 1 : 0) + (gone(1) ? 2 : 0); }
+  /// `state` shows these, and the recording gets each as it begins and ends. **Nothing is done about any of them here.**
+  std::vector<Wrong> all_wrong(const Tracker::Counts& then, const Tracker::Counts& now) const {
+    std::vector<Wrong> out;
+    if (now.apart > then.apart) {
+      out.push_back({"cameras_apart", Eye::not_stated, "the two cameras put one exposure at two times: one camera's file is wrong, or they are out of step. "
+                                                       "Each eye by itself is good; the two together are not"});
+    }
+    bool both_dark = true;
+    for (std::size_t k = 0; k < 2; ++k) {
+      const Eye side = k == 0 ? Eye::left : Eye::right;
+      const std::string eye = std::string("the ") + kEyes[k] + " eye";
+      const double dropped = dropped_percent(then, now, k);
+      if (const auto over = gone(k)) {
+        out.push_back({"camera_lost", side, eye + "'s camera gives no more images: " + *over});
+      } else if (dropped > (already("images_dropped", side) ? kDroppedPercent / 2 : kDroppedPercent)) {
+        out.push_back({"images_dropped", side, eye + ": " + short_(std::round(dropped * 10) / 10) + "% of its images did not come, or came too late"});
+      }
+      const double part = p1_part(then, now, k);
+      if (part < setup.lamp_dim_part) {
+        out.push_back({"lamp_dim", side, eye + "'s bright reflection is at " + short_(std::round(100 * part)) + "% of what it was: the lamp is dimmer, or something is in its way. Nothing here turns it up"});
+      }
+      // Images came, and it was in hardly any of them.
+      both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
+    }
+    if (both_dark) out.push_back({"lamp_dim", Eye::not_stated, "neither eye has shown its bright reflection for " + short_(parts.window_s) + " s: the lamp is off, or both eyes are shut"});
+    return out;
+  }
+  void tell_what_is_wrong() {
+    const std::vector<Wrong> now = all_wrong(past.front().counts, tracker->counts());
+    if (recording && recording->stage == Recording::Stage::open) {
+      if (told_in != begun) told.clear(), told_in = begun;  // each recording has it from its start
+      const auto in = [](const std::vector<Wrong>& list, const Wrong& one) {
+        return std::any_of(list.begin(), list.end(), [&](const Wrong& other) { return other.event == one.event && other.eye == one.eye; });
+      };
+      Recorder& to = *recording->recorder;
+      for (const Wrong& one : told) {
+        if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
+      }
+      for (const Wrong& one : now) {
+        if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
+      }
+      told = now;
+    }
+    wrong = now;
   }
 
   // Recording ------------------------------------------------------------------------------------------------------
@@ -285,15 +393,17 @@ struct Control::Work {
   }
   Recording begin(const Places& places, Keep keep) {
     Recording made;
-    if (drive) drive->recording_to(places.storage_path);  // before it has files that could be counted
+    made.places = places;
+    made.places.number = next_recording(places);
+    if (drive) drive->recording_to(places.storage_path + "/" + std::to_string(made.places.number));  // before it has files that could be counted
     try {
-      made.recorder = std::make_unique<Recorder>(places, setup, keep, parts.limits, clock);
+      made.recorder = std::make_unique<Recorder>(made.places, setup, keep, parts.limits, clock);
     } catch (...) {
       if (drive) drive->recording_to("");
       throw;
     }
     ++begun;
-    made.places = places, made.condensed = keep == Keep::condensed;
+    made.condensed = keep == Keep::condensed;
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
     return made;
   }
@@ -333,7 +443,7 @@ struct Control::Work {
     for (const std::string& line : of.recorder->given_up()) given_up.push_back(Json::parse(line));
     return {{"session", of.places.session_id.empty() ? Json(nullptr) : Json(of.places.session_id)},
             {"animal", of.places.animal.empty() ? Json(nullptr) : Json(of.places.animal)},
-            {"recording", 1},
+            {"recording", of.places.number},
             {"from", of.from ? Json(*of.from) : Json(nullptr)},
             {"video", of.video()},
             {"given_up", given_up},
@@ -646,8 +756,23 @@ struct Control::Work {
 
   // Now and then -----------------------------------------------------------------------------------------------------
 
+  static std::uint32_t port_of(const std::string& address) { return static_cast<std::uint32_t>(std::stoul(address.substr(address.rfind(':') + 1))); }
+
   void tick() {
-    snapshot();
+    if (parts.kept) {
+      Kept::Signs& signs = parts.kept->signs();
+      if (console) signs.port = port_of(console->address());
+      if (preview) signs.pictures = port_of(preview->address());
+      signs.alive_ns = real_clock().now();
+    }
+    const int gone = cameras_gone();
+    if (snapshot()) {
+      learn_the_usual_p1();
+      tell_what_is_wrong();
+    } else if (std::exchange(told_gone, gone) != gone) {
+      tell_what_is_wrong();  // at once
+    }
+    try_to_go_on();
     go_on_closing();
     go_on_looking();
     watch_the_change();
@@ -663,7 +788,7 @@ struct Control::Work {
         {"facts", &Work::do_facts},     {"open", &Work::do_open},       {"close", &Work::do_close},         {"speed", &Work::do_speed},
         {"lamp", &Work::do_lamp},       {"video", &Work::do_video},     {"suggest", &Work::do_suggest},     {"accept", &Work::do_accept},
         {"set", &Work::do_set},         {"automatic", &Work::do_automatic}, {"apply", &Work::do_apply},     {"check", &Work::do_check},
-        {"move", &Work::do_move},       {"state", &Work::do_state}};
+        {"move", &Work::do_move},       {"state", &Work::do_state},     {"restart", &Work::do_restart}};
     return all;
   }
 
@@ -692,7 +817,7 @@ struct Control::Work {
     out["settings"] = settings;
     out["marks"] = kMarkWords;
     const std::string at = preview ? preview->address() : "";
-    out["pictures"] = {{"port", at.empty() ? Json(nullptr) : Json(std::stoi(at.substr(at.rfind(':') + 1)))}, {"per_second", parts.pictures_per_second}, {"topics", Preview::kTopics}};
+    out["pictures"] = {{"port", at.empty() ? Json(nullptr) : Json(port_of(at))}, {"per_second", parts.pictures_per_second}, {"topics", Preview::kTopics}};
     out["storage"] = {{"name", parts.storage_name.empty() ? Json(nullptr) : Json(parts.storage_name)}};
     return out;
   }
@@ -719,16 +844,22 @@ struct Control::Work {
     if (parts.storage_root.empty()) throw No("this program was not told where video goes, and records nothing");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     const std::uint64_t from = open(places, keep);
+    owed.reset();
     recording->recorder->event({.event = "opened_by", .who = who});
-    return {{"recording", 1}, {"from", from}};
+    return {{"recording", recording->places.number}, {"from", from}};
   }
 
   Json do_close(Asked& asked) {
     const std::string who = asked.who();
     asked.nothing_else();
+    if (!recording && owed) {  // not recorded since the restart, and now it need not be
+      owed.reset();
+      return {{"recording", nullptr}, {"until", nullptr}};
+    }
+    tell_what_is_wrong();
     const std::uint64_t until = close();
     recording->recorder->event({.event = "closed_by", .who = who});
-    return {{"recording", 1}, {"until", until}};
+    return {{"recording", recording->places.number}, {"until", until}};
   }
 
   static Keep kept(const Json& given) {
@@ -773,6 +904,7 @@ struct Control::Work {
       throw No(e.what());
     }
     tracker.reset();  // a real camera has one owner at a time
+    if (parts.kept) parts.kept->signs().sent_ns = 0;  // and until its first sample, the next is not silent
     std::string why;
     try {
       tracker = std::move(other);
@@ -782,7 +914,7 @@ struct Control::Work {
       tracker = made(setup);
       tracker->start();
     }
-    past.clear(), changed.reset();
+    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};
     snapshot();
     if (!why.empty()) throw No("the cameras did not start at that speed, and go on at the old one: " + why);
     setup = std::move(next);
@@ -793,7 +925,13 @@ struct Control::Work {
     asked.who();
     const std::int64_t level = asked.whole("level_w_m2");
     asked.nothing_else();
-    if (const std::string why = set_lamp(lamp, level, recording.has_value()); !why.empty()) throw No(why);
+    lamp_asked = true;  // killed between here and the answer, nobody knows its level
+    keep();
+    const std::string why = set_lamp(lamp, level, recording.has_value());
+    lamp_asked = false;
+    if (!why.empty()) throw No(why);
+    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
+    snapshot();
     return {{"level_w_m2", *lamp.level()}};
   }
 
@@ -975,13 +1113,23 @@ struct Control::Work {
     return {{"changed", said}, {"number", setup.number}, {"from", *from}};
   }
 
+  Json do_restart(Asked& asked) {
+    asked.who();
+    asked.nothing_else();
+    throw No("this program was started by itself, and nothing is there to start it again: xeyes-run does that");
+  }
+
   Json do_state(Asked& asked) {
     asked.nothing_else();
     const Tracker::Counts now = tracker->counts();
     const Tracker::Counts& then = past.front().counts;
     Json warnings = Json::array();
     const bool trusted = (now.now.flags & live::kClockTrusted) != 0;
-    Json out{{"running", "running"},
+    const Kept::Start start = parts.kept ? parts.kept->start() : Kept::Start{};
+    came_back = came_back || now.now.sent_pc_ns != 0;
+    Json out{{"running", start.restarts > 0 && !came_back ? "restarting" : "running"},
+             {"reason", start.why},
+             {"restarts", start.restarts},
              {"run", now.now.run},
              {"rate_hz", rate_hz()},
              {"newest_pulse", now.now.pulse},
@@ -990,12 +1138,14 @@ struct Control::Work {
                     {"error_us", now.now.error_ns == live::kErrorUnknown ? Json(nullptr) : Json(static_cast<double>(now.now.error_ns) / 1000)},
                     {"arrival_time", (now.now.flags & live::kArrivalTime) != 0},
                     {"cameras_apart", now.apart}};
+    if (now.now.sent_pc_ns == 0) warnings.push_back("no sample has come yet");
     if (!trusted && now.now.sent_pc_ns != 0) {
       warnings.push_back(!parts.rig ? "the rig's clock is not asked for: every sample carries this PC's time of arrival"
                          : parts.rig->counts().answered == 0 ? "the rig's clock does not answer: times are not to be trusted"
                                                              : "the rig's clock is not trusted yet, or not any more");
     }
-    if (now.apart > then.apart) warnings.push_back("the two cameras put one exposure at two times: one camera's file is wrong, or they are out of step");
+    for (const Wrong& one : all_wrong(then, now)) warnings.push_back(one.words);
+    for (const std::string& one : not_taken_up) warnings.push_back(one);
     const Tracker::Counts& since = recording ? recording->at_start : zero;
     out["eyes"] = Json::object();
     for (std::size_t k = 0; k < 2; ++k) {
@@ -1016,11 +1166,9 @@ struct Control::Work {
           {"precise_lost_percent", rounded(fine, 2)},
           {"coarse_lost_percent", rounded(coarse, 2)},
           {"dropped_percent", rounded(dropped, 2)},
+          {"p1_percent", rounded(100 * p1_part(then, now, k), 1)},
           {"lost", by},
           {"images_late", c.late - since.eyes[k].late}};
-      const std::string eye = std::string("the ") + kEyes[k] + " eye";
-      if (over) warnings.push_back(eye + "'s camera gives no more images: " + *over);
-      else if (dropped > kDroppedPercent) warnings.push_back(eye + ": " + short_(std::round(dropped * 10) / 10) + "% of its images did not come, or came too late");
     }
     out["pulses_without_sample"] = now.without_sample - since.without_sample;
     out["settings"] = said_settings();
@@ -1039,7 +1187,9 @@ struct Control::Work {
       if (const auto lost = out["recording"]["could_not_write"].get<std::uint64_t>(); lost > 0) warnings.push_back(std::to_string(lost) + " things could not be written; the files say which");
     } else {
       out["recording"] = nullptr;
+      if (owed) warnings.push_back("session " + owed->places.session_id + " IS NOT RECORDED since the restart: " + owed->why + ". It is tried again");
     }
+    if (trouble_kept) warnings.push_back("what a restart goes on with could not be kept: too long");
     out["last_recording"] = last;
     const Storage there = storage();
     out["storage"] = {{"free_gb", there.space ? rounded(there.space->storage_bytes / 1e9, 1) : Json(nullptr)},
@@ -1055,20 +1205,10 @@ struct Control::Work {
   // Requests and answers -----------------------------------------------------------------------------------------------
 
   Json reply(std::span<const std::uint8_t> bytes) {
-    Json out{{"v", 1}, {"id", 0}, {"ok", false}, {"why", ""}};
+    Json out = answer_to_nobody();
     try {
-      if (bytes.size() > kLongestRequest) throw No("longer than " + std::to_string(kLongestRequest) + " bytes");
-      if (!one_msgpack_value(bytes)) throw No("not one whole msgpack value");
-      const Json asked = Json::from_msgpack(bytes, true, false);
-      if (!asked.is_object()) throw No("not a map with text for its names");
-      const auto id = asked.find("id");
-      if (id != asked.end() && id->is_number_integer()) out["id"] = *id;
-      const auto format = asked.find("v");
-      if (format == asked.end() || !format->is_number_integer() || *format != 1) throw No("v is not 1, the version of these messages that this program speaks");
-      if (id == asked.end() || !id->is_number_integer()) throw No("id is not a whole number");
-      const auto what = asked.find("do");
-      if (what == asked.end() || !what->is_string()) throw No("do is not text: which command is this?");
-      const std::string& name = what->get_ref<const std::string&>();
+      const Json asked = request_in(bytes, out);
+      const std::string& name = asked["do"].get_ref<const std::string&>();
       const auto found = std::find_if(commands().begin(), commands().end(), [&](const auto& one) { return one.first == name; });
       if (found == commands().end()) throw No("no command is called " + in_quotes(name));
       Asked values(asked);
@@ -1082,6 +1222,7 @@ struct Control::Work {
     } catch (const std::exception& e) {
       out["why"] = std::string("this program could not do it: ") + e.what();
     }
+    keep();  // whatever it changed
     return out;
   }
 
@@ -1096,8 +1237,7 @@ struct Control::Work {
   std::unique_ptr<StorageWatch> drive;
   std::unique_ptr<Preview> preview;  // before the tracker, whose threads call it
   zmq::context_t context{1};
-  std::optional<zmq::socket_t> socket;
-  std::string bound;
+  std::optional<ConsoleSocket> console;
 
   std::optional<Recording> recording;  // before the tracker, whose threads write to it
   std::unique_ptr<Tracker> tracker;
@@ -1107,6 +1247,23 @@ struct Control::Work {
 
   std::deque<Then> past;
   const Tracker::Counts zero{};
+  std::vector<Wrong> wrong, told;  // by the last look; and what the recording has been told
+  std::uint64_t told_in = 0;       // which recording
+  int told_gone = 0;               // which cameras were
+  std::array<double, 2> p1_usual{kNotFound, kNotFound};
+
+  // After a restart.
+  struct Owed {
+    Places places;
+    Keep keep;
+    std::string why;
+    std::int64_t next_ns;
+  };
+  Json before;                  // what the one before kept
+  std::optional<Owed> owed;     // the session that was open, until it is recorded again
+  std::vector<std::string> not_taken_up;
+  bool came_back = false, trouble_kept = false;
+  bool lamp_asked = false;
 
   std::map<Place, Waiting> waiting;
   Json last_changes = Json::array();
@@ -1147,26 +1304,15 @@ void Control::serve(std::chrono::milliseconds longest) {
     const std::int64_t left = until - real_clock().now();
     if (left <= 0) return;
     const auto wait = std::min<std::chrono::milliseconds>(20ms, std::chrono::milliseconds(left / 1'000'000 + 1));
-    if (!w.socket) {
+    if (!w.console) {
       std::this_thread::sleep_for(wait);
       continue;
     }
     try {
-      zmq::pollitem_t in{*w.socket, 0, ZMQ_POLLIN, 0};
+      zmq::pollitem_t in{w.console->socket(), 0, ZMQ_POLLIN, 0};
       if (zmq::poll(&in, 1, wait) == 0) continue;
-      // Who asks, in as many parts as their kind of socket puts there, and the request last.
-      std::vector<zmq::message_t> parts(1);
-      bool too_many = false;
-      while (w.socket->recv(parts.back(), zmq::recv_flags::dontwait) && parts.back().more()) {
-        if (parts.size() < kMostParts) parts.emplace_back();
-        else too_many = true;
-      }
-      if (parts.size() < 2) continue;
-      const zmq::message_t asked = std::move(parts.back());
-      parts.pop_back();
-      const std::vector<std::uint8_t> said = too_many ? answer({}) : answer({asked.data<std::uint8_t>(), asked.size()});
-      for (zmq::message_t& part : parts) w.socket->send(part, zmq::send_flags::sndmore | zmq::send_flags::dontwait);
-      w.socket->send(zmq::buffer(said), zmq::send_flags::dontwait);  // to one who has gone: nowhere
+      ConsoleSocket::Request request;
+      if (w.console->take(request)) w.console->answer(request.who, answer(request.bytes));
     } catch (const zmq::error_t& e) {
       if (e.num() != EINTR && e.num() != EAGAIN) std::this_thread::sleep_for(wait);  // never a loop that eats a core
       else if (e.num() == EINTR) return;  // a signal: the caller may want to end
@@ -1176,13 +1322,9 @@ void Control::serve(std::chrono::milliseconds longest) {
 
 std::vector<std::uint8_t> Control::answer(std::span<const std::uint8_t> request) noexcept {
   try {
-    return Json::to_msgpack(work_->reply(request));
-  } catch (...) {  // no memory, or words that are no text: still an answer
-    static constexpr std::string_view kWhy = "this program could not answer";
-    std::vector<std::uint8_t> out{0x84, 0xA1, 'v', 1, 0xA2, 'i', 'd', 0, 0xA2, 'o', 'k', 0xC2, 0xA3, 'w', 'h', 'y',
-                                  static_cast<std::uint8_t>(0xA0 | kWhy.size())};
-    out.insert(out.end(), kWhy.begin(), kWhy.end());
-    return out;
+    return packed(work_->reply(request));
+  } catch (...) {
+    return packed(answer_to_nobody());
   }
 }
 
@@ -1207,6 +1349,6 @@ bool Control::end() {
   return w.recording->recorder->closed() && w.whole;
 }
 
-std::string Control::address() const { return work_->bound; }
+std::string Control::address() const { return work_->console ? work_->console->address() : ""; }
 
 }  // namespace xeyes

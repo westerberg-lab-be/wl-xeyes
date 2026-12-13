@@ -1,9 +1,17 @@
 // xeyes-track: the eye tracker. Two cameras in, one sample a pulse out, to wl-xcon.
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -17,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "kept.hpp"
 #include "xeyes/control.hpp"
 #include "xeyes/lamp.hpp"
 #include "xeyes/record.hpp"
@@ -26,6 +35,7 @@
 
 namespace {
 
+namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 using xeyes::Eye;
 
@@ -47,7 +57,7 @@ constexpr const char* kUsage =
     "             been sent, and time is only what the images say. Not with --time\n"
     "\n"
     "--record     the session's xeyes/ folder: measurements, changes and events (docs/contracts/xeyes-files.md).\n"
-    "             Left out, nothing is written. A folder that holds a session is refused\n"
+    "             This recording gets a folder of its own in it, 1/, or the next number. Left out, nothing is written\n"
     "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
     "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
@@ -60,9 +70,43 @@ constexpr const char* kUsage =
     "--lamp       simulated: takes every level and lights nothing. Left out, there is no lamp, and every level is refused\n"
     "--lost-over  how many seconds lost samples are counted over, for the console and after a change; 10 if left out\n"
     "\n"
-    "It runs until both cameras end, or until SIGINT or SIGTERM, and then says on stderr what it counted.\n";
+    "It runs until both cameras end, or until SIGINT or SIGTERM, and then says on stderr what it counted.\n"
+    "xeyes-run starts it, watches it, and starts it again when it stopped; it alone gives --kept-by.\n";
 
 volatile std::sig_atomic_t asked_to_stop = 0;
+
+/// What `xeyes-run` shares with this program, if it started it.
+std::optional<xeyes::Kept> kept;
+
+/// **Never two trackers on one camera**: a lock on its name, which the system holds for this program and lets go when the program
+/// is gone, however it went. Throws `CameraError`, with who has it.
+class CameraLock {
+ public:
+  explicit CameraLock(const std::string& source) {
+    const std::size_t colon = source.find(':') + 1;
+    std::error_code error;
+    const std::string name = source.substr(0, colon) + fs::weakly_canonical(source.substr(colon), error).string();
+    std::uint64_t sum = 14695981039346656037ULL;  // FNV-1a: the same name, the same file
+    for (const char c : name) sum = (sum ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+    std::array<char, 40> file;
+    std::snprintf(file.data(), file.size(), "xeyes-camera-%016llx", static_cast<unsigned long long>(sum));
+    const std::string path = (fs::temp_directory_path() / file.data()).string();
+    fd_.reset(open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666));
+    if (!fd_) throw xeyes::CameraError(source + ": whether another tracker has this camera cannot be told: " + path + ": " + std::strerror(errno));
+    if (flock(fd_.get(), LOCK_EX | LOCK_NB) != 0) {
+      std::array<char, 20> who{};
+      const ssize_t size = pread(fd_.get(), who.data(), who.size() - 1, 0);
+      throw xeyes::CameraError(source + ": another tracker has this camera" + (size > 0 ? ", process " + std::string(who.data()) : ""));
+    }
+    const std::string own = std::to_string(getpid());
+    if (ftruncate(fd_.get(), 0) != 0 || pwrite(fd_.get(), own.data(), own.size(), 0) < 0) {
+      // The lock holds without the name.
+    }
+  }
+
+ private:
+  xeyes::Descriptor fd_;
+};
 
 std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const xeyes::CameraFacts& facts) {
   xeyes::FileCamera file(path, false, facts);
@@ -99,6 +143,27 @@ std::unique_ptr<xeyes::Camera> camera(const std::string& given, xeyes::CameraFac
   if (kind == "file") return std::make_unique<xeyes::FileCamera>(where, true, facts, clock);
   if (kind == "push") return std::make_unique<xeyes::PushCamera>(where, facts);
   throw std::invalid_argument(given + ": not sim:FILE, file:PATH or push:SOCKET");
+}
+
+/// A camera whose images could not even be read: it says so when it is opened, as a real one does that is not there.
+class NotThere final : public xeyes::Camera {
+ public:
+  NotThere(xeyes::CameraFacts facts, std::string why) : Camera(facts), why_(std::move(why)) {}
+
+ private:
+  void do_open() override { throw xeyes::CameraError(why_); }
+  void do_arm() override {}
+  xeyes::Next do_next(std::chrono::nanoseconds) noexcept override { return xeyes::Ended{"not there"}; }
+  void do_stop() noexcept override {}
+  const std::string why_;
+};
+
+std::unique_ptr<xeyes::Camera> camera_or_why_not(const std::string& given, const xeyes::CameraFacts& facts, xeyes::Clock& clock) {
+  try {
+    return camera(given, facts, clock);
+  } catch (const xeyes::CameraError& e) {
+    return std::make_unique<NotThere>(facts, e.what());
+  }
 }
 
 /// "0.0.1" as its three numbers.
@@ -192,7 +257,7 @@ std::optional<xeyes::Places> places(const std::map<std::string, std::string>& gi
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given{{"--clock", "real"}};
   const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video",
-                                    "--session", "--animal", "--control", "--pictures", "--lamp", "--lost-over"};
+                                    "--session", "--animal", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by"};
   for (std::size_t k = 1; k < args.size(); k += 2) {
     const std::string name = args[k];
     if (!names.contains(name) || k + 1 == args.size()) {
@@ -209,6 +274,12 @@ int run(std::span<char*> args) {
       (given.contains("--video") && given["--video"] != "full" && !condensed)) {
     std::fputs(kUsage, stderr);
     return 2;
+  }
+  std::signal(SIGPIPE, SIG_IGN);  // who read what this says may be gone; the samples go on
+  std::vector<std::unique_ptr<CameraLock>> locks;
+  if (given.contains("--kept-by")) {
+    kept.emplace(xeyes::Kept::at(std::atoi(given["--kept-by"].c_str())));
+    for (const std::string& source : std::set{given["--left"], given["--right"]}) locks.push_back(std::make_unique<CameraLock>(source));
   }
   const bool in_step = given["--clock"] == "stepped";
   if (timed && in_step) throw std::invalid_argument("--time needs --clock real: in step there is no time to ask about");
@@ -249,12 +320,13 @@ int run(std::span<char*> args) {
         throw xeyes::CameraError(source + " sends images at its own speed, which nothing here can change");
       }
       header.um_per_px[k] = static_cast<float>(one.camera.um_per_px);
-      eyes[k] = {camera(source, one.camera, clock), one.find, one.judge};
+      eyes[k] = {camera_or_why_not(source, one.camera, clock), one.find, one.judge};
     }
     run = std::uniform_int_distribution<std::uint32_t>(1)(random);
     return std::make_unique<xeyes::Tracker>(std::move(eyes[0]), std::move(eyes[1]),
                                             std::make_unique<xeyes::Sender>(given["--to"], header), run, std::move(options));
   };
+  parts.kept = kept ? &*kept : nullptr;
   parts.rig = rig.get();
   parts.lamp = lamp.get();
   parts.record = places(given);
@@ -281,7 +353,7 @@ int run(std::span<char*> args) {
   if (rig) rig->start();
   std::fprintf(stderr, "xeyes-track %s: run %u, samples to %s\n", std::string(xeyes::version()).c_str(), run, given["--to"].c_str());
   std::fprintf(stderr, "xeyes-track: %s\n", control->recorder() ? "recording" : "nothing is recorded");
-  if (given.contains("--control")) std::fprintf(stderr, "xeyes-track: answers at %s\n", control->address().c_str());
+  if (given.contains("--control") && !kept) std::fprintf(stderr, "xeyes-track: answers at %s\n", control->address().c_str());
   if (!rig) std::fprintf(stderr, "xeyes-track: no --time: every sample says when its image came, on this PC's clock\n");
   std::uint64_t said = 0, untrusted = 0, sent = 0, recordings = 0;
   xeyes::SpaceState room = xeyes::SpaceState::enough;
@@ -298,6 +370,10 @@ int run(std::span<char*> args) {
   for (bool over = false; !over;) {
     for (int tenth = 0; tenth < 10 && !over; ++tenth) {
       control->serve(100ms);
+      if (kept && !asked_to_stop && getppid() != kept->start().by) {  // nobody could ask it anything, or end it, any more
+        std::fprintf(stderr, "xeyes-track: the xeyes-run that started this is gone\n");
+        asked_to_stop = 1;
+      }
       if (asked_to_stop) control->tracker().stop();
       // Someone who can be answered is still told that both cameras have ended.
       over = control->tracker().wait(0ms) && (asked_to_stop || !given.contains("--control"));
@@ -340,6 +416,7 @@ int main(int argc, char** argv) {
     return run(std::span(argv, static_cast<std::size_t>(argc)));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "xeyes-track: %s\n", e.what());
+    if (kept) kept->last_words(e.what());
     return 1;
   }
 }
