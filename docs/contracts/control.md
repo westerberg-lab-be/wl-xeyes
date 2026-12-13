@@ -57,6 +57,10 @@ A request is one msgpack map, and so is its answer:
 | | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits` and `hours_left`, each `full` and `condensed`; `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
 | `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
 
+**"During a session"** is from `open` to `close`, also while the session is not recorded after a restart and waits for its drive ("IS NOT RECORDED
+since the restart" in `warnings`): `speed`, `lamp` and `move` are refused then too, so the session goes on with the lamp, the speed and the cameras
+where they were.
+
 ### Sessions: `open`, `close`, `video`
 
 `folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
@@ -75,7 +79,10 @@ The recorder itself lets video go as the drive fills ([the steps](xeyes-files.md
 in `state` is what is kept now, whoever decided it: "full", "condensed" or "stopped".
 
 **`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
-the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xeyes-files.md`). Left out or false, another
+the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xeyes-files.md`). **Where no recording can
+take the word, the session's folder does**, `session_over.json`: when the session is not recorded since a restart, when no tracker runs
+(`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere is refused with the reason;
+the session is then still open where it was not recorded, and closed where it was, and either way `close` with `over` may be asked again. Left out or false, another
 `open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xeyes-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
 
@@ -90,6 +97,8 @@ that wl-xcon has not said the session is over, and ends with 1. Its files are al
   now on; without one, for one opened now. Room for patches and measurements is kept back, and not counted. How much condensed video comes to
   depends on the animal's blinks, so `condensed` is an estimate.
 - `step`: "enough", "low", "condensed", "no video" or "no patches": what the recorder has given up, or would at once in a session opened now.
+  **Before a session it is judged by condensed video**, which a session opened now keeps, and so is its warning, which says beside how much
+  full video fits, for bursts. During a session, by what is kept then.
 - `waiting_for_nas`: files still to be copied to the lab's storage, of every session but the one being recorded. **The tracker finds this out
   itself**, and a console asks nobody else: `xeyes-copy` takes a file from the drive only once its copy has been checked, so it counts what is
   there, every ten seconds and when a session ends. What `--keep` left there with a checked copy does not count.
@@ -98,7 +107,8 @@ that wl-xcon has not said the session is over, and ends with 1. Its files are al
 "automatic". One that a person asked for is there too, with their name. The automatic ones are in `warnings` as well, in words.
 
 `check` with `what` "storage" and the planned `hours` answers at once, before a session is opened: whether `full` fits and whether `condensed`
-does, and in `warnings` what to do if not; empty if all is well. It refuses nothing: a session may be opened all the same. `stage` is
+does, and in `warnings` what to do if not; empty if all is well. **A warning is for condensed video**, which sessions keep: that full video does
+not fit for the planned hours is in `fits` only, since full is for short bursts. It refuses nothing: a session may be opened all the same. `stage` is
 "collecting" only in the first moment, before the drive was looked at.
 
 A thread of its own looks at the drive. **If the drive stands still**, all four are null after 5 s, `warnings` says for how long it has not

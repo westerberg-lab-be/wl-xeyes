@@ -22,6 +22,7 @@
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
+#include "xeyes/copy.hpp"
 #include "xeyes/preview.hpp"
 #include "xeyes/suggest.hpp"
 #include "xeyes/version.hpp"
@@ -197,6 +198,10 @@ struct Control::Work {
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     owed = Owed{places, open.value("video", "") == "full" ? Keep::full : Keep::condensed, "the drive that video goes to does not answer", 0};
     if (drive && drive->answers(1s)) try_to_go_on();
+  }
+  /// Why what waits for a session's end waits, while the session is owed.
+  std::string not_recorded_yet() const {
+    return "session " + owed->places.session_id + " is open, not recorded since the restart: close it first";
   }
   /// The session of before is being recorded again.
   void went_on() {
@@ -479,10 +484,10 @@ struct Control::Work {
     out.waiting = seen.waiting;
     if (recording) {
       out.space = recording->recorder->space();
-    } else if (seen.free_bytes) {  // for a session opened now, full
+    } else if (seen.free_bytes) {  // for a session opened now: condensed, as real sessions are (PI, 2026-12-13)
       const auto free = static_cast<double>(*seen.free_bytes);
       out.space = Space{.needs = needs_of(setup, parts.limits), .limits = setup.space, .storage_bytes = free, .session_bytes = free};
-      out.space->state = out.space->calls_for(Keep::full);
+      out.space->state = out.space->calls_for(Keep::condensed);
     }
     return out;
   }
@@ -508,9 +513,16 @@ struct Control::Work {
       }
     }
     if (!of.space) return;
-    const bool only_condensed = recording && std::string_view(recording->video()) == "condensed";
+    // Judged by what is kept: before a session, condensed, as a session opened now keeps. Full video is for short bursts, and what
+    // fits of it is said beside, not warned of.
+    const bool only_condensed = !recording || std::string_view(recording->video()) == "condensed";
     if (recording && std::string_view(recording->video()) == "stopped") return;
     if (of.space->calls_for(only_condensed ? Keep::condensed : Keep::full) == SpaceState::enough) return;
+    if (!recording) {
+      warnings.push_back("the drive has room for only " + hours(of.space->hours_left(Keep::condensed)) + " of condensed video, which a session keeps (" +
+                         hours(of.space->hours_left(Keep::full)) + " of full, for bursts)" + that_wait(of));
+      return;
+    }
     warnings.push_back("the drive has room for only " + (only_condensed ? "" : hours(of.space->hours_left(Keep::full)) + " of full video, or ") +
                        hours(of.space->hours_left(Keep::condensed)) + " of condensed" + that_wait(of));
   }
@@ -876,14 +888,24 @@ struct Control::Work {
     const bool session_over = over && over->get<bool>();
     asked.nothing_else();
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
+      // No recording takes wl-xcon's word now: the session's folder does, where the copy tool looks for it too.
+      if (const std::string why = session_over ? write_session_over(owed->places.session, who, "xeyes-track, the session not recorded since a restart") : "";
+          !why.empty()) {
+        throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why);
+      }
       owed.reset();
       return {{"recording", nullptr}, {"until", nullptr}};
     }
     tell_what_is_wrong();
     const std::uint64_t until = close();
-    recording->recorder->event({.event = "closed_by", .who = who});
-    // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE.
-    if (session_over) recording->recorder->event({.event = "session_over", .who = who});
+    recording->recorder->event({.event = "closed_by", .who = who});  // refused, it is counted in could_not_write
+    // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE. If the
+    // recorder has no room for it, the session's folder takes it.
+    if (session_over && !recording->recorder->event({.event = "session_over", .who = who})) {
+      if (const std::string why = write_session_over(recording->places.session, who, "xeyes-track, its recorder had no room for it"); !why.empty()) {
+        throw No("the session is closed, and wl-xcon's word that it is over could not be written, so it gets no DONE: " + why);
+      }
+    }
     return {{"recording", recording->places.number}, {"until", until}};
   }
 
@@ -915,6 +937,7 @@ struct Control::Work {
     asked.nothing_else();
     if (std::find(kSpeeds.begin(), kSpeeds.end(), hz) == kSpeeds.end()) throw No("a speed is 500 or 1000 images a second, not " + std::to_string(hz));
     if (recording) throw No("the speed is set between sessions, and a session is being recorded");
+    if (owed) throw No("the speed is set between sessions, and " + not_recorded_yet());
     if (looking()) throw No("the eyes are being looked at for a suggestion: ask again in a few seconds");
     if (static_cast<double>(hz) == rate_hz()) return {{"rate_hz", hz}};
     Setup next = setup;
@@ -952,9 +975,11 @@ struct Control::Work {
     asked.who();
     const std::int64_t level = asked.whole("level_w_m2");
     asked.nothing_else();
+    // Welfare item 2: a session that is open and not recorded again since a restart is a session all the same.
+    if (owed && !recording) throw No("the lamp's level is set between sessions, and " + not_recorded_yet());
     lamp_asked = true;  // killed between here and the answer, nobody knows its level
     keep();
-    const std::string why = set_lamp(lamp, level, recording.has_value());
+    const std::string why = set_lamp(lamp, level, recording.has_value() || owed.has_value());
     lamp_asked = false;
     if (!why.empty()) throw No(why);
     past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
@@ -972,7 +997,12 @@ struct Control::Work {
     const std::map<std::string, Slide> slides{{"focus left", Slide::focus_left}, {"focus right", Slide::focus_right}, {"sideways", Slide::sideways}};
     if (!slides.contains(slide)) throw No("no slide is called " + in_quotes(slide));
     const auto far = static_cast<std::int32_t>(std::clamp<std::int64_t>(um, -kFarthestMoveUm - 1, kFarthestMoveUm + 1));
-    if (const std::string why = ask_to_move(motors, {slides.at(slide), far}, recording.has_value(), there && there->get<bool>()); !why.empty()) throw No(why);
+    // Welfare item 4: as while a session is recorded, nothing moves while one is open and not recorded again since a restart.
+    if (owed && !recording) throw No("nothing moves while a session is open: " + not_recorded_yet());
+    if (const std::string why = ask_to_move(motors, {slides.at(slide), far}, recording.has_value() || owed.has_value(), there && there->get<bool>());
+        !why.empty()) {
+      throw No(why);
+    }
     moved.push_back({slide, um, who, lab_time(clock)(clock.now()).ns});  // for the next recording's first lines
     return {{"slide", slide}, {"um", um}};
   }
@@ -1009,10 +1039,9 @@ struct Control::Work {
     const double full = there.space->hours_left(Keep::full), condensed = there.space->hours_left(Keep::condensed);
     Json warnings = Json::array();
     const std::string plan = ", and " + short_(planned) + " h are planned";
+    // Sessions keep condensed video: whether full fits for so long is in `fits`, and is no warning (full is for short bursts).
     if (condensed < planned && full < planned) {
       warnings.push_back("video fits for only " + hours(std::max(full, condensed)) + " even if condensed" + plan + that_wait(there) + ". When video stops, measurements go on");
-    } else if (full < planned) {
-      warnings.push_back("full video fits for only " + hours(full) + plan + ". Condensed fits for " + hours(condensed) + that_wait(there));
     }
     return {{"stage", "ready"}, {"seconds_left", 0}, {"hours", planned}, {"fits", {{"full", full >= planned}, {"condensed", condensed >= planned}}},
             {"hours_left", hours_left(*there.space)}, {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}, {"warnings", warnings}};

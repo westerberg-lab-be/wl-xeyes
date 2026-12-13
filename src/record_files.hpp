@@ -207,8 +207,10 @@ class Video {
   void write(const Slot& slot) noexcept;
   void write_every(const Slot& slot) noexcept;
   bool open_for(const Fate& fate) noexcept;
-  void finish_file() noexcept;
-  void finish_every() noexcept;
+  /// `on_drive`: its bytes are synced before its description says what it holds; at the end of the recording (XY-061 for the others).
+  void finish_file(bool on_drive = false) noexcept;
+  void finish_every(bool on_drive = false) noexcept;
+  bool synced(const File& file) noexcept;
   void describe(File& file) noexcept;
   void let_go(std::int64_t before) noexcept;
   void keep_the_end(std::int64_t from) noexcept;

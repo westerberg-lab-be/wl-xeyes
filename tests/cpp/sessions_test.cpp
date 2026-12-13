@@ -23,6 +23,7 @@
 #include "hand_rig.hpp"
 #include "xeyes/control.hpp"
 #include "xeyes/copy.hpp"
+#include "xeyes/lab_clock.hpp"
 
 namespace xeyes {
 namespace {
@@ -44,11 +45,14 @@ struct Program {
   HandCamera *left = nullptr, *right = nullptr;
   std::atomic<std::uint64_t> free{std::uint64_t{1} << 60};  // on the drive, in bytes
   std::atomic<bool> gone{false}, still{false};              // it is not there; it answers nobody
+  std::atomic<bool> stalled{false};                         // the recorder's own thread stands still, as on a drive that does
   const Picture picture = eye();
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr) {
+  /// `drive_gone`: from the start, as after a restart whose drive does not answer.
+  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false) {
+    gone = drive_gone;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.setup.space.look_s = 0.001;
     parts.make = [this](const Setup&, Tracker::Options options) {
@@ -64,10 +68,14 @@ struct Program {
       while (still) std::this_thread::sleep_for(1ms);
       return gone ? std::nullopt : std::optional(free.load());
     };
+    parts.limits.lab_clock = [this] {
+      while (stalled) std::this_thread::sleep_for(1ms);
+      return lab_clock_state();
+    };
     control = std::make_unique<Control>(std::move(parts));
   }
   ~Program() {
-    still = false;
+    still = false, stalled = false;
     if (left) left->end("end of file"), right->end("end of file");
   }
 
@@ -218,6 +226,40 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
   EXPECT_TRUE(program.control->end());
 }
 
+/// The recorder's thread stands still and its words for the files fill all the room it has: wl-xcon's word that the session is over then
+/// goes into the session's folder, `session_over.json`, and the copy writes DONE by it.
+TEST(Sessions, the_end_the_recorder_had_no_room_for_is_written_beside_it) {
+  Program program;
+  const fs::path root = program.folder.at / "storage", lab = program.folder.at / "lab";
+  fs::create_directories(lab);
+  mark_lab_storage(lab.string());
+  program.images(3);
+  program.stalled = true;
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(2);
+  for (int k = 0; k < 400 && program.control->recorder()->counts().notes_lost == 0; ++k) {
+    ASSERT_TRUE(program.ask("set", {{"who", "a tester"}, {"eye", "both"}, {"settings", {{"p4_min_snr", 9 + k % 2}}}})["ok"]);
+    ASSERT_TRUE(program.ask("apply")["ok"]);
+    program.images(2);
+  }
+  ASSERT_GT(program.control->recorder()->counts().notes_lost, 0U) << "no room left";
+  const Json answer = program.ask("close", {{"who", "a tester"}, {"over", true}});
+  program.stalled = false;
+  ASSERT_TRUE(answer["ok"]) << answer;
+  program.images(1);
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return program.state()["recording"].is_null();
+  }));
+  const Json over = Json::parse(text(program.places("a").session + "/session_over.json"));
+  EXPECT_EQ(over["event"], "session_over");
+  EXPECT_EQ(over["who"], "a tester");
+  EXPECT_EQ(over["after"], 1);
+  for (const Json& one : program.events("a")) EXPECT_NE(one["event"], "session_over") << one;
+  const CopyCounts counts = copy_recordings({.from = (root / "a").string(), .to = (lab / "a").string(), .session = program.places("a").session});
+  EXPECT_TRUE(counts.done) << counts.not_done;
+}
+
 TEST(Sessions, what_the_recorder_gave_up_holds_for_the_console_too) {
   Program program;
   program.images(3);
@@ -335,6 +377,37 @@ bool says(const Json& answer, const std::string& words) {
   return false;
 }
 
+/// After a restart that has not recorded the session again it is open all the same, and the lamp, the speed and the slides wait for its
+/// end (welfare items 2 and 4).
+TEST(Restarted, an_open_session_not_recorded_again_holds_the_lamp_the_speed_and_the_slides) {
+  Kept kept = Kept::made();
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 20}})["ok"]);
+    program.images(3);
+    ASSERT_TRUE(program.open("a")["ok"]);
+    program.images(3);
+  }  // killed with the session open: what it kept says so
+  kept.starting({1, "it was killed", "", 1});
+  WatchedLamp lamp(kept);
+  AnyMotors motors;
+  Program program(&kept, &lamp, &motors, nullptr, true);
+  EXPECT_TRUE(says(program.state(), "IS NOT RECORDED since the restart")) << program.state();
+  const auto refused = [&](const char* what, const Json& values) {
+    const Json answer = program.ask(what, values);
+    EXPECT_FALSE(answer["ok"]) << what;
+    EXPECT_NE(answer["why"].get<std::string>().find("not recorded since the restart"), std::string::npos) << what << answer;
+  };
+  refused("lamp", {{"who", "a tester"}, {"level_w_m2", 30}});
+  refused("speed", {{"who", "a tester"}, {"rate_hz", 500}});
+  refused("move", {{"who", "a tester"}, {"slide", "sideways"}, {"um", 100}, {"person_at_rig", true}});
+  EXPECT_EQ(lamp.asked, std::vector{20}) << "only the restart's own, to the level a person had set";
+  ASSERT_TRUE(program.ask("close", {{"who", "a tester"}})["ok"]);
+  EXPECT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 30}})["ok"]) << "between sessions";
+  EXPECT_TRUE(program.ask("move", {{"who", "a tester"}, {"slide", "sideways"}, {"um", 100}, {"person_at_rig", true}})["ok"]);
+}
+
 /// What `Program`'s two cameras need, full.
 Space::Needs needs() { return needs_of(plain_setup(1000, kWide, kHigh), {}); }
 
@@ -350,9 +423,14 @@ TEST(Storage, the_console_is_told_what_still_fits_and_what_was_given_up) {
   EXPECT_NEAR(storage()["free_gb"].get<double>(), static_cast<double>(program.free) / 1e9, 0.1);
   EXPECT_TRUE(program.state()["recording"].is_null());
   EXPECT_FALSE(says(program.state(), "room for"));
+  // Judged by condensed video, which a session opened now keeps: half an hour of full video is no warning.
   program.free = room_for(needs(), 1800);
+  ASSERT_TRUE(comes([&] { return storage()["hours_left"]["full"] == 0.5; })) << program.state();
+  EXPECT_EQ(storage()["step"], "enough");
+  EXPECT_FALSE(says(program.state(), "room for")) << program.state()["warnings"];
+  program.free = room_for(needs(), 150);
   ASSERT_TRUE(shows("low"));
-  EXPECT_TRUE(says(program.state(), "the drive has room for only 0.5 h of full video, or ")) << program.state()["warnings"];
+  EXPECT_TRUE(says(program.state(), " of condensed video, which a session keeps (0 h of full, for bursts)")) << program.state()["warnings"];
 
   program.images(3);
   program.free = std::uint64_t{1} << 60;
@@ -411,7 +489,7 @@ TEST(Storage, a_check_says_before_the_start_whether_the_planned_hours_fit) {
   EXPECT_EQ(said["hours_left"]["full"], 2.0);
   said = check(3);
   EXPECT_EQ(said["fits"], (Json{{"full", false}, {"condensed", true}})) << said;
-  EXPECT_TRUE(says(said, "full video fits for only 2 h, and 3 h are planned. Condensed fits for ")) << said;
+  EXPECT_EQ(said["warnings"], Json::array()) << "sessions keep condensed video; full is for bursts";
   said = check(20);
   EXPECT_EQ(said["fits"], (Json{{"full", false}, {"condensed", false}})) << said;
   EXPECT_TRUE(says(said, "even if condensed, and 20 h are planned. When video stops, measurements go on")) << said;
@@ -477,7 +555,7 @@ TEST(Storage, what_waits_for_the_labs_storage_is_counted) {
   EXPECT_TRUE(waiting(3)) << "those of the session before, while the next is recorded";
   program.close();
   EXPECT_TRUE(waiting(6));
-  program.free = room_for(needs(), 1800);
+  program.free = room_for(needs(), 150);  // too little for condensed video, which is what is judged before a session
   EXPECT_TRUE(comes([&] { return says(program.state(), "6 files wait there to be copied to the lab's storage, which makes room"); })) << program.state()["warnings"];
   const std::string out = (program.folder.at / "lab").string();
   fs::create_directories(out), mark_lab_storage(out);

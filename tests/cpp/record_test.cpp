@@ -210,7 +210,12 @@ TEST(Recorder, a_storage_that_vanishes_leaves_the_rows) {
   Rig rig(folder, limits);
   rig.pulses(0, 2000);
   rig.feed.settled(folder.session().string());
-  fs::remove_all(folder.at / "storage");
+  // The writer may make a file in it meanwhile, and the throwing overload then throws (XY-058): taken away until it is gone.
+  for (int tries = 0; tries < 100 && fs::exists(folder.at / "storage"); ++tries) {
+    std::error_code error;
+    fs::remove_all(folder.at / "storage", error);
+  }
+  ASSERT_FALSE(fs::exists(folder.at / "storage"));
   rig.pulses(2000, 6000);
   EXPECT_FALSE(rig.end()) << "not everything is there, and it may not say so";
   const auto counts = rig.recorder.counts();

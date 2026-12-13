@@ -21,7 +21,7 @@ struct PcHeat {
   std::optional<double> cpu_c;                ///< the warmest sensor the system calls the processor's
   std::optional<double> mhz_least, mhz_most;  ///< of its cores now
 };
-/// On Linux from `/sys` (the thermal zones and cpufreq, read from `sys`); elsewhere nothing.
+/// On Linux from `/sys` (the thermal zones, the hwmon drivers k10temp and coretemp, and cpufreq, read from `sys`); elsewhere nothing.
 PcHeat pc_heat(const std::string& sys = "/sys");
 
 /// What a recording is told of the rig. Each part may be left out: the files then say that nothing is known.

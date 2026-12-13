@@ -20,6 +20,7 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 ```
 <session>/xeyes/recordings.json   written by xeyes-copy first, when the session is over and all of it is on the lab's storage ("DONE", below)
 <session>/xeyes/DONE              wl-xpreproc's DoneMarker v1, YAML, written last and once by xeyes-copy ("DONE", below)
+<session>/xeyes/session_over.json wl-xcon's word that the session is over, where no recording could take it ("DONE", below); seldom there
 <session>/xeyes/<n>/              in the session's own folder: recording 1, 2, ...
     live.json                     what the columns are, the program, the cameras as they said, the optics, the settings, how it ended
     live.bin                      one row a pulse
@@ -32,7 +33,8 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
     video/left-0001.ximg          one minute of one eye
     video/left-0001.json          what is in it
     video/left-every-0001.ximg    condensed only: the image every `condensed_every_ms`, never let go
-    improved/<n>/                 the same measurements read again afterward: docs/contracts/improved.md
+    improved/<n>/                 the same measurements read again afterward: docs/contracts/improved.md. Not copied: one
+                                  made here before the copy stays here (XY-034)
 ```
 
 After a session `xeyes-copy` takes the second place to the lab's storage, with the video packed ("On the lab's storage", below).
@@ -103,7 +105,9 @@ the settings' file.** Examples: `tests/golden/files-v1/*/xeyes/*/live.json`, whe
 - **`optical_setup`**: one number for all of the above that a person wrote. **The same while the setup, both eyes' optics and the lamp stay as
   they were, another as soon as anything there changes**, so a calibration made under one is not taken for another. It is the CRC-32 (zlib's)
   of `{"lamp": …, "left": …, "right": …, "setup": …}` as JSON with the keys sorted at every level and no spaces, `setup` the setup number and the
-  other three as in this file; and never 0, which is **not stated**: unless both eyes' optics and the lamp are written down, nobody could tell
+  other three as in this file: **text in UTF-8, not escaped** (`Ø` is its two bytes, never `\u00d8`), and **each number as this file writes
+  it**, so a focal length written 50 in the settings is `50.0` here and in the text the sum is taken of (Python's `json.dumps(…,
+  sort_keys=True, separators=(",", ":"), ensure_ascii=False)` of what it read from this file gives that text); and never 0, which is **not stated**: unless both eyes' optics and the lamp are written down, nobody could tell
   a change. Anyone can work it out again from `live.json` (`tests/test_files.py` does, in Python). Every live sample carries it too
   (`live-sample.md`), and wl-xcon keeps its calibration maps under it (`docs/asks/wl-xcon.md`).
 - **`viewing`**: "both", "left" or "right", the eyes that see the screen, where a filter put by hand covers the other; null where nobody said.
@@ -400,7 +404,8 @@ that was taken while it was recorded, before it got its name.
 - `storage.json`'s **`copied`**: `whole`, true once every file of the recording is there and was checked, and `lab_ns`, when that was; `patches.bin`
   with its `bytes`, `crc32` and `sum_taken`; `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
   `copied`.
-- A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing, `checked_lab_ns`, `program`, and
+- A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing (that of its blocks of images: 1 for raw video
+  of version 2, which is all the tracker writes now, and 0 for version 1, as "Packed video" says), `checked_lab_ns`, `program`, and
   `blake3`, the packed file's sum as it was read back from the lab's storage. `copied`'s `patches.bin` has its `blake3` too. `recordings.json` takes them.
 - **`sum_taken`: "when it was copied"** stands where a killed program left a file without a sum: its last video files, which have a description
   without `images`, `first` and `last`, and its `patches.bin`. Their copies were compared with two readings of the original. Whether the
@@ -439,10 +444,10 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `cameras_apart` | `why` | The two cameras put one exposure at two times. Those rows have flag bit 0 off |
 | `fault_over` | `why`: which of the four above; `eye` | It is so no more. A fault that is there when the recording begins has its line then, and one that lasts to the end has no `fault_over` |
 | `camera_temperature` | `eye`, `sensor_c`, `board_c`, `powered_s` (since the camera was powered), each null where the camera does not say | At the opening, then every `temperature_every_s` of the settings' file (60 if left out, at least 1). A camera that says nothing has no line |
-| `pc_temperature` | `cpu_c`, the warmest of the processor's sensors; `cpu_mhz_least`, `cpu_mhz_most`, of its cores now | The same. A PC whose system says neither has no line (a Mac) |
+| `pc_temperature` | `cpu_c`, the warmest of the processor's sensors (its thermal zones, and hwmon's k10temp or coretemp; read on a made-up `/sys` only, XY-062); `cpu_mhz_least`, `cpu_mhz_most`, of its cores now | The same. A PC whose system says neither has no line (a Mac) |
 | `eye_box` | `pulses`, `left_exposures`, `right_exposures`, `mismatches`: its counts since it was started | At the opening and once a second, from a box that counts. As last read, so the rows' pulses may be ahead of it |
 | `motors` | `slide`, `um`, `who`, `moved_lab_ns` | A slide was moved since the recording before: the first lines of the next one. Where it is now, nobody can read (XY-004) |
-| `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by` |
+| `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by`. Where no recording takes it, `session_over.json` does (below) |
 
 **`lab_clock`** is what the system itself says, on Linux the kernel's own count (`adjtimex`, read and never set; [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html),
 2026-12-13): `offset_ns` is what the clock still has to be moved by, `error_ns` the estimated error (`esterror`) and `most_ns` the largest (`maxerror`). It is looked
@@ -471,6 +476,9 @@ and CRC-32 (zlib's) of every file beside them. A video file's are in its own des
 - **What could not be written** is counted in `rows_lost` and its like, in the events, and by the program on stderr. The program never
   waits for a disk: what does not fit in memory while the disk stands still is dropped and counted, and writing goes on when it can.
 - The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xeyes/`.
+- **A description is written after its video file is on the drive** for the files that end with the recording, and for one cut at its
+  front: those are synced first, and a file that cannot be is left with none, as a killed program's would be. A file finished during the
+  session is described without that, for now (XY-061).
 
 **`session_over`** is wl-xcon's word that the session is over; the recording that has it is its last. `DONE` (below) is written by the copy
 tool once that recording and every one before it are whole on the lab's storage, never by the recorder: until then, a session may still be going
@@ -484,7 +492,22 @@ lab's storage, checked. `<session>/xeyes/` travels to the lab's session storage 
 recording of the session it found and kept nothing back, and only if:
 
 - **wl-xcon has said the session is over**: the highest-numbered recording that began, the one with a `live.json`, has a `session_over` line in its
-  `events.jsonl`. Without one a session may yet go on, under the next number. The copy says why it wrote none, and ends with 1.
+  `events.jsonl`, **or `session_over.json` covers it**. Without either a session may yet go on, under the next number. The copy says why it wrote
+  none, and ends with 1.
+
+**`session_over.json`** is wl-xcon's word where no recording can take it: `close` with `over` while the session is not being recorded, after a restart
+that has not recorded it again or while no tracker runs (`faults.md`), or when the recorder had no room left for the line. The tracker writes it, and
+while none runs `xeyes-run` has `xeyes-track --session-over` do so, as a process of its own. Under a name of its own first, synced, then renamed, and
+the folder synced. It counts for every recording up to `after`, the highest-numbered folder there was as it was written: a recording begun after it
+needs its own `session_over` line. `DONE` lists it like any other file.
+
+| Key | |
+|---|---|
+| `format`, `version` | `"xeyes-session-over"`, 0 |
+| `event`, `who` | `"session_over"`, and who said it, as in the line |
+| `after` | the highest recording number there was |
+| `lab_ns` | when it was written, by the PC's calendar clock |
+| `by` | which program wrote it, and why no recording took it, in words |
 - **every recording that began is whole on the lab's storage**: it was among those this run copied, by its `recording` id, and its `storage.json`
   there has `copied.whole` true. None is being recorded, and no file of it stayed on the recording PC.
 - **there is no `DONE` yet.** It is written once and never again, nor changed: under a name of its own first, `DONE.<random>.part`, made to disk,
@@ -537,8 +560,11 @@ written, which is what was copied. Whether its last bytes are all that the progr
 
 **What is summed, and what not.** `DONE` lists every file in the session's folder, as it is. `recordings.json` adds, on the lab's storage, only
 `patches.bin` and the packed video, the files a recording's measurements are in. The descriptions there (`video/*.json`) and `storage.json` are not:
-a later run of `xeyes-copy --keep` writes them again (XY-055). The sums on the lab's storage are those taken as each file was read back after it was
-copied, when its size has not changed since; a file this run did not copy is read again.
+a later run of `xeyes-copy --keep` writes them again (XY-055). **Each sum on the lab's storage is the one taken when that file was read back after its
+copy**, in this run or an earlier one, as long as its size there is the one it had then; only a file with no such sum is read now. So a stored file
+damaged since without a change of size keeps the earlier sum in `recordings.json`, and only a reading of every byte, as `check_done` does, finds it.
+**`DONE` never lists an unfinished file**: a `DONE.<hex>.part`, `recordings.json.<hex>.part` or `session_over.json.<hex>.part` that a killed program
+left is taken away before the sums are taken, and one left beside a `DONE` that is there is taken away if it is that same file under its first name.
 `files.check_done(session, storage)` sums every file again in Python and says what differs: a file `DONE` lists that is not there, a file in the
 folder that `DONE` does not list, and each sum of `recordings.json`.
 

@@ -5,6 +5,7 @@ When one is started again, and when not, is tried case by case on a stepped cloc
 from __future__ import annotations
 
 import importlib
+import json
 import math
 import os
 import re
@@ -411,6 +412,69 @@ def test_a_session_can_be_closed_while_the_tracker_is_down(folder):
         console.do("restart", who=WHO)
         assert back(console)["recording"] is None
     assert os.listdir(folder / "shut" / "xeyes") == ["1"]
+
+
+def copied_with_done(folder: Path, name: str) -> subprocess.CompletedProcess:
+    """`xeyes-copy` of that session, its storage to a lab's storage of its own, with its DONE."""
+    lab = folder / f"lab-{name}"
+    lab.mkdir()
+    subprocess.run([program("xeyes-copy"), "--mark", lab], check=True, capture_output=True)
+    run = subprocess.run([program("xeyes-copy"), "--from", folder / "storage" / name, "--to", lab / name, "--session", folder / name / "xeyes"],
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout + run.stderr
+    assert files.check_done(folder / name / "xeyes", lab) == []
+    return run
+
+
+def test_a_session_said_over_while_the_tracker_is_down_gets_its_done(folder):
+    """wl-xcon's last close comes while no tracker runs: its word that the session is over is written all the same, by a process of its
+    own, and the copy writes DONE. Written where it cannot be, the close says so, and asked again it is written."""
+    with Console(folder, run=("--restarts", "0")) as console:
+        console.opened("down")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        os.kill(process(console), signal.SIGKILL)
+        wait_for(lambda: console.state()["running"] == "stopped")
+        assert console.no("close", who=WHO, over=1) == "over is not true or false"
+        session = folder / "down" / "xeyes"
+        session.chmod(0o500)
+        try:
+            assert "wl-xcon's word that the session is over could not be written" in console.no("close", who=WHO, over=True)
+        finally:
+            session.chmod(0o755)
+        assert not (session / "session_over.json").exists()
+        assert console.do("close", who=WHO, over=True)["recording"] is None, "asked again"
+        assert console.no("close", who=WHO) == "no session is open"
+    over = json.loads((session / "session_over.json").read_text(encoding="utf-8"))
+    assert (over["format"], over["event"], over["who"], over["after"]) == ("xeyes-session-over", "session_over", WHO, 1)
+    assert "no tracker" in over["by"]
+    copied_with_done(folder, "down")
+
+
+def test_a_session_said_over_before_a_restart_has_recorded_it_again_gets_its_done(folder):
+    """Killed, and the next tracker cannot record the session again: it is owed. wl-xcon's last close is written into the session's
+    folder, where the copy finds it, and nothing goes on with the session."""
+    storage = folder / "storage" / "owed"
+    with Console(folder, run=("--again-after", "0")) as console:
+        console.opened("owed")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        storage.chmod(0o500)
+        try:
+            os.kill(process(console), signal.SIGKILL)
+            back(console)
+            said(console, "session owed IS NOT RECORDED since the restart")
+            assert console.do("close", who=WHO, over=True)["recording"] is None
+        finally:
+            storage.chmod(0o755)
+        time.sleep(0.5)
+        state = console.state()
+        assert state["recording"] is None and not any("IS NOT RECORDED" in w for w in state["warnings"]), state
+    over = json.loads((folder / "owed" / "xeyes" / "session_over.json").read_text(encoding="utf-8"))
+    assert (over["event"], over["who"]) == ("session_over", WHO) and over["after"] >= 1
+    assert "since a restart" in over["by"]
+    recordings = files.recordings(folder / "owed" / "xeyes", folder / "storage")
+    assert [one.about["closed"] is None for one in recordings] == [True], "the killed one, and no other"
+    assert not any(e["event"] == "session_over" for e in recordings[0].events)
+    copied_with_done(folder, "owed")
 
 
 def test_a_restart_never_reopens_a_closed_file(folder):

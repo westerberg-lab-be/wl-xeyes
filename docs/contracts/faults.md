@@ -79,7 +79,10 @@ A tracker that gives samples and does not answer its console is not restarted. A
 - Refused while one is being ended, and by an `xeyes-track` that runs by itself.
 
 A command that the tracker had not answered when it stopped is refused, and says that it **may have been done**: ask `state`. While there is no tracker,
-`close` still works, and the session is then not gone on with; every other command is refused.
+`close` still works, and the session is then not gone on with; every other command is refused. **`close` with `over` writes wl-xcon's word that the
+session is over** into the session's folder (`session_over.json`, `xeyes-files.md`), so that its `DONE` can still be written: `xeyes-run` opens no file
+itself, and has `xeyes-track --session-over` do it, answering once that has ended, or refusing after `--answer-within` if the drive stands still. Refused,
+the session is not gone on with all the same, and `close` with `over` asked again tries again.
 
 ## What a restart loses
 

@@ -148,6 +148,41 @@ class Tracked final : public Restarter::Program {
   void end(bool at_once) override {
     if (pid_ != 0) kill(pid_, at_once ? SIGKILL : SIGTERM);
   }
+
+  /// `xeyes-track --session-over FOLDER --who WHO`, a process of its own: **this program opens no file**, and one that waits for a
+  /// drive that stands still is not this one. 0, and why, if it could not be started.
+  pid_t write_over(const std::string& folder, const std::string& who, std::string& why) const {
+    std::vector<std::string> words{program_, "--session-over", folder, "--who", who};
+    std::vector<char*> arguments;
+    for (std::string& one : words) arguments.push_back(one.data());
+    arguments.push_back(nullptr);
+    posix_spawn_file_actions_t files;
+    posix_spawnattr_t how;
+    posix_spawn_file_actions_init(&files);
+    posix_spawnattr_init(&how);
+    short flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;  // NOLINT: the system's own type
+#ifdef __APPLE__
+    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) posix_spawn_file_actions_addinherit_np(&files, fd);
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#else
+    posix_spawn_file_actions_addclosefrom_np(&files, STDERR_FILENO + 1);
+#endif
+    posix_spawnattr_setflags(&how, flags);
+    posix_spawnattr_setpgroup(&how, 0);
+    sigset_t none, usual;
+    sigemptyset(&none);
+    sigemptyset(&usual);
+    for (const int one : {SIGINT, SIGTERM, SIGPIPE}) sigaddset(&usual, one);
+    posix_spawnattr_setsigmask(&how, &none);
+    posix_spawnattr_setsigdefault(&how, &usual);
+    pid_t pid = 0;
+    const int error = posix_spawnp(&pid, program_.c_str(), &files, &how, arguments.data(), environ);
+    posix_spawnattr_destroy(&how);
+    posix_spawn_file_actions_destroy(&files);
+    if (error == 0) return pid;
+    why = program_ + " could not be started: " + std::strerror(error);
+    return 0;
+  }
   std::int64_t alive_ns() const override { return kept_.signs().alive_ns; }
   std::int64_t sent_ns() const override { return kept_.signs().sent_ns; }
 
@@ -187,6 +222,7 @@ class Between {
     if (tracker_ && !(there() && of_ == restarter_.restarts())) lost();
     if (!tracker_ && there()) connect();
     if (tracker_) from_tracker();
+    written(now);
     for (Asked& one : asked_) {
       if (one.answered || now - one.at_ns < longest_ns_) continue;
       one.answered = true;
@@ -246,7 +282,10 @@ class Between {
       try {
         if (one.name == "restart") restart(is, now);
         else if (one.name == "state" && !tracker_) out = state();
-        else if (one.name == "close" && tracked_.process() == 0) close(is, out);
+        else if (one.name == "close" && tracked_.process() == 0) {
+          if (const std::optional<std::pair<std::string, std::string>> over = close(is)) return write_over(std::move(one), over->first, over->second, now);
+          out["recording"] = nullptr, out["until"] = nullptr;
+        }
         else if (!tracker_) throw xeyes::No("there is no tracker to ask: " + now_with_it());
         else if (!tracker_->send(zmq::buffer(request.bytes), zmq::send_flags::dontwait)) throw xeyes::No("the tracker has too much to answer: ask again");
         else {
@@ -271,17 +310,60 @@ class Between {
     if (const std::string why = restarter_.again(who, now); !why.empty()) throw xeyes::No(why);
   }
 
-  /// The session that would go on with the next tracker does not.
-  void close(const Json& request, Json& out) {
+  /// The session that would go on with the next tracker does not. With `over`, true: the session's folder and who said it, for wl-xcon's
+  /// word that the session is over (`write_over`). Asked again after that word could not be written, it is tried again.
+  std::optional<std::pair<std::string, std::string>> close(const Json& request) {
     xeyes::Asked values(request);
-    values.who();
+    const std::string who = values.who();
+    const Json* const over = values.maybe("over");
+    if (over && !over->is_boolean()) throw xeyes::No("over is not true or false");
+    const bool session_over = over && over->get<bool>();
     values.nothing_else();
-    Json kept = session();
+    if (writing_) throw xeyes::No("wl-xcon's word that a session is over is being written: ask again");
+    const Json kept = session();
+    if (kept.is_null() && session_over && unsaid_) return std::pair{*unsaid_, who};
     if (kept.is_null()) throw xeyes::No("no session is open");
     Json all = Json::parse(*kept_.text());
     all["session"] = nullptr;
     kept_.keep(all.dump());
-    out["recording"] = nullptr, out["until"] = nullptr;
+    unsaid_.reset();
+    if (!session_over) return std::nullopt;
+    return std::pair{kept.value("folder", std::string()), who};
+  }
+
+  /// No recording takes wl-xcon's word that the session is over while no tracker runs: the session's folder does, written by a process
+  /// of its own. Answered once that has ended, or once it has taken as long as the tracker may.
+  void write_over(Asked one, const std::string& folder, const std::string& who, std::int64_t now) {
+    unsaid_ = folder;
+    std::string why;
+    const pid_t pid = tracked_.write_over(folder, who, why);
+    if (pid == 0) return answer(one, no(one, "the session is closed, and wl-xcon's word that it is over was not written: " + why + ". Say it again"));
+    one.at_ns = now;
+    writing_.emplace(Writing{std::move(one), pid});
+  }
+
+  void written(std::int64_t now) {
+    std::erase_if(late_, [](pid_t pid) { return waitpid(pid, nullptr, WNOHANG) != 0; });
+    if (!writing_) return;
+    int status = 0;
+    pid_t got = waitpid(writing_->pid, &status, WNOHANG);
+    if (got < 0 && errno == EINTR) got = 0;
+    Asked& one = writing_->one;
+    if (got == 0 && now - one.at_ns < longest_ns_) return;
+    const std::string again = ". The session is closed: say it again with close and over";
+    if (got == 0) {
+      late_.push_back(writing_->pid);
+      answer(one, no(one, "wl-xcon's word that the session is over was not written in " + std::to_string(longest_ns_ / 1'000'000'000) +
+                              " s: the session's drive may stand still" + again));
+    } else if (got > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+      unsaid_.reset();
+      Json out = xeyes::answer_to_nobody();
+      out["ok"] = true, out["recording"] = nullptr, out["until"] = nullptr;
+      answer(one, out);
+    } else {
+      answer(one, no(one, "wl-xcon's word that the session is over could not be written (xeyes-track says why on xeyes-run's output)" + again));
+    }
+    writing_.reset();
   }
 
   /// The one that goes on with the next tracker; null: none.
@@ -342,6 +424,13 @@ class Between {
   std::optional<zmq::socket_t> tracker_;
   std::uint32_t of_ = 0;  // which start of it
   std::deque<Asked> asked_;
+  struct Writing {
+    Asked one;
+    pid_t pid;
+  };
+  std::optional<Writing> writing_;      // wl-xcon's word that a session is over, on its way to the session's folder
+  std::vector<pid_t> late_;              // what wrote it too slowly: ended when it ends
+  std::optional<std::string> unsaid_;    // the folder of a session whose end was asked for and not written
   std::int64_t sent_ns_ = 0;
   std::uint64_t pulse_ = 0;
 };

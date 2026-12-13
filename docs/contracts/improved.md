@@ -14,7 +14,9 @@ xeyes-retrack SESSION STORAGE [--settings FILE]
 ```
 
 `SESSION` is **one recording's** folder of measurements and `STORAGE` the same recording's folder of video and patches: on the recording PC
-before the copy, or on the lab's storage after it. Both must carry the same `recording` id. `--settings` takes a file as `xeyes-track` does;
+before the copy, or on the lab's storage after it. Both must carry the same `recording` id. **A result made on the recording PC before the copy
+stays there**: `xeyes-copy` takes the video and the patches and leaves `improved/`, says so, and removes the video, so the result is lost with
+the PC's drive and cannot be made again there (XY-034). Run it against the lab's storage after the copy instead. `--settings` takes a file as `xeyes-track` does;
 its camera must have the recording's size, rate and µm per pixel.
 
 ## Where it lies, and what is a result

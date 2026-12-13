@@ -276,9 +276,11 @@ void Video::run() noexcept {
     if (last) break;
     std::this_thread::sleep_for(kNap);
   }
-  if (open_) finish_file();
-  if (every_open_) finish_every();
+  // The last of them, as the recording ends: on the drive before their descriptions, which are synced, say what they hold.
+  if (open_) finish_file(true);
+  if (every_open_) finish_every(true);
   keep_the_end(end_at_ - plan_.last_part);
+  if (const Descriptor folder(::open(plan_.folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)); folder) ::fsync(folder.get());
   for (const std::vector<File>* all : {&files_, &everies_}) {
     for (const File& file : *all) {  // a folder that vanished took its finished files along
       std::error_code error;
@@ -391,9 +393,10 @@ void Video::write_every(const Slot& slot) noexcept {
   ++images_;
 }
 
-void Video::finish_every() noexcept {
+void Video::finish_every(bool on_drive) noexcept {
   every_open_ = false;
   const bool lost = gone(every_file_.get());
+  const int unsynced = !lost && on_drive && every_.images > 0 && ::fsync(every_file_.get()) != 0 ? errno : 0;
   every_file_.reset();
   if (lost) {
     images_ -= every_.images, lost_ += every_.images;
@@ -404,11 +407,12 @@ void Video::finish_every() noexcept {
     ::unlink(path(every_, ".ximg").c_str());
     return;
   }
-  describe(every_);
+  if (unsynced == 0) describe(every_);  // otherwise it is left without one, as a killed program's would be
+  else failed(unsynced);
   everies_.push_back(every_);
 }
 
-void Video::finish_file() noexcept {
+void Video::finish_file(bool on_drive) noexcept {
   open_ = false;
   if (gone(file_.get())) {
     file_.reset();
@@ -416,12 +420,14 @@ void Video::finish_file() noexcept {
     failed(kGone);
     return;
   }
+  const int unsynced = on_drive && now_.images > 0 && ::fsync(file_.get()) != 0 ? errno : 0;
   file_.reset();
   if (now_.images == 0) {  // begun, and the disk took nothing
     ::unlink(path(now_, ".ximg").c_str());
     return;
   }
-  describe(now_);
+  if (unsynced == 0) describe(now_);  // otherwise it is left without one, as a killed program's would be
+  else failed(unsynced);
   files_.push_back(now_);
 }
 
@@ -468,8 +474,16 @@ void Video::keep_the_end(std::int64_t from) noexcept {
     if (!file.for_now && file.described) continue;
     if (file.for_now && file.first_at < from) cut_front(file, from);  // if it cannot be, the whole file is kept
     file.for_now = false;
-    describe(file);
+    if (synced(file)) describe(file);
   }
+}
+
+/// Its bytes on the drive, before a description says what it holds: it was finished during the recording, unsynced.
+bool Video::synced(const File& file) noexcept {
+  const Descriptor one(::open(path(file, ".ximg").c_str(), O_RDONLY | O_CLOEXEC));
+  if (one && ::fsync(one.get()) == 0) return true;
+  failed(errno);
+  return false;
 }
 
 /// Takes the images before that place off the front of a finished file, by writing the rest anew. If anything is
@@ -496,6 +510,8 @@ void Video::cut_front(File& file, std::int64_t from) noexcept {
     kept.crc.add(record);
     if (kept.images++ == 0) kept.first = *header, kept.first_at = at;
   }
+  // On the drive before it takes the place of what it is cut from, and before its description says what it holds.
+  if (out && error == 0 && ::fsync(out.get()) != 0) error = errno;
   out.reset();
   if (error == 0 && kept.images > 0 && std::rename(rest.c_str(), whole.c_str()) == 0) {
     images_ -= file.images - kept.images;

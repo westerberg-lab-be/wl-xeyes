@@ -1,13 +1,13 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "76187069959740e3",
+ "recording": "beaabf99a8a45658",
  "session": null,
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "b8395e640fa970578c38312fc0409a09ebb61cf5",
+  "commit": "c2a8657ff35e8c5c014c2e84049a8be40a17eaee",
   "dirty": true,
   "build": {
    "type": "Release",
@@ -165,10 +165,10 @@
  "closed": {
   "lab_ns": 1800000001829499840,
   "patches.bin": {
-   "bytes": 162680,
-   "crc32": "0xf965f961"
+   "bytes": 608888,
+   "crc32": "0xd17766cf"
   },
-  "patches": 35,
+  "patches": 131,
   "patches_lost": 0,
   "images": {
    "left": 680,
@@ -181,15 +181,15 @@
  },
  "copied": {
   "whole": true,
-  "lab_ns": 1797170894097688000,
+  "lab_ns": 1797178751728533000,
   "program": {
    "name": "wl-xeyes",
    "version": "0.0.1"
   },
   "patches.bin": {
-   "bytes": 162680,
-   "crc32": "0xf965f961",
-   "blake3": "800d4993cc0c98a99079f5095251bb061fe49c406b18111116df0a3ae2f00686",
+   "bytes": 608888,
+   "crc32": "0xd17766cf",
+   "blake3": "47787ee2616b2252037888ed2e1c4cc2e485ce64abe910fd3374eb296737920a",
    "sum_taken": "while it was recorded"
   }
  }

@@ -41,7 +41,7 @@ FINDER_SELECT = ["tests/test_finder.py", "-k", "test_p4_is_as_good_as_a_fit_can_
 FINDER_EXPECTED = 6
 #: Task 11's: ten faults, and the restarter, without the one test that needs wl-xcon (line 1 is where wl-xcon is asked for).
 FAULT_SELECT = ["tests/test_faults.py", "-k", "not wl_xcon"]
-FAULT_EXPECTED = 10 + 9  # `test_one_fault_each` for each of the ten, and the nine others
+FAULT_EXPECTED = 10 + 11  # `test_one_fault_each` for each of the ten, and the eleven others
 #: Task 8's: a recording packed, copied, checked, unpacked, and every way a copy can be wrong being caught.
 COPY_SELECT = ["tests/test_copy.py::test_a_round_trip_is_bit_for_bit", "tests/test_copy.py::test_a_copy_damaged_on_the_way_is_caught",
                "tests/test_copy.py::test_an_original_that_is_damaged_stays_and_is_said", "tests/test_copy.py::test_a_copy_that_somebody_replaces_is_noticed"]
@@ -157,7 +157,20 @@ def _read(*command: str) -> str:
     return subprocess.run(command, capture_output=True, text=True, cwd=ROOT).stdout.strip()
 
 
-def record(done: list[Line], machine: str, date: str) -> str:
+def xcon_commit(xcon: Path | None, stated: str | None) -> str:
+    """Which wl-xcon line 1 ran against: as the person running it said, or its checkout's own; an export has none to read."""
+    if stated:
+        return f"{stated} (as stated by whoever ran this)"
+    if xcon is None:
+        return "none given"
+    said = subprocess.run(["git", "-C", str(xcon), "rev-parse", "--show-toplevel", "--short", "HEAD"], capture_output=True, text=True).stdout.split()
+    # Only its own: an export inside some other checkout would otherwise be given that one's commit.
+    if len(said) == 2 and Path(said[0]).resolve() == xcon.resolve():
+        return said[1]
+    return "not known: the copy given is no git checkout of its own, and `--xcon-commit` was not given"
+
+
+def record(done: list[Line], machine: str, date: str, against: str = "none given") -> str:
     load = os.getloadavg()[0]
     rows = "\n".join(f"| {line.number} | {line.what} | **{line.status}** | {line.why or '-'} |" for line in done)
     counts = {s: sum(line.status == s for line in done) for s in (PASS, FAIL, WAITING)}
@@ -179,8 +192,9 @@ a claim for hardware.
 - **Waiting** is not a pass: lines 4 and 6 stay open until the lab has a Linux PC with two fast drives, and two Linux PCs joined by a cable.
   Their tools are ready (`tools/measure_write.py`, `measure_clock.py`, `measure_path.py`, `measure_transport.py`; `docs/measurements/README.md`).
   The plan's question to the PI about which lab PCs may be used is not answered.
-- **A pass** needs what ran to end well and to have run as many checks as were asked for, none skipped. Each line's pass was broken by
-  hand once and reported fail.
+- **A pass** needs what ran to end well and to have run as many checks as were asked for, none skipped. This script breaks nothing itself:
+  that a line can fail is shown by its tests' own breaks, in the build's reports, and not by this record.
+- **wl-xcon, for line 1:** {against}.
 - **Time each line took:** {", ".join(f"{line.number}: {line.seconds:.0f} s" for line in done)}.
 - **Machine:** {machine_says}. Load over the last minute at the end: {load:.1f}. **Commit:** {commit}{dirty}. **Script:** `tools/stage0.py`.
 """
@@ -190,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n\n")[0])
     parser.add_argument("--machine", default="dev-mac", help="the kind of machine, never its name: dev-mac")
     parser.add_argument("--xcon", type=Path, default=os.environ.get("WLXE_XCON"), help="a checkout of wl-xcon, for line 1")
+    parser.add_argument("--xcon-commit", default=None, help="wl-xcon's commit, for a copy that is no git checkout (an export)")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     parser.add_argument("--only", default="1,2,3,4,5,6", help="which lines to run, for a quick look; the record then says the rest were not asked for")
     parser.add_argument("--out", type=Path, default=None, help="where the record goes, if not docs/measurements/simulation/<date>-stage-0.md")
@@ -198,7 +213,8 @@ def main(argv: list[str] | None = None) -> int:
     done = lines(args, env)
     out = args.out or ROOT / "docs" / "measurements" / "simulation" / f"{args.date}-stage-0.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(record(done, args.machine, args.date), encoding="utf-8")
+    against = xcon_commit(args.xcon, args.xcon_commit) if any(line.number == 1 and line.status != WAITING for line in done) else "line 1 did not run"
+    out.write_text(record(done, args.machine, args.date, against), encoding="utf-8")
     for line in done:
         print(f"{line.number}. {line.status:8} {line.what}: {line.why or '-'}")
     print(f"written: {out}")

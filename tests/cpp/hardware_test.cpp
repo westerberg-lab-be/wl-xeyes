@@ -228,6 +228,22 @@ TEST(Hardware, the_pcs_warmth_is_its_warmest_processor_sensor_and_its_cores_spee
   EXPECT_EQ(heat.mhz_most, 3400.0);
 }
 
+/// AMD's k10temp and Intel's coretemp are hwmon drivers, not thermal zones: an AMD PC may have no processor zone at all.
+TEST(Hardware, the_pcs_warmth_is_read_from_its_processors_hwmon_driver_too) {
+  for (const std::string driver : {"k10temp", "coretemp"}) {
+    const Folder folder;
+    const auto put = [&](const std::string& file, const std::string& text) {
+      std::filesystem::create_directories((folder.at / file).parent_path());
+      std::ofstream(folder.at / file) << text << "\n";
+    };
+    put("class/thermal/thermal_zone0/type", "acpitz"), put("class/thermal/thermal_zone0/temp", "90000");  // not the processor's
+    put("class/hwmon/hwmon0/name", "nvme"), put("class/hwmon/hwmon0/temp1_input", "75000");             // nor this
+    put("class/hwmon/hwmon1/name", driver), put("class/hwmon/hwmon1/temp1_input", "61250");
+    put("class/hwmon/hwmon1/temp3_input", "58000"), put("class/hwmon/hwmon1/temp1_label", "Tctl");
+    EXPECT_EQ(pc_heat(folder.at.string()).cpu_c, 61.25) << driver;
+  }
+}
+
 TEST(OpticalSetup, is_not_stated_without_both_eyes_optics_and_the_lamp) {
   EXPECT_EQ(optical_setup(plain_setup(1000, kSmall, kSmall)), 0U);
   struct Setup no_lamp = stated();

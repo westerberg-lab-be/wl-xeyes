@@ -164,7 +164,7 @@ A small microcontroller board **[call]** in one case:
 
 ### 3.5 Computer, network, model eye
 
-- **PC:** Linux, its own machine. Needs 8 or more fast cores; slots for the camera's card and the USB card; four fast drive slots for video, two filled; a direct network port to the task PC and a **10-gigabit port to the lab**. That is more than an ordinary desktop's lanes, so a workstation board. A second system drive holds Windows for OpenIris.
+- **PC:** Linux, its own machine. Needs 8 or more fast cores; slots for the camera's card and the USB card; four fast drive slots for video, two filled; a **direct 10-gigabit fiber link to the task PC**, no switch between and no electrical path from the rig's PC to the task PC (PI, 2026-12-13), and a **10-gigabit port to the lab**. That is more than an ordinary desktop's lanes, so a workstation board. A second system drive holds Windows for OpenIris.
 - **Video storage** (PI, round 15). Fast drives in the PC hold the day: one 8 TB drive per camera, 4.4 hours at full size. **The drives are 4 TB per eye (PI, 2026-12-13), so half that: the full-size hours here are for bursts, and a session records condensed.** After the session each one-minute file is compressed **without any loss [call]**, so a re-run gives the same answer; copied to the NAS; read back, unpacked and compared with the original's checksum; **and only then removed from the PC.** Nothing is compressed or copied during a session. A second pair of drives doubles what the PC holds.
 - **The NAS does not exist yet** (it is planned). What the tracker needs from it: **about 16 TB a week for condensed video, which sessions record, and 71 for full, which is for short bursts only** (§3.6, PI 2026-12-13), a 10-gigabit link, and 0.3 GB/s of writing and reading together. **If it isn't there, the PC keeps every file and warns; nothing is deleted.** Full video (bursts only) then fills the drives in one 4-hour day; condensed, the video of sessions, in about five.
 - **Model eye:** Ocular Instruments OEMI-7, used in both papers. It shows **one extra reflection real eyes lack** (Ressmeyer 2026). A stepper turns it by known small steps (theirs: 0.54 arcmin). A second, printed target with pupils of known size checks mm.
@@ -185,6 +185,7 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 | 3 slides, 3 controllers, brakes, relay, brackets | 519 + 435 | Motors §7.5; the slide's page shows two prices; rest ESTIMATE | one slide first; check it carries the camera |
 | Plates and pins, two positions | 350 | ESTIMATE | after the mock-up; holes follow the camera |
 | Tracker PC (workstation); Linux and Windows drives | 4,000 + 200 | ESTIMATE | nothing |
+| Direct 10-gigabit fiber link to the task PC: two SFP+ cards or ports, two modules, one fiber (PI, 2026-12-13) | not priced | not in the totals below | which ports the two PCs have |
 | 2 fast video drives, 8 TB | 3,300 | [price-tracking page, $1,649.99](https://www.maxmybuild.com/storage/nvme-ssds/wd-black-sn850x/8tb) | not needed for the bench |
 | Model eye; stepper and driver; eye card | 750 + 200 + 100 | [maker's page](https://ocularinc.com/ocular-imaging-eye-model.html), search text; ESTIMATE | nothing |
 | **Total without cameras** | **about 11,520** | about 4,370 read on a page, 7,160 estimated or search text | |
@@ -307,7 +308,7 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 |--|---------|
 | `live.bin`, `live.json` | Every frame, every measurement, fixed rows: pulse count; each camera's frame number, camera time and PC lab time; **barcode state on every frame**; all of §4. Never changed after closing. The `.json` names each column, unit and clock |
 | `patches.bin` | 24 × 24 pixels around P1 and P4: about 8 GB/h at 1000/s (ARITHMETIC). Lets spots be refitted for a whole session when the video is condensed **[call]** |
-| `video/` | Raw one-minute files, each with first and last frame, start and end lab time, clock state, checksum, full or condensed; compressed after the session (§3.5). **Full:** everything. **Condensed:** 2 minutes at the start, 2 at the end, and every blink and lost stretch with 0.5 s around it |
+| `video/` | Raw one-minute files, each with first and last frame, start and end lab time, clock state, checksum, full or condensed; compressed after the session (§3.5). **Full:** everything. **Condensed:** 2 minutes at the start, 2 at the end, and every blink and lost stretch with 0.5 s around it; and, that nothing the tracker sees has a part in, one image each 100 ms and 2 s of each minute (PI, 2026-12-13; [the files' contract](../../contracts/xeyes-files.md#video) has the settings) |
 | `settings.jsonl`, `events.jsonl` | Changes; clock-sync state; drops, temperatures, restarts |
 | `improved/<n>/` | A re-read trace: same columns, with the program version, settings and input used. Never replaces `live.bin` |
 

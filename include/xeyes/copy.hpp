@@ -52,6 +52,13 @@ CopyCounts copy_recordings(const CopyOptions& options);
 /// and then; what it throws ends this.
 std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& recorded, const std::function<void()>& between);
 
+/// **wl-xcon's word that a session is over, where no recording takes it**: `session_over.json` in the session's `xeyes/` folder, `folder`
+/// (`docs/contracts/xeyes-files.md`). For `close` with `over` while nothing records the session: after a restart that has not recorded it
+/// again, while no tracker runs (`xeyes-track --session-over`, which `xeyes-run` starts), or when the recorder had no room for the line.
+/// The copy takes it as it takes a `session_over` line, for the recordings up to `after`: the highest-numbered folder in `folder` as it is
+/// written. Whole or not at all, and on the drive before this returns. Empty if it was written; otherwise why not.
+std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept;
+
 /// Says, once and by a person, that this folder is the lab's storage: writes `xeyes-lab-storage.json` there. **A drive that is
 /// not mounted is an empty folder with the right name**, and a copy into it would stay on this PC. Throws `CopyError`.
 void mark_lab_storage(const std::string& folder);

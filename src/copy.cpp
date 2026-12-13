@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -36,6 +37,7 @@
 #include "held.hpp"
 #include "packed.hpp"
 #include "record_files.hpp"
+#include "xeyes/camera.hpp"
 #include "xeyes/version.hpp"
 
 namespace xeyes {
@@ -48,6 +50,7 @@ constexpr const char* kMark = "xeyes-lab-storage.json";
 constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
 constexpr const char* kRecordings = "recordings.json";
+constexpr const char* kSessionOver = "session_over.json";
 constexpr std::int64_t kAskNs = 500'000'000;  // whether a session has begun, at most this often while a file is copied
 
 /// This file stays where it is, and the next one is tried.
@@ -620,8 +623,20 @@ class Copying {
     return false;
   }
 
-  /// The stored files of one recording, as they lie on the lab's storage: its patches and its packed video. Their sums were taken as
-  /// they were read back from there; a file that this run did not read is read now.
+  /// The highest-numbered recording that `session_over.json` in the session's folder says is the session's last, or before it; nothing if
+  /// it is not there or is not ours (`write_session_over`).
+  static std::optional<std::uint32_t> over_after(int session) {
+    const auto said = json_in(session, kSessionOver);
+    if (!said || !said->is_object() || text_of(*said, "format") != "xeyes-session-over" || text_of(*said, "event") != "session_over") return std::nullopt;
+    const auto after = said->find("after");
+    if (after == said->end() || !after->is_number_unsigned()) return std::nullopt;
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(after->get<std::uint64_t>(), 0xFFFFFFFF));
+  }
+
+  /// The stored files of one recording, as they lie on the lab's storage: its patches and its packed video. **Each sum is the one taken when
+  /// the file was read back after its copy**, in this run or an earlier one, while its size there is still the one it had then; a file
+  /// with no such sum is read now. A file damaged since without a change of size keeps its earlier sum here: `files.check_done` reads
+  /// every byte again.
   Json stored_sums(Recording& r) {
     Json out = Json::object();
     const Json& copied = r.stored["copied"];
@@ -651,7 +666,20 @@ class Copying {
   void done() {
     const Descriptor session(::open(options_.session.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (!session) return not_done(options_.session + ": " + in_words(errno));
-    if (look(session.get(), kDone)) return say("DONE is there already, and is never written again");
+    if (const auto there = look(session.get(), kDone)) {
+      // A run killed between DONE's second name and taking its first away left that one: the same file, which DONE does not list.
+      for (const std::string& name : names(session.get())) {
+        const auto part = is_unfinished(name) && name.starts_with(std::string(kDone) + ".") ? look(session.get(), name) : std::nullopt;
+        if (part && part->st_dev == there->st_dev && part->st_ino == there->st_ino) unlinkat(session.get(), name.c_str(), 0);
+      }
+      return say("DONE is there already, and is never written again");
+    }
+    // What a killed run of this left unfinished is no file of the session: it is neither summed nor listed.
+    for (const std::string& name : names(session.get())) {
+      for (const char* const own : {kDone, kRecordings, kSessionOver}) {
+        if (is_unfinished(name) && name.starts_with(std::string(own) + ".")) unlinkat(session.get(), name.c_str(), 0);
+      }
+    }
     if (counts_.kept > 0) return not_done("not every file is on the lab's storage, checked: see KEPT above");
     std::set<std::uint32_t> numbers;
     for (const std::string& name : names(session.get())) {
@@ -700,8 +728,10 @@ class Copying {
     }
     if (!last) return not_done("no recording of the session was begun");
     const Descriptor newest(folder_in(session.get(), std::to_string(*last)));
-    if (!newest || !says_over(newest.get())) {
-      return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over");
+    // In its last recording's events, or, where no recording could take it, in the session's own folder for those up to `after`.
+    if (const auto after = over_after(session.get()); !(newest && says_over(newest.get())) && !(after && *after >= *last)) {
+      return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over" +
+                      (after ? ", and session_over.json is for recordings up to " + std::to_string(*after) + " only" : ""));
     }
     lab_.still_there();
     const Json record{{"format", "xeyes-recordings"},
@@ -808,6 +838,15 @@ class Copying {
     return out;
   }
 
+  /// The packing's version of a file of raw video, as its blocks of images have it: by its first record's (`packed.hpp`). 0 where no whole
+  /// header begins it, and its bytes are packed as they were.
+  static std::uint16_t packed_version(int original) {
+    std::array<std::byte, kImageHeaderLeast> start{};
+    const ssize_t got = pread(original, start.data(), start.size(), 0);
+    if (got != static_cast<ssize_t>(start.size())) return kPackedVersion;
+    return image_header_bytes(start) == kImageHeaderBytesV1 || image_header_bytes(start) == 0 ? kPackedVersion : kPackedVersionDeep;
+  }
+
   void copy(Recording& r, const File& file) {
     const int here = file.video ? r.here_video.get() : r.here.get(), there = file.video ? r.there_video.get() : r.there.get();
     const std::string called = r.called(file.video ? "video/" + file.name : file.name), stored_as = file.stored_as();
@@ -835,7 +874,7 @@ class Copying {
       Json about = file.about;
       about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
       if (!file.said) about["sum_taken"] = "when it was copied";
-      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xeyes-packed-video"}, {"version", kPackedVersion},
+      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xeyes-packed-video"}, {"version", packed_version(original.get())},
                          {"checked_lab_ns", lab_now()}, {"program", program()}};
       put(there, file.description(), about);
     } else {
@@ -1026,6 +1065,38 @@ CopyCounts copy_recordings(const CopyOptions& options) {
     throw CopyError(over.why);
   } catch (const RecordError& e) {
     throw CopyError(e.what());
+  }
+}
+
+std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
+  std::string part;
+  int session = -1;
+  try {
+    const Descriptor opened(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!opened) return folder + ": " + in_words(errno);
+    session = opened.get();
+    std::uint32_t after = 0;  // every recording that has begun, and any whose folder is made: none can be begun after this
+    for (const std::string& name : names(session)) {
+      if (number(name) && name.size() <= 9) after = std::max(after, static_cast<std::uint32_t>(std::stoul(name)));
+    }
+    const Json said{{"format", "xeyes-session-over"}, {"version", 0}, {"event", "session_over"}, {"who", who}, {"after", after},
+                    {"lab_ns", lab_now()}, {"by", by}};
+    const std::string text = said.dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
+    part = unfinished(kSessionOver);
+    const Descriptor file(openat(session, part.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
+    std::string why;
+    if (!file) why = in_words(errno);
+    else if (const int error = write_to(file.get(), std::as_bytes(std::span(text))).second) why = in_words(error);
+    else if (fsync(file.get()) != 0) why = in_words(errno);
+    else if (renameat(session, part.c_str(), session, kSessionOver) != 0) why = in_words(errno);
+    else part.clear();
+    if (why.empty() && fsync(session) != 0 && errno != EINVAL && errno != ENOTSUP) why = in_words(errno);
+    if (!part.empty()) unlinkat(session, part.c_str(), 0);
+    return why.empty() ? why : std::string(kSessionOver) + " cannot be written in " + folder + ": " + why;
+  } catch (const Over& over) {
+    return folder + ": " + over.why;
+  } catch (const std::exception& e) {
+    return folder + ": " + e.what();
   }
 }
 

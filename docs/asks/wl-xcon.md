@@ -107,8 +107,8 @@ first: `web.py`, for how its pages look and are built, on 2026-12-12.
 8. **What the pages need that is not ours to give:** which dots each signal covered and the warning about a task's targets (wl-xcon's own
    calibration and task); false starts of the quick saccade rule (part 2 above); the history of the daily check and the date of the light meter
    (wl-xcon keeps them: `check` gives today's numbers only).
-9. **Before `open`, ask `check` with "storage" and the hours planned**, and show its `warnings`: they say whether full video fits, or only
-   condensed. The hours left, what the recorder gave up as the drive filled, and the files that wait for the lab's storage are in `state`.
+9. **Before `open`, ask `check` with "storage" and the hours planned**, and show its `warnings`: they say when not even condensed video, which
+   sessions keep, fits for the planned hours. Whether full video would fit, for a burst, is in `fits` and `hours_left`, and is no warning. The hours left, what the recorder gave up as the drive filled, and the files that wait for the lab's storage are in `state`.
 10. **What is drawn there and not built here yet:** the trembling of gaze and the model eye's check, which need a calibration and the motor. `state` says null, or `check` refuses, until then.
 
 ## 5. The pause and the restart (the design's §7; welfare item 1)

@@ -41,14 +41,32 @@ nlohmann::json json_of(const Facts& facts) {
 PcHeat pc_heat(const std::string& sys) {
   PcHeat out;
   std::error_code error;
-  // The processor's: x86_pkg_temp on Intel, k10temp's zone or "cpu..." elsewhere. The warmest of them, read in name order.
+  // The processor's: the thermal zones x86_pkg_temp on Intel and "cpu..." elsewhere; and the hwmon drivers k10temp (AMD) and coretemp
+  // (Intel), which are no thermal zones, with each of their temp*_input. The warmest of them all. UNVERIFIED on a real AMD or Intel rig
+  // PC: read from a made-up /sys only, and to be looked at on the chosen PC before version 1 (XY-062).
+  const auto warmer = [&](const fs::path& file) {
+    if (const auto milli = number_in(file)) out.cpu_c = std::max(out.cpu_c.value_or(-1e9), *milli / 1000);
+  };
   std::vector<fs::path> zones;
   for (const auto& zone : fs::directory_iterator(fs::path(sys) / "class/thermal", error)) zones.push_back(zone.path());
   std::ranges::sort(zones);
   for (const fs::path& zone : zones) {
     const std::string type = text_in(zone / "type");
     if (type != "x86_pkg_temp" && type.find("cpu") == std::string::npos && type.find("k10temp") == std::string::npos) continue;
-    if (const auto milli = number_in(zone / "temp")) out.cpu_c = std::max(out.cpu_c.value_or(-1e9), *milli / 1000);
+    warmer(zone / "temp");
+  }
+  std::vector<fs::path> sensors;
+  for (const auto& one : fs::directory_iterator(fs::path(sys) / "class/hwmon", error)) sensors.push_back(one.path());
+  std::ranges::sort(sensors);
+  for (const fs::path& one : sensors) {
+    if (const std::string name = text_in(one / "name"); name != "k10temp" && name != "coretemp") continue;
+    std::vector<fs::path> inputs;
+    for (const auto& file : fs::directory_iterator(one, error)) {
+      const std::string called = file.path().filename().string();
+      if (called.starts_with("temp") && called.ends_with("_input")) inputs.push_back(file.path());
+    }
+    std::ranges::sort(inputs);
+    for (const fs::path& input : inputs) warmer(input);
   }
   for (const auto& core : fs::directory_iterator(fs::path(sys) / "devices/system/cpu/cpufreq", error)) {
     const auto khz = number_in(core.path() / "scaling_cur_freq");

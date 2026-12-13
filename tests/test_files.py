@@ -23,7 +23,7 @@ import sessions
 from pictures import ROOT, UM, look, program
 from sessions import HIGH, MS, WIDE, alone, record, same, sample_of
 
-from wl_xeyes import files, live, rawvideo, timepeer
+from wl_xeyes import files, live, packed, rawvideo, timepeer
 from wl_xeyes.finder import Settings, _Look
 from wl_xeyes.live import Barcode, Flag, Mark
 from wl_xeyes.rawvideo import Eye, Record
@@ -482,11 +482,18 @@ OPTICS = """[left.optics]
 lens = "a lens"
 focal_mm = 50
 [right.optics]
-lens = "a lens"
+lens = "a lens, Ø 25 mm, réglée"
 focal_mm = 55
 [lamp]
 led = "an LED"
 """
+
+
+def optical_setup_of(about: dict) -> int:
+    """The contract's id, worked out from `live.json` alone: UTF-8 unescaped, the numbers as `live.json` has them."""
+    text = json.dumps({"setup": about["setup"], "left": about["eyes"]["left"]["optics"], "right": about["eyes"]["right"]["optics"],
+                       "lamp": about["lamp"]}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return zlib.crc32(text.encode("utf-8"))
 
 
 def test_the_whole_program_says_its_optics_which_eyes_see_and_what_the_cameras_said(tmp_path):
@@ -497,6 +504,9 @@ def test_the_whole_program_says_its_optics_which_eyes_see_and_what_the_cameras_s
     messages, _ = record(tmp_path, "one", "--viewing", "right")
     about = opened(tmp_path).about
     assert about["optical_setup"] != 0 and {m.optical_setup for m in messages} == {about["optical_setup"]}
+    # Not ASCII, and a whole number written as 50: what anyone works out from live.json is the program's own.
+    assert about["eyes"]["right"]["optics"]["lens"] == "a lens, Ø 25 mm, réglée" and about["eyes"]["left"]["optics"]["focal_mm"] == 50.0
+    assert about["optical_setup"] == optical_setup_of(about)
     assert about["viewing"] == "right"
     assert about["eyes"]["left"]["camera_read"]["read"] == "a video file: it does not say which camera made it, or how that was set"
     assert about["eye_box"]["read"] == "none is built yet (XY-003)", "nothing simulates one for a video file"
@@ -1251,9 +1261,7 @@ def test_the_golden_sessions_say_what_the_hardware_said():
         assert program["commit"] is None or re.fullmatch("[0-9a-f]{40}", program["commit"])
         assert about["viewing"] == "both" and about["barcode"]["protocol"]
         # The id anyone can work out again from the file, without our code.
-        text = json.dumps({"setup": about["setup"], "left": about["eyes"]["left"]["optics"], "right": about["eyes"]["right"]["optics"],
-                           "lamp": about["lamp"]}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        assert about["optical_setup"] == zlib.crc32(text.encode()) != 0
+        assert about["optical_setup"] == optical_setup_of(about) != 0
         stated = live.unpack((ROOT / "tests" / "golden" / "live-v1" / "optical_setup_stated.bin").read_bytes())
         assert stated.optical_setup == about["optical_setup"], "the live sample's example is these sessions' id"
         assert about["eye_box"]["model"] == "simulated" and about["motors"]["positions"] is None
@@ -1324,6 +1332,11 @@ def test_the_golden_deeper_session_is_what_it_is_said_to_be():
         assert {(r.bits, r.pixel_format) for r in images} == {(10, rawvideo.PixelFormat.MONO10P)}
         assert set(np.flatnonzero(session.condensed_keeps()).tolist()) == {r.pulse for r in images}
         assert [r.pulse for r in session.video(eye, every=True)]
+    # A description's packing version is its blocks': raw video of version 2 is packed in version 1.
+    for about in sorted((DEEPER / "storage").rglob("video/*.json")):
+        with packed.zstd.open(about.with_suffix(".ximz"), "rb") as file:
+            first = packed._HEAD.unpack(file.read(packed._HEAD.size))
+        assert json.loads(about.read_text())["packed"]["version"] == first[1] == packed.FORMAT_VERSION_DEEP, about.name
     done = files.recordings_json(DEEPER / "session" / "xeyes")
     assert [(r["number"], r["state"], r["closed"]) for r in done["recordings"]] == [(1, "whole", True)]
     assert files.check_done(DEEPER / "session" / "xeyes", DEEPER / "storage") == []

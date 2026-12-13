@@ -193,6 +193,11 @@ def few(small, tmp_path) -> Bench:
 # There and back -----------------------------------------------------------------------------------------------
 
 
+def first_block_version(path: Path) -> int:
+    with packed.zstd.open(path, "rb") as file:
+        return packed._HEAD.unpack(file.read(packed._HEAD.size))[1]
+
+
 def test_a_round_trip_is_bit_for_bit(bench):
     """Of a recording that was closed and one whose program was killed; and read there as it was read here."""
     before = bench.here()
@@ -218,6 +223,7 @@ def test_a_round_trip_is_bit_for_bit(bench):
         data = before[str(path.relative_to(bench.to).with_suffix(".ximg"))]
         assert (about["bytes"], about["crc32"]) == (len(data), f"0x{zlib.crc32(data):08x}")
         assert about["packed"]["bytes"] == path.stat().st_size
+        assert about["packed"]["version"] == first_block_version(path) == packed.FORMAT_VERSION_DEEP, "raw video of version 2, packed in 1"
         assert ("sum_taken" in about) == ("images" not in about)  # only what a killed program left unfinished
 
 
@@ -817,6 +823,23 @@ def test_done_is_never_written_again(over):
     done.write_text("not ours\n")
     assert over.copy("--session", session_of(over)).returncode == 0
     assert done.read_text() == "not ours\n" and not list(session_of(over).glob("DONE.*"))
+
+
+def test_what_a_killed_copy_left_unfinished_is_never_in_done(over):
+    """Its unfinished files are taken away before the sums, and one left beside its DONE, the same file, after it."""
+    folder = session_of(over)
+    for name in ("DONE.1a2b3c4d.part", "recordings.json.0badcafe.part", "session_over.json.12345678.part"):
+        (folder / name).write_text("left by a run that was killed\n")
+    (folder / "notes.part").write_text("not the copy's\n")
+    assert over.copy("--session", folder).returncode == 0
+    assert sorted(p.name for p in folder.glob("*.part")) == ["notes.part"]
+    assert files.check_done(folder, over.lab) == []
+    # Killed between DONE's second name and taking the first away: the first is taken away by the next run, and only that.
+    os.link(folder / "DONE", folder / "DONE.feedf00d.part")
+    (folder / "DONE.0000beef.part").write_text("another file\n")
+    run = over.copy("--session", folder)
+    assert run.returncode == 0 and "DONE is there already" in run.stdout, run.stdout
+    assert not (folder / "DONE.feedf00d.part").exists() and (folder / "DONE.0000beef.part").exists()
 
 
 def test_done_lists_each_number_and_says_why_one_holds_nothing(over):

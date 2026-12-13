@@ -187,3 +187,13 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     decided. Tell us which you want (XY-056).
     **Answered 2026-12-13: the folder and DONE travel; DONE is your DoneMarker; the record is recordings.json.** (Task 12c: `DONE` is now your YAML, version 1,
     listing every file of `<session>/xeyes/`; what item 11 says it held is now in `recordings.json`, listed in it.)
+
+## After the whole-build review of build-1, not yet sent
+
+13. **`<session>/xeyes/session_over.json` may be there**, seldom: wl-xcon's word that the session is over where no recording could take it (the tracker
+    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xeyes-copy` takes it as it takes a `session_over`
+    line, for the recordings up to its `after`, and `DONE` lists it like any other file (`xeyes-files.md`, "DONE"). Nothing in it is a measurement.
+14. **`DONE` never lists an unfinished file**: a `DONE.<hex>.part` or `recordings.json.<hex>.part` that a killed copy left is taken away before the sums
+    are taken, and one left beside a `DONE` that is there is taken away if it is the same file.
+15. **`packed.version` in a stored description is the version of the packing of its blocks**: 1 where the raw video is version 2, which is all the
+    tracker writes now; 0 for version 1 (`xeyes-files.md`, "Packed video").

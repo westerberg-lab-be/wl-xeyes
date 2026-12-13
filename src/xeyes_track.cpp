@@ -22,12 +22,14 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "kept.hpp"
 #include "xeyes/control.hpp"
+#include "xeyes/copy.hpp"
 #include "xeyes/lamp.hpp"
 #include "xeyes/record.hpp"
 #include "xeyes/setup.hpp"
@@ -74,7 +76,11 @@ constexpr const char* kUsage =
     "--lost-over  how many seconds lost samples are counted over, for the console and after a change; 10 if left out\n"
     "\n"
     "It runs until both cameras end, or until SIGINT or SIGTERM, and then says on stderr what it counted.\n"
-    "xeyes-run starts it, watches it, and starts it again when it stopped; it alone gives --kept-by.\n";
+    "xeyes-run starts it, watches it, and starts it again when it stopped; it alone gives --kept-by.\n"
+    "\n"
+    "xeyes-track --session-over FOLDER --who WHO\n"
+    "             writes wl-xcon's word that the session whose xeyes/ folder this is is over, and ends: xeyes-run has it do so\n"
+    "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n";
 
 volatile std::sig_atomic_t asked_to_stop = 0;
 
@@ -267,6 +273,16 @@ std::optional<xeyes::Places> places(const std::map<std::string, std::string>& gi
 }
 
 int run(std::span<char*> args) {
+  if (args.size() > 1 && std::string_view(args[1]) == "--session-over") {
+    if (args.size() != 5 || std::string_view(args[3]) != "--who" || std::string_view(args[4]).empty()) {
+      std::fputs(kUsage, stderr);
+      return 2;
+    }
+    const std::string why = xeyes::write_session_over(args[2], args[4], "xeyes-run, while no tracker ran");
+    if (why.empty()) return 0;
+    std::fprintf(stderr, "xeyes-track: wl-xcon's word that the session is over was not written: %s\n", why.c_str());
+    return 1;
+  }
   std::map<std::string, std::string> given{{"--clock", "real"}};
   const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video",
                                     "--session", "--animal", "--viewing", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by"};
