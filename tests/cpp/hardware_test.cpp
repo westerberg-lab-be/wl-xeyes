@@ -7,9 +7,9 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
-#include <regex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -154,7 +154,9 @@ TEST(Hardware, the_temperatures_are_written_at_first_and_then_as_often_as_set) {
       EXPECT_EQ(pcs[k]["cpu_c"], 55.0);
       EXPECT_EQ(pcs[k]["cpu_mhz_least"], 800.0);
       EXPECT_EQ(pcs[k]["cpu_mhz_most"], 3000.0);
-      if (k > 0) EXPECT_GE(cameras[k]["lab_ns"].get<std::int64_t>() - cameras[k - 1]["lab_ns"].get<std::int64_t>(), 1'000'000'000);
+      if (k > 0) {
+        EXPECT_GE(cameras[k]["lab_ns"].get<std::int64_t>() - cameras[k - 1]["lab_ns"].get<std::int64_t>(), 1'000'000'000);
+      }
     }
   }
 }
@@ -328,17 +330,33 @@ TEST(Tracker, refuses_a_camera_said_to_hand_an_image_over_before_its_exposure_en
   }
 }
 
+// Shapes of text, without std::regex: g++ 13 with the sanitizers warns that libstdc++'s regex may use a value never set.
+bool is_commit(std::string_view text) { return text.size() == 40 && text.find_first_not_of("0123456789abcdef") == std::string_view::npos; }
+/// Three runs of digits with a dot between each two, as 4.3.5.
+bool is_dotted(std::string_view text) {
+  int parts = 0;
+  for (std::size_t at = 0;; ++parts) {
+    const std::size_t dot = text.find('.', at);
+    const std::string_view part = text.substr(at, dot == std::string_view::npos ? std::string_view::npos : dot - at);
+    if (part.empty() || part.find_first_not_of("0123456789") != std::string_view::npos) return false;
+    if (dot == std::string_view::npos) return parts == 2;
+    at = dot + 1;
+  }
+}
+
 TEST(Version, the_program_says_its_build_and_every_library) {
   const Program program = xeyes::program();
   EXPECT_EQ(program.name, "wl-xeyes");
   EXPECT_EQ(program.version, version());
-  if (program.commit) EXPECT_TRUE(std::regex_match(*program.commit, std::regex("[0-9a-f]{40}"))) << *program.commit;
+  if (program.commit) {
+    EXPECT_TRUE(is_commit(*program.commit)) << *program.commit;
+  }
   EXPECT_EQ(program.commit.has_value(), program.dirty.has_value()) << "both are git's, or neither";
   EXPECT_FALSE(program.compiler.empty());
   std::vector<std::string> names;
   for (const auto& [name, its] : program.libraries) {
     names.push_back(name);
-    EXPECT_TRUE(std::regex_match(its, std::regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) << name << " " << its;
+    EXPECT_TRUE(is_dotted(its)) << name << " " << its;
   }
   EXPECT_EQ(names, (std::vector<std::string>{"zstd", "libzmq", "cppzmq", "nlohmann_json", "tomlplusplus"}));
 }

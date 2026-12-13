@@ -83,7 +83,9 @@ int feed(const std::vector<std::string>& a) {
     else throw std::invalid_argument(a[k] + ": no such setting");
   }
   SteppedClock clock(1'000'000'000);
-  Recorder recorder({a[0], a[1], a[2], a[3]}, setup, a[4] == "condensed" ? Keep::condensed : Keep::full, limits, clock, lab);
+  // A PC that says nothing of its warmth, so that no line depends on the machine the test runs on (a Linux one says).
+  Recorder recorder({a[0], a[1], a[2], a[3]}, setup, a[4] == "condensed" ? Keep::condensed : Keep::full, limits, clock, lab,
+                    Hardware{.pc = [] { return PcHeat{}; }});
   Feed to(recorder, clock, rate, std::stoi(a[6]), std::stoi(a[7]), setup.eyes[0].camera.pixel_format, setup.eyes[0].camera.bits);
   std::string line;
   while (std::getline(std::cin, line)) {

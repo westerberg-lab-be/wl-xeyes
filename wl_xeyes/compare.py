@@ -548,7 +548,7 @@ class _Part:
             if abs(match[best]) >= 0.3 and best != reach and not apart:
                 apart = best - reach
         if apart:
-            return apart, f"session {self.session}: the two are {abs(apart)} image{"s" * (abs(apart) != 1)} apart: their image numbers do not mean the same images"
+            return apart, f"session {self.session}: the two are {abs(apart)} image{'s' * (abs(apart) != 1)} apart: their image numbers do not mean the same images"
         if not minutes or unlike > minutes / 10:
             return 0, f"session {self.session}: the two traces do not move together in {unlike} of {minutes} minutes"
         return 0, ""

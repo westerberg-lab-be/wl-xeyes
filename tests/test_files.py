@@ -869,7 +869,9 @@ def test_a_cut_is_named_wherever_it_falls(copied):
     assert f"left-0001.ximg: {10 * (72 + WIDE * HIGH) + 60} bytes, not the {239 * (72 + WIDE * HIGH)} that were written" in wrong
     assert "video of the left eye: 229 images are not in it, pulses 110 to 339" in wrong
     assert any(re.fullmatch(r"events.jsonl: cut \d+ bytes into its last line", w) for w in wrong)
-    assert len(kept(session, Eye.LEFT)) == 10 and len(session.events) == 5
+    # Every line but the cut one. How many there were is the machine's: a line of the PC's warmth where its system says (Linux), and
+    # dropped images where it is slow (the sanitizers).
+    assert len(kept(session, Eye.LEFT)) == 10 and len(session.events) == events.count(b"\n") - 1
     assert session.patches(150)["left"] == files.EyePatches()
 
 

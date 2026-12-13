@@ -193,7 +193,8 @@ font-weight="700" letter-spacing="-1.44" fill="currentColor">w<tspan font-style=
 
 
 def page(name: str, state: str, main: str, side: str) -> None:
-    tabs = "".join(f'<a class="tab" href="{file}"{" aria-current=\"page\"" if file == name else ""}>{title}</a>' for file, title in PAGES.items())
+    current = ' aria-current="page"'  # outside the f-string: Python before 3.12 allows no backslash in one
+    tabs = "".join(f'<a class="tab" href="{file}"{current if file == name else ""}>{title}</a>' for file, title in PAGES.items())
     text = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -355,7 +356,8 @@ def ring(model: tuple[float, ...], found: finder.Found, search: float, text: str
     y = found.pupil[1] + 0.5 + (model[3] + model[4] * u + model[5] * v) / MM
     r, (tx, ty) = search / MM, at
     way = math.atan2(ty - y, tx - x)
-    return (f'<circle class="ring" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" stroke-width="1.6"{" stroke-dasharray=\"4 4\"" if broken else ""}/>'
+    dashes = ' stroke-dasharray="4 4"' if broken else ""  # outside the f-string: Python before 3.12 allows no backslash in one
+    return (f'<circle class="ring" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" stroke-width="1.6"{dashes}/>'
             f'<path class="lead" d="M{x + r * math.cos(way):.1f} {y + r * math.sin(way):.1f}L{tx} {ty}"/>'
             f'<text class="name" x="{tx}" y="{ty + (15 if ty > y else -6)}" text-anchor="middle" fill="#faf8f3">{text}</text>')
 

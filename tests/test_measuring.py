@@ -50,6 +50,7 @@ def test_times_are_counted_in_steps():
 def test_the_compressors_are_tried_and_the_record_says_the_pictures_are_simulated(tmp_path, monkeypatch):
     rng = np.random.default_rng(1)
     monkeypatch.setattr(cable, "RECORDS", tmp_path)
+    monkeypatch.setattr(cable, "_build", lambda: "any build")  # the sanitizers' too: its speed goes nowhere
     monkeypatch.setattr(try_compress, "pictures", lambda: {"looking": rng.normal(60, 3, (64, 20, 30)).astype(np.uint8)})
     try_compress.main(["--machine", "here", "--date", "2026-12-12"])
     record = (tmp_path / "here" / "2026-12-12-compress.md").read_text(encoding="utf-8")

@@ -397,7 +397,9 @@ def test_the_room_on_the_drive_is_told(running):
     assert 0 <= there["hours_left"]["full"] < there["hours_left"]["condensed"] + 1
     said = running.do("check", what="storage", hours=0.5)
     assert said["stage"] == "ready" and said["fits"]["full"] == (said["hours_left"]["full"] >= 0.5), said
-    assert (said["warnings"] == []) == said["fits"]["full"]
+    # Sessions keep condensed video, so full video that does not fit is no warning: only video that fits neither way is. A drive
+    # with room for less than half an hour of full video showed it (a CI machine's, or a container's).
+    assert (said["warnings"] == []) == (said["fits"]["full"] or said["fits"]["condensed"]), said
     assert "hours is missing" in running.no("check", what="storage")
     assert "unknown" in running.no("check", what="storage", hours=1, seconds=2)
 
@@ -507,7 +509,8 @@ def test_a_reader_that_stops_costs_no_sample(folder):
         assert reader.poll(30_000)
         first = console.state()
         reader.recv_multipart()
-        wait_for(lambda: console.state()["newest_pulse"] > first["newest_pulse"] + 2500)
+        # Long enough for the sanitizers' build on a slow machine (it missed 30 s once in a container); a path standing still never gets there.
+        wait_for(lambda: console.state()["newest_pulse"] > first["newest_pulse"] + 2500, seconds=120)
         last = console.state()
         assert last["pulses_without_sample"] == first["pulses_without_sample"] == 0
 

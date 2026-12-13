@@ -799,7 +799,7 @@ class Copying {
     const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count() % 1'000'000;
     std::tm utc{};
     gmtime_r(&seconds, &utc);
-    char text[48];
+    char text[128];  // room for every int, as GCC counts them, though a real date needs 32
     std::snprintf(text, sizeof text, "%04d-%02d-%02dT%02d:%02d:%02d.%06ld+00:00", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour,
                   utc.tm_min, utc.tm_sec, static_cast<long>(micros));
     return text;

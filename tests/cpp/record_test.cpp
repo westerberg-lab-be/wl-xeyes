@@ -391,7 +391,9 @@ TEST(Recorder, a_deeper_camera_keeps_every_bit) {
   EXPECT_EQ(about["bits"], (nlohmann::json{{"left", 10}, {"right", 12}}));
   for (const auto& column : about["columns"]) {
     const std::string name = column["name"];
-    if (name.ends_with("_p1") || name.ends_with("_p4")) EXPECT_EQ(column["type"], "u16") << name;
+    if (name.ends_with("_p1") || name.ends_with("_p4")) {
+      EXPECT_EQ(column["type"], "u16") << name;
+    }
   }
   const std::size_t record = about["bytes"];
   const std::string bytes = text(folder.storage() / "patches.bin");

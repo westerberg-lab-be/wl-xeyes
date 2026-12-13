@@ -26,6 +26,8 @@ struct Words {
     std::copy_n(is.begin(), size, text.begin());
     text[size] = '\0';
   }
+  // Not `set("")`: g++ 13 with the sanitizers then warns of a copy past the end of "", though it copies nothing.
+  void clear() noexcept { text[0] = '\0'; }
   std::string get() const { return std::string(text.data(), strnlen(text.data(), kRoom)); }
 };
 
@@ -98,7 +100,7 @@ void Kept::starting(const Start& start) noexcept {
   Signs& s = block_->signs;
   s.alive_ns = 0, s.sent_ns = 0, s.pulse = 0, s.port = 0;
   block_->restarts = start.restarts, block_->by = start.by;
-  block_->why.set(start.why), block_->who.set(start.who), block_->last.set("");
+  block_->why.set(start.why), block_->who.set(start.who), block_->last.clear();
 }
 
 Kept::Start Kept::start() const { return {block_->restarts, block_->why.get(), block_->who.get(), block_->by}; }

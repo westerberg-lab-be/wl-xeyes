@@ -30,8 +30,8 @@ struct BoxCounts {
 
 /// What it is, as it says.
 struct BoxReport {
-  std::string read;  ///< how it was read, or why nothing is known
-  std::optional<std::string> maker, model, serial, firmware;
+  std::string read{};  ///< how it was read, or why nothing is known
+  std::optional<std::string> maker{}, model{}, serial{}, firmware{};
 };
 
 class EyeBox {

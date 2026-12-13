@@ -124,7 +124,12 @@ def record_and_kill(bench: Path, number: int, pulses: int, minute_s: float) -> N
     run.stdin.flush()
     video = bench / "pc" / "one" / str(number) / "video"
     there = [video / "left-0001.json", video / "right-0001.json", video / "left-0002.ximg", video / "right-0002.ximg", video.parent / "patches.bin"]
-    until(lambda: all(path.is_file() and path.stat().st_size for path in there))
+
+    def rows() -> int:
+        return len(files.open(bench / "session" / "xeyes" / str(number)).rows)
+
+    # And rows enough for the tests' row 20: they go to live.bin on a thread of their own, and once on Linux none was there yet.
+    until(lambda: all(path.is_file() and path.stat().st_size for path in there) and rows() > 20)
     run.kill()
     run.wait()
     run.stdin.close()

@@ -5,8 +5,8 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <deque>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -71,7 +71,9 @@ class HandCamera final : public Camera {
 
   std::mutex mutex_;
   std::condition_variable there_;
-  std::deque<Given> waiting_;
+  // A list, not a deque: one ask for memory with every image, on every library. libstdc++'s deque asks for a block every
+  // few images, and change_test.cpp counts what the test itself asks for as the same at every pulse.
+  std::list<Given> waiting_;
   Given now_;
 };
 

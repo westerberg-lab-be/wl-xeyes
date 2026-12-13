@@ -127,33 +127,33 @@ struct CameraFacts {
 /// camera does not say. A simulated camera answers from its own model.
 struct CameraReport {
   /// How it was read: "from the camera", "from the simulation's model", or why nothing is known.
-  std::string read;
-  std::optional<std::string> maker, model, serial, firmware;
-  std::optional<std::string> gain_mode;  ///< gain and conversion gain as set, in the maker's words
-  std::optional<double> gain_db, black_level;
-  std::optional<std::string> pixel_format;
-  std::optional<std::int64_t> bits;
+  std::string read{};
+  std::optional<std::string> maker{}, model{}, serial{}, firmware{};
+  std::optional<std::string> gain_mode{};  ///< gain and conversion gain as set, in the maker's words
+  std::optional<double> gain_db{}, black_level{};
+  std::optional<std::string> pixel_format{};
+  std::optional<std::int64_t> bits{};
   /// Where the image lies on the sensor: column and row of its first pixel, its width and height.
-  std::optional<std::array<std::int64_t, 4>> roi;
-  std::optional<std::array<std::int64_t, 2>> binning;
-  std::optional<bool> flip_x, flip_y;
-  std::optional<std::string> trigger_source, trigger_edge;
-  std::optional<std::int64_t> trigger_delay_ns;
-  std::optional<std::string> exposure_mode;
+  std::optional<std::array<std::int64_t, 4>> roi{};
+  std::optional<std::array<std::int64_t, 2>> binning{};
+  std::optional<bool> flip_x{}, flip_y{};
+  std::optional<std::string> trigger_source{}, trigger_edge{};
+  std::optional<std::int64_t> trigger_delay_ns{};
+  std::optional<std::string> exposure_mode{};
   /// Pixel repair, and every other correction the camera makes by itself: on or off, and the pixels it repairs.
-  std::optional<bool> pixel_repair;
-  std::optional<std::vector<std::array<std::int64_t, 2>>> repaired_pixels;
-  std::optional<std::string> corrections;
+  std::optional<bool> pixel_repair{};
+  std::optional<std::vector<std::array<std::int64_t, 2>>> repaired_pixels{};
+  std::optional<std::string> corrections{};
   /// Its lines: which input bit is the barcode, what its exposure output does, and whether it is the one that feeds the sync box.
-  std::optional<std::int64_t> barcode_bit;
-  std::optional<std::string> exposure_out;
-  std::optional<bool> feeds_sync_box;
+  std::optional<std::int64_t> barcode_bit{};
+  std::optional<std::string> exposure_out{};
+  std::optional<bool> feeds_sync_box{};
   /// What moment its time stamp marks, as the camera has it, and how far off that may be. **`ImageHeader::camera_ns` is always the
   /// start of the exposure:** a back end whose camera stamps another moment moves it there, and says so here.
-  std::optional<std::string> time_stamp_marks;
-  std::optional<std::int64_t> time_stamp_error_ns;
+  std::optional<std::string> time_stamp_marks{};
+  std::optional<std::int64_t> time_stamp_error_ns{};
   /// Every other feature it has, by its own name and as text: the whole tree, where a camera gives one.
-  std::vector<std::pair<std::string, std::string>> features;
+  std::vector<std::pair<std::string, std::string>> features{};
 };
 
 /// How warm a camera is now, as it says. Nothing where it does not say.
