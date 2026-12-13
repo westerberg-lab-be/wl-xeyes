@@ -110,6 +110,12 @@ class Bridge:
         """Pulses for which no sample came."""
         return self._reader.lost
 
+    @property
+    def newest(self) -> tuple[Sample, Message] | None:
+        """The newest sample that came, and its message."""
+        with self._news:
+            return self._newest
+
     def wait_for(self, pulse: int, timeout: float) -> Sample | None:
         """The newest sample, once it is of `pulse` or later; nothing if none is within `timeout` seconds."""
         with self._news:

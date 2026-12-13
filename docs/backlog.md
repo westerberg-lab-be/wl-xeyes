@@ -13,13 +13,14 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-031.**
+**Next free ID: XY-033.**
 
 ## Brainstorms queued for the PI
 
 ## Features not yet planned
 
 - **XY-001** Write the setup recipe for the tracker PC, with real-time priority, reserved cores and lab time. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: the PC
+- **XY-032** Have the tracker PC start `xeyes-run` with the system, and start it again should it end. — 2026-12-13, [the faults](contracts/faults.md#the-settings-of-xeyes-run) — waits on: the PC
 - **XY-002** Build the first camera back end, Aravis, as an optional part. — 2026-12-12, [design §4.1](superpowers/specs/2026-12-12-wl-xeyes-design.md#41-pieces) — waits on: one bench camera, and the PI's yes to the library's license
 - **XY-003** Write the eye box's firmware and board, with its levels last, to what wl-sync needs of it. — 2026-12-12, [what wl-sync agreed](asks/wl-sync.md) — waits on: the camera
 - **XY-004** Drive the slides, with power cut while recording and a person's confirmation before a move. — 2026-12-12, [design §3.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#34-motors-and-mounts) — waits on: one slide, and the PI's welfare review before any animal
@@ -45,6 +46,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-018** Set the joining's times and the fast rule's speed and count again on real gaze, with coarse's noise measured. — 2026-12-12, [the simulated record](measurements/simulation/2026-12-12-joining.md#false-starts-in-an-hour-of-fixation) — waits on: the first recordings of an animal
 - **XY-009** Redo the lamp's 0.88 sum with the real meter's certificate, and set and seal both current limits. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: the lamp and a calibrated meter, then the PI's welfare review
 - **XY-010** Measure what lossless compression saves on real eye images. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: a bench camera
+- **XY-031** Make each fault happen to real parts (a cable out, the lamp at half, the trigger off, the drive out), and set the lamp's 0.7 and the restarter's times from it. — 2026-12-13, [the faults](contracts/faults.md#each-fault) — waits on: a bench camera and the lamp
 - **XY-011** Make the cardboard mock-up of the lamp between screen and camera lens, and of its beam past the stereoscope's near mirror. — 2026-12-12, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a person at the rig's measurements
 - **XY-012** Find out whether OpenIris can read our video, or we its, from a separate session. — 2026-12-12, [design §8](superpowers/specs/2026-12-12-wl-xeyes-design.md#8-passing-ours-against-openiris) — waits on: the Blackfly pair
 

@@ -3,7 +3,7 @@
     python tools/make_golden_control.py
 
 Each pair is `NN-name.request.msgpack` and `NN-name.reply.msgpack`, the bytes as they went, and all of them are in
-`pairs.json` for people. They come from one run of `xeyes-track` with two simulated eyes, in this order; the numbers in the
+`pairs.json` for people. They come from one run of `xeyes-track`, started by `xeyes-run`, with two simulated eyes, in this order; the numbers in the
 answers are that run's. For whoever writes a console (`docs/contracts/control.md`), and for `tests/test_control.py`.
 """
 
@@ -57,6 +57,9 @@ STEPS = [
     ("close", "close", {"who": WHO}),
     ("state-closed", "state", {}),
     ("no-such-command", "reboot", {}),
+    ("restart-nobody", "restart", {}),
+    ("restart", "restart", {"who": WHO}),
+    ("state-restarting", "state", {}),
 ]
 
 
@@ -69,7 +72,7 @@ def run(folder: Path, asked: list[tuple[str, bytes]]) -> list[tuple[str, bytes, 
     videos(folder)
     (folder / "example").mkdir()
     out = []
-    with Console(folder, "--lamp", "simulated", settings="p4_model = [0.0, -0.4, 0.0, 0.5, 0.0, -0.4]\n") as console:
+    with Console(folder, "--lamp", "simulated", settings="p4_model = [0.0, -0.4, 0.0, 0.5, 0.0, -0.4]\n", run=()) as console:
         wait_for(lambda: console.state()["eyes"]["left"]["precise_lost_percent"] is not None)
         wait_for(lambda: None not in console.state()["storage"].values())
         for name, request in asked:

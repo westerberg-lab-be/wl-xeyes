@@ -19,7 +19,7 @@ from wl_xeyes import files
 from wl_xeyes.live import Mark
 
 LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 88]
-COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state"]
+COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state", "restart"]
 
 
 @pytest.fixture(scope="module")
@@ -103,7 +103,7 @@ def test_wrong_values_are_refused_and_change_nothing(running):
         "video": {"who": WHO, "video": "condensed"}, "accept": {"who": WHO, "suggestion": 1},
         "set": {"who": WHO, "eye": "left", "settings": {"shrink": 4}}, "automatic": {"who": WHO, "on": False}, "apply": {"pulse": 1},
         "check": {"what": "model eye", "again": False, "seconds": 1}, "move": {"who": WHO, "slide": "sideways", "um": 1, "person_at_rig": True},
-        "suggest": {"seconds": 1, "again": False}, "facts": {}, "state": {},
+        "suggest": {"seconds": 1, "again": False}, "facts": {}, "state": {}, "restart": {"who": WHO},
     }
     assert set(right) == set(COMMANDS)
     before = running.state()

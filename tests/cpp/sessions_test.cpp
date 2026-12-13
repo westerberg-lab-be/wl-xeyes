@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../src/held.hpp"
+#include "../../src/kept.hpp"
 #include "../../src/storage_watch.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
@@ -47,7 +48,7 @@ struct Program {
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  Program() {
+  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr) {
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.setup.space.look_s = 0.001;
     parts.make = [this](const Setup&, Tracker::Options options) {
@@ -58,6 +59,7 @@ struct Program {
     };
     parts.storage_name = "eyes", parts.storage_root = (folder.at / "storage").string();
     parts.drive_s = 0.2;
+    parts.kept = kept, parts.lamp = lamp;
     parts.limits.free_bytes = [this](const std::string&) -> std::optional<std::uint64_t> {
       while (still) std::this_thread::sleep_for(1ms);
       return gone ? std::nullopt : std::optional(free.load());
@@ -125,6 +127,47 @@ struct Program {
 /// What a second's, an hour's, a session's bytes are, as `Space` sums them for `Program`'s cameras.
 std::uint64_t room_for(const Space::Needs& needs, double full_video_s) {
   return static_cast<std::uint64_t>(needs.rows * 8 * 3600 + needs.patches * 4 * 3600 + full_video_s * (needs.video + needs.patches + needs.rows));
+}
+
+/// Says what it was asked for, and what would be known of its level if the program were killed before it answers.
+struct WatchedLamp final : Lamp {
+  explicit WatchedLamp(const Kept& kept) : kept(kept) {}
+  const Kept& kept;
+  std::vector<int> asked;
+  std::vector<std::string> then;
+  std::string ask(LampLevel level) override {
+    asked.push_back(level.w_per_m2());
+    then.push_back(kept.text().value_or(""));
+    level_ = level.w_per_m2();
+    return {};
+  }
+};
+
+/// **A restart never turns the lamp up**: it asks once, for the level that a person had set, or for 0 where that is not known.
+TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
+  Kept kept = Kept::made();
+  const auto next = [&](std::uint32_t restarts) {  // the program that is started, its lamp, and what that was asked for before anybody spoke
+    kept.starting({restarts, "it was killed", "", 1});
+    WatchedLamp lamp(kept);
+    const Program program(&kept, &lamp);
+    return lamp.asked;
+  };
+  std::string unanswered;
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    EXPECT_TRUE(lamp.asked.empty()) << "at a first start nobody asks";
+    for (const int level : {20, 30}) EXPECT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", level}})["ok"]);
+    EXPECT_FALSE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 45}})["ok"]);
+    ASSERT_EQ(lamp.then.size(), 2U);
+    unanswered = lamp.then[1];  // on its way from 20 to 30
+  }
+  EXPECT_EQ(next(1), std::vector{30});
+  EXPECT_EQ(next(2), std::vector{30}) << "and again after the next";
+  ASSERT_TRUE(kept.keep(unanswered));  // as if it had been killed while the lamp was being asked
+  EXPECT_EQ(next(3), std::vector{0});
+  ASSERT_TRUE(kept.keep("no such thing"));
+  EXPECT_EQ(next(4), std::vector{0});
 }
 
 TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {

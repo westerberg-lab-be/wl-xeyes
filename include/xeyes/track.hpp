@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -66,12 +67,20 @@ class Tracker {
     /// Where the session is written, from the first image on. It must outlive the tracker or `record`'s end of it, and is
     /// closed after that. None: nothing is, until `record`.
     Recorder* recorder = nullptr;
+    /// Where each sample's moment goes as it is made, on `real_clock()`, and its pulse: for whoever watches that they come, from
+    /// another program too. One that the cable did not take counts.
+    std::atomic<std::int64_t>* sent_at = nullptr;
+    std::atomic<std::uint64_t>* sent_pulse = nullptr;
+    /// A camera that cannot be opened is lost from the start, and the other eye goes on. Else `start` throws.
+    bool one_camera_will_do = false;
   };
   struct EyeCounts {
     std::uint64_t images = 0;
     std::uint64_t late = 0;      ///< images that were in no sample: passed over, or measured too late
     std::uint64_t repeated = 0;  ///< images left out because their pulse was the last one's
     std::array<std::uint64_t, kMarks> fine{}, coarse{};  ///< samples by the mark they said
+    std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
+    double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)
   };
   /// The newest sample. Each number is true by itself; two may be of samples next to each other.
   struct Now {

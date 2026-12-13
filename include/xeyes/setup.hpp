@@ -23,6 +23,7 @@ namespace xeyes {
 ///     barcode_read_at_error_ns = 1000
 ///     space_warn_hours = 1       # when to say that the drive fills, and what to give up then: `SpaceLimits`, and so the others
 ///     lab_clock_every_s = 60     # how often the recording says how this PC's calendar clock stands
+///     lamp_dim_part = 0.7        # with P1 less bright than this part of what it was, the lamp is taken to be dim, and that is said
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     [left]
 ///     p4_model = [0.467, -0.618, 0.0, 0.105, 0.0, -0.618]   # an eye's own word goes before the shared one
@@ -46,6 +47,7 @@ struct Setup {
   BarcodeLine barcode;
   SpaceLimits space;
   double lab_clock_every_s = 60;
+  double lamp_dim_part = 0.7;
   std::array<OneEye, 2> eyes;  ///< left, right
 };
 

@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import functools
 import math
+import os
+import re
+import signal
 import socket
 import struct
 import subprocess
@@ -74,25 +77,39 @@ class _Noise:
 class _Program:
     """`xeyes-track` in step, taking pictures from two sockets and answering wl-xcon through a bridge."""
 
-    def __init__(self, camera: Path, program: Path, settings: str) -> None:
+    def __init__(self, camera: Path, program: Path, settings: str, restarter: Path | None) -> None:
         self._folder = tempfile.TemporaryDirectory(prefix="xeyes-")
         folder = Path(self._folder.name)
         self._log = folder / "log"
         wanted = folder / "settings.toml"
         wanted.write_text(f'camera = "{Path(camera).resolve()}"\n{settings}', encoding="utf-8")
         self.bridge = Bridge()
-        ends = {side: folder / side for side in ("left", "right")}
+        self._ends = [folder / side for side in ("left", "right")]
+        command = [program, "--left", f"push:{self._ends[0]}", "--right", f"push:{self._ends[1]}", "--settings", wanted,
+                   "--to", "{}:{}".format(*self.bridge.listen), "--clock", "stepped"]
+        if restarter is not None:  # in simulated time a second without a sample is nothing
+            command = [restarter, "--still", "3600", "--again-after", "0", "--program", program, "--", *command[1:], "--control", "127.0.0.1:0"]
         with open(self._log, "wb") as log:
-            self._process = subprocess.Popen(
-                [program, "--left", f"push:{ends['left']}", "--right", f"push:{ends['right']}", "--settings", wanted,
-                 "--to", "{}:{}".format(*self.bridge.listen), "--clock", "stepped"], stderr=log, stdout=log)
+            self._process = subprocess.Popen(command, stderr=log, stdout=log)
+        self._restarted = restarter is not None
         self._pushed = []
+        self.connect()
+
+    def connect(self) -> None:
         try:
-            for end in ends.values():
+            for end in self._ends:
                 self._pushed.append(self._connected(end))
         except BaseException:
             self.close()
             raise
+
+    def kill(self) -> None:
+        """`xeyes-track`, at once. `xeyes-run` starts another, which `connect` waits for."""
+        assert self._restarted, "nothing would start it again"
+        os.kill(int(re.findall(r"xeyes-track, process (\d+)", self.said())[-1]), signal.SIGKILL)
+        for end in self._pushed:
+            end.close()
+        self._pushed = []
 
     def _connected(self, path: Path) -> socket.socket:
         until = time.monotonic() + PATIENCE_S
@@ -131,7 +148,7 @@ class _Program:
         """End the program. What it said, its counts last."""
         for end in self._pushed:
             end.close()
-        if not self._pushed:
+        if not self._pushed or self._restarted:
             self._process.terminate()  # it waits for a sender that will not come
         try:
             self._process.wait(PATIENCE_S)
@@ -159,10 +176,11 @@ class ImagedEye(simeye.Eye):
     and settings; only what a sample says of it comes from pictures. Use it as a context, or `close` it.
 
     `camera` is a camera's file. `change(side, state)`, if set, may return another state for an eye
-    ("left" or "right") than the one its gaze gives: a closed lid, a P4 that is out."""
+    ("left" or "right") than the one its gaze gives: a closed lid, a P4 that is out. With `restarter`, `xeyes-run`, the
+    tracker can be killed."""
 
     def __init__(self, camera: str | Path, seed: int, *, program: str | Path, settings: str = "",
-                 **simeye_settings: float) -> None:
+                 restarter: str | Path | None = None, **simeye_settings: float) -> None:
         self.camera = cameras.load(camera)
         self.eyes = two_eyes()
         self.change: Callable[[str, State], State] | None = None
@@ -176,11 +194,31 @@ class ImagedEye(simeye.Eye):
             lambda side, state: simeyes.light(self.camera, self.eyes[side], state).astype(np.float32))
         super().__init__(seed=seed, **simeye_settings)
         self._drawers = ThreadPoolExecutor(2)
-        self._program = _Program(Path(camera), Path(program), settings)
+        self._program = _Program(Path(camera), Path(program), settings, Path(restarter) if restarter else None)
+        self._no_tracker = False
         host, port = self._program.bridge.answer
         # Not the rig's 2 ms: here the sample is there before it is asked for, and this machine may be slow.
         self._source = xcon_eye.UdpSource(host, port, PATIENCE_S)
         self._source.open()
+        self._in_vain = xcon_eye.UdpSource(host, port, 0.005)  # for while no tracker is there
+        self._in_vain.open()
+
+    def kill(self) -> None:
+        """The tracker is gone at once, and every poll finds none, until `wait` has found the next."""
+        self._program.kill()
+        self._no_tracker = True
+
+    def wait(self) -> None:
+        """Until another tracker is there, if this one was killed. It has the pictures from then on."""
+        if self._no_tracker:
+            self._program.connect()
+            self._no_tracker = False
+
+    @property
+    def newest_run(self) -> int | None:
+        """The run number of the last sample that came."""
+        newest = self._program.bridge.newest
+        return newest and newest[1].run
 
     def __enter__(self) -> ImagedEye:
         return self
@@ -190,6 +228,7 @@ class ImagedEye(simeye.Eye):
 
     def close(self) -> None:
         self._source.close()
+        self._in_vain.close()
         self._drawers.shutdown()
         self.said = self._program.close()
 
@@ -206,6 +245,9 @@ class ImagedEye(simeye.Eye):
         self._samples += 1
         self._time_s += self._frame_period
         self.pulse = math.floor(self._time_s * self.camera.rate_hz)
+        if self._no_tracker:
+            self.newest = None
+            return self._in_vain.poll(at)
         states = []
         for side in ("left", "right"):
             state = State(self._x, self._y, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)

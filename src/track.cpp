@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -120,6 +121,8 @@ struct Tracker::Path {
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
+    std::atomic<std::uint64_t> p1_seen{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::string not_opened;  // why, if it could not be: set before its threads start
     std::string_view why;  // set before `received_all`
     bool lost = false;
     std::thread receiving, finding;
@@ -157,7 +160,9 @@ struct Tracker::Path {
   void take(Side& side, const Measured& measured) noexcept;
   void start_over(std::uint32_t start) noexcept;
   void send(std::optional<live::Sample> sample) noexcept;
-  std::optional<CameraClock::Middle> middle(std::uint64_t pulse) noexcept;
+  std::optional<CameraClock::Middle> middle(std::uint64_t pulse, bool& together) noexcept;
+  static constexpr std::int64_t kNotApart = -1;
+  std::int64_t seen_apart = kNotApart;  // the sending thread's: how unsure the two times were at most, when seen apart
   void new_run() noexcept;
   void told(const live::Sample& sample, std::int64_t now) noexcept;
 
@@ -198,7 +203,8 @@ void Tracker::Path::receive(Side& side) noexcept {
   std::uint32_t starts = 0;
   std::uint64_t given = 0;
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
-  while (!stopping.load(std::memory_order_relaxed)) {
+  if (!side.not_opened.empty()) side.why = side.not_opened, side.lost = true;
+  while (side.not_opened.empty() && !stopping.load(std::memory_order_relaxed)) {
     if (in_step() && side.done.load(std::memory_order_acquire) < given) {
       side.for_receiver.wait();
       continue;
@@ -325,6 +331,10 @@ void Tracker::Path::find(Side& side) noexcept {
     }
     // In step, finding takes no time.
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
+    if (std::isfinite(out.found.p1_height)) {
+      side.p1_seen.fetch_add(1, std::memory_order_relaxed);
+      side.p1_sum.fetch_add(static_cast<std::uint64_t>(std::max(0.0, out.found.p1_height) * 256), std::memory_order_relaxed);
+    }
     if (options.after_finding) options.after_finding(header);
     if (!side.measured.put(out)) {
       side.too_late.fetch_add(1, std::memory_order_relaxed);
@@ -455,18 +465,27 @@ void Tracker::Path::new_run() noexcept {
 }
 
 /// The middle of that pulse's exposure, ours, by the camera that knows it better. Nothing if neither does, or if they
-/// put one exposure at two times.
-std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse) noexcept {
+/// put one exposure at two times: then the two eyes are not `together` either.
+std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bool& together) noexcept {
   std::optional<CameraClock::Middle> best;
   for (const Side& side : sides) {
     const Side::Exposed& exposed = side.exposed[pulse % side.exposed.size()];
     if (exposed.pulse != pulse || !exposed.middle) continue;
-    if (best && std::abs(best->ns - exposed.middle->ns) > best->error_ns + exposed.middle->error_ns + kTogetherNs) {
-      apart.fetch_add(1, std::memory_order_relaxed);
-      return std::nullopt;
+    if (best) {
+      const std::int64_t unsure = best->error_ns + exposed.middle->error_ns;
+      if (std::abs(best->ns - exposed.middle->ns) > unsure + kTogetherNs) {
+        apart.fetch_add(1, std::memory_order_relaxed);
+        seen_apart = std::max(seen_apart, unsure);
+        together = false;
+        return std::nullopt;
+      }
+      if (unsure <= seen_apart) seen_apart = kNotApart;
     }
     if (!best || exposed.middle->error_ns < best->error_ns) best = exposed.middle;
   }
+  // Once seen apart, until they are seen together as sharply as that: a clock that is known less well for a while, or
+  // has to be learned anew, takes nothing back.
+  together = seen_apart == kNotApart;
   return best;
 }
 
@@ -474,7 +493,9 @@ void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   if (!sample) return;
   static constexpr TimeMap kNothing;
   const TimeMap& map = options.rig_time ? options.rig_time->take() : kNothing;
-  const std::optional<CameraClock::Middle> ours = middle(sample->pulse), exposed = map.known() ? ours : std::nullopt;
+  bool together = true;
+  const std::optional<CameraClock::Middle> ours = middle(sample->pulse, together), exposed = map.known() ? ours : std::nullopt;
+  if (!together) sample->flags &= static_cast<std::uint8_t>(~live::kInStep);  // one pulse's number, and two moments
   const std::int64_t arrived = std::clamp<std::int64_t>(sample->mid_ns, 0, kNoClock);
   const std::int64_t now = in_step() ? std::max(now_ns, arrived) : options.clock.now();
   const RigTime rig = map.at(exposed ? exposed->ns : arrived);
@@ -525,6 +546,8 @@ void Tracker::Path::told(const live::Sample& sample, std::int64_t now) noexcept 
   said_error.store(sample.error_ns, std::memory_order_relaxed);
   said_flags.store(sample.flags, std::memory_order_relaxed);
   said_run.store(run, std::memory_order_relaxed);
+  if (options.sent_pulse) options.sent_pulse->store(sample.pulse, std::memory_order_relaxed);
+  if (options.sent_at) options.sent_at->store(real_clock().now(), std::memory_order_release);
 }
 
 bool Tracker::Path::settings_settled() const noexcept {
@@ -551,14 +574,26 @@ Tracker::~Tracker() {
 
 void Tracker::start() {
   Path& path = *path_;
-  for (Path::Side& side : path.sides) side.camera->open();
+  std::size_t open = 0;
+  for (Path::Side& side : path.sides) {
+    try {
+      side.camera->open();
+      ++open;
+    } catch (const CameraError& e) {
+      if (!path.options.one_camera_will_do) throw;
+      side.not_opened = std::string("it could not be opened: ") + e.what();
+      if (open == 0 && side.eye == Eye::right) throw CameraError("neither camera could be opened: " + path.sides[0].not_opened + "; " + e.what());
+    }
+  }
   path.pairing = std::thread([&path] { path.pair(); });
   for (Path::Side& side : path.sides) {
     side.finding = std::thread([&path, &side] { path.find(side); });
     side.receiving = std::thread([&path, &side] { path.receive(side); });
   }
   // Last, so that making threads is over before the first image.
-  for (Path::Side& side : path.sides) side.camera->arm();
+  for (Path::Side& side : path.sides) {
+    if (side.not_opened.empty()) side.camera->arm();
+  }
   path.armed.store(true, std::memory_order_release);
   for (Path::Side& side : path.sides) side.for_receiver.call();
 }
@@ -610,6 +645,7 @@ Tracker::Counts Tracker::counts() const noexcept {
     counts.eyes[eye] = {side.images, side.passed_over + side.too_late, side.repeated};
     std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
+    counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;
   }
   counts.send = path_->sender->counts();
   counts.new_runs = path_->new_runs;

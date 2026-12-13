@@ -611,7 +611,7 @@ def recording(bench: Bench, number: int):
     run = subprocess.Popen(feed(bench.at, number, [], 60), stdin=subprocess.PIPE, text=True, stdout=subprocess.DEVNULL)
     run.stdin.write("0 g g\nsettled\n")
     run.stdin.flush()
-    until(lambda: (bench.at / "session" / "xeyes" / str(number) / "live.bin").is_file())
+    until(lambda: (bench.at / "session" / "xeyes" / str(number) / "live.json").is_file())  # the last thing it writes before it begins
     try:
         yield run
     finally:

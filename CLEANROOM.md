@@ -114,6 +114,9 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | How this PC's calendar clock stands, as the kernel says it, told at the start, at each change and once a minute | adjtimex(2), [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html); when it is told is ours, as wl-xpreproc asked | The plan's Task 11, 2026-12-13 |
 | A folder for each recording, and the numbers they take | Ours, agreed with wl-xpreproc | The plan's Task 11, 2026-12-13 |
 | The middles of a count's first half second, worked back from the camera's own times (`files.open(…).middles`) | Ours | The plan's Task 11, 2026-12-13 |
+| When a tracker that stopped is started again, and when it stays down (`src/restarter.hpp`) | Ours, with the design's §7 numbers. Watching a program from another one, and giving up after so many starts in so long, is general practice (Erlang's supervisors, systemd) | The plan's Task 11, 2026-12-13 |
+| What is kept for the next start: two slots in shared memory, written in turn | Ours; writing in turn so that one is always whole is general practice | The plan's Task 11, 2026-12-13 |
+| A dim lamp seen by P1's brightness against what it was at the start | Ours, from the design's §7. The 0.7 is ASSUMED | The plan's Task 11, 2026-12-13 |
 
 ## Exposures
 None.

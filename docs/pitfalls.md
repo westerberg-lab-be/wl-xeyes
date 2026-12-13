@@ -114,6 +114,15 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   or the end of a recording then waits with it. *We:* only threads of their own look at drives. Whoever needs the number takes the last one, and
   is told since when none came.
 
+## When something stops
+- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xeyes-run` has no camera, opens no
+  file, asks no drive, and writes a line only where it would not wait; the tracker has a process group of its own; what must outlive it is in memory that both share.
+- **P41. "Ended" is not "gone".** A program told to end may still hold its cameras: a drive that stands still keeps it for ever, and not even the system can end it.
+  *We:* another is started only after the system has said that this one is gone, and each tracker holds a lock on its cameras' names besides.
+- **P42. A program that answers may be the one that stands still.** The thread that answers is not the one that measures. *We:* only the samples count.
+- **P43. A start that fails leaves something each time.** A session that began its recording before its cameras were open would have left an empty one for each try.
+  *We:* after a restart the cameras come first.
+
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
   in `tools/` has a record under `docs/measurements/`.

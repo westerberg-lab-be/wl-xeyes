@@ -359,6 +359,9 @@ def test_the_first_half_second_is_worked_back(timed):
     assert 90 < early.sum() < 110 and (middle[early] != 0).all()
     truth = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000
     assert (np.abs(middle - truth)[early] <= error[early]).all() and error[early].max() < MS
+    # Never less than the contract's third step: the known row's own, 0.02 ms, and 0.52 us for each ms between.
+    anchor = int(known.argmax())
+    assert (error[early] >= error[anchor] + 20_000 + 0.52e-3 * (middle[anchor] - middle[early]) - 2).all()
     assert (middle[~known & ~early] == 0).all() and (error[~known & ~early] == 0xFFFFFFFF).all()
 
 
@@ -747,7 +750,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
             "--right", f"sim:{tmp_path / 'right.ximg'}", "--settings", tmp_path / "settings.toml", "--to", "127.0.0.1:9",
             "--clock", "stepped", "--record", folder.parent, "--storage", f"eyes={tmp_path / 'storage'}", "--under", f"{n}",
         ], stderr=subprocess.DEVNULL)
-        while not (tmp_path / "storage" / f"{n}" / "1" / "storage.json").is_file():
+        while not (folder / "live.json").is_file():  # the last thing it writes before it begins
             assert run.poll() is None
             time.sleep(0.001)
         wanted = 0 if n < 4 else rng.randrange(1, 1500)  # some before the first row: rows are held back for a while
@@ -805,7 +808,7 @@ def test_a_cut_is_named_wherever_it_falls(copied):
     assert f"left-0001.ximg: {10 * (48 + WIDE * HIGH) + 60} bytes, not the {239 * (48 + WIDE * HIGH)} that were written" in wrong
     assert "video of the left eye: 229 images are not in it, pulses 110 to 339" in wrong
     assert any(re.fullmatch(r"events.jsonl: cut \d+ bytes into its last line", w) for w in wrong)
-    assert len(kept(session, Eye.LEFT)) == 10 and len(session.events) == 3
+    assert len(kept(session, Eye.LEFT)) == 10 and len(session.events) == 5
     assert session.patches(150)["left"] == files.EyePatches()
 
 

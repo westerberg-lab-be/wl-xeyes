@@ -20,6 +20,8 @@
 /// The console's commands and their answers, by `docs/contracts/control.md`.
 namespace xeyes {
 
+class Kept;
+
 /// **Runs the tracker and answers the console.** All of it on the one thread that calls it: it owns the tracker, the
 /// recording and the settings, and nothing else touches them. Between it and the path's threads are only `Tracker`'s own
 /// calls, which wait for nobody, so **no command, good or bad, can make a sample late.**
@@ -49,6 +51,9 @@ class Control {
     double look_s = 5;          ///< of images, for a suggestion or a check
     double automatic_every_s = 60;  ///< from one automatic look to the next
     double window_s = 10;       ///< over which lost samples are counted
+    /// Shared with `xeyes-run`, if that started this program: here it says that it lives, keeps what a restart goes on with, and
+    /// finds what the one before kept. Must outlive this. None: nothing is kept, and nothing taken up.
+    Kept* kept = nullptr;
     double drive_s = 5;         ///< for which the drive that video goes to may owe an answer before that is said
   };
 

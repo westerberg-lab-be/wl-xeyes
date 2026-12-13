@@ -2,7 +2,7 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
-## Where the build is (2026-12-12)
+## Where the build is (2026-12-13)
 
 **Building what needs no hardware**, by the plan `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`,
 13 tasks. Branch `build-1`, each task on a branch of its own. **No camera is chosen, nothing is ordered,
@@ -54,6 +54,12 @@ nothing has been measured.**
   better settings with their reasons, and a person accepts them. **Two small welfare files, not yet reviewed:** the lamp's levels
   (`include/xeyes/lamp.hpp`, `src/lamp.cpp`: 88 W/m² is the highest there is; no real lamp is driven) and the motors' confirmation
   (`motors.hpp`, `motors.cpp`: no motors yet). The build now fetches ZeroMQ, a shared library of its own.
+- **Task 11 is built: what happens when something fails.** `xeyes-run [options] -- WHAT XEYES-TRACK TAKES` starts the tracker, watches its samples, and starts it
+  again when it stopped or stands still: 3 times in 10 minutes, then it stays down until a person says `restart`. The next tracker has the settings, the session (in
+  the next numbered recording) and the lamp's level that the one before had, or 0 if that is not known. `docs/contracts/faults.md` has every fault, what is sent
+  meanwhile and what is true after; `tests/test_faults.py` makes each happen to the running programs. The rules are `src/restarter.hpp`, tried on a
+  stepped clock; what outlives a tracker is `src/kept.hpp`. **Welfare item 1, not yet reviewed: the PI reviews this and wl-xcon's pause, as built, before any animal.**
+  No camera has been unplugged: all of it is on simulated ones.
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -73,12 +79,12 @@ nothing has been measured.**
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Tasks 6, 8 and 11 built (the last three parts of its file); wl-xcon's four parts and wl-stack's
+  answered, and wl-xpreproc is to be told what Tasks 6, 8 and 11 built (the last three parts of its file); wl-xcon's five parts and wl-stack's
   have not been sent yet.
 
 ## What is next
 
-**Phase B: Task 11 (faults and restarts; its first half, the numbered recordings, is built) and Task 12.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
+**Phase B: Task 12 (reading a session again, and the comparison), then Task 13.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 
@@ -95,6 +101,9 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    default for it, so it holds up the first real session and nothing before.
 4. **Who writes wl-xpreproc's DONE for `xeyes`.** It proposes the tool that copies to the lab's storage, with BLAKE3 sums (`docs/asks/wl-xpreproc.md`, the last part).
 5. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
-6. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected.
-7. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+6. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. New in it since Task 11: after a
+   restart the program itself asks the lamp for the level a person had set, or for 0.
+7. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xeyes_run.cpp`,
+   `docs/contracts/faults.md`); wl-xcon's is asked for (`docs/asks/wl-xcon.md`, part 5), with one question in it: does a session that has waited for long end by itself?
+8. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.
