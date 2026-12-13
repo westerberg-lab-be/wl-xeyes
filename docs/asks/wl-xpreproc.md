@@ -121,7 +121,7 @@ After that the version becomes 1.
 3. **One more mark, 8: not read again, because the images that were kept do not say.** Take a number only where its mark is 0, as before.
 4. **To agree:** which one you use when there are several. We suggest none by itself: the person who starts the analysis names the number.
 
-## Added before version 1, not yet sent
+## Added before version 1, sent 2026-12-13
 
 The completeness review of 2026-12-13 listed what only a running session could ever write down. The PI decided that every one of those goes into the
 format before version 1. Task 12a added them; the files are still version 0, and the golden sessions in `tests/golden/files-v1/` were made again with

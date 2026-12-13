@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-059.**
+**Next free ID: XY-060.**
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -86,5 +86,6 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-013** wl-sync tests 1000 falling edges a second on its eye frame-time input. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-sync
 - **XY-014** wl-xpreproc restates its sample-count rules in ms, for 1000 a second. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xpreproc
 - **XY-015** wl-xcamacq moves the behavior cameras, lamps and filters to 940 nm. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: wl-xcamacq
-- **XY-056** wl-xpreproc says from where it reads a session's `xeyes/` folder and how that folder, `DONE` with it, comes there from the tracker PC. — 2026-12-13, [what we ask of wl-xpreproc](asks/wl-xpreproc.md#added-before-version-1-not-yet-sent) — waits on: wl-xpreproc
+- **XY-056** wl-xpreproc says from where it reads a session's `xeyes/` folder and how that folder, `DONE` with it, comes there from the tracker PC. — 2026-12-13, [what we ask of wl-xpreproc](asks/wl-xpreproc.md#added-before-version-1-sent-2026-12-13) — waits on: wl-xpreproc
 - **XY-016** The NAS has the size and link the recordings need. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: wl-stack
+- **XY-059** Stage 0 line 1 (a whole session through images at 500 and 1000/s) is run, with `python tools/stage0.py --xcon PATH`, on a machine that has a wl-xcon checkout: the gate ran without one and the record says waiting. — 2026-12-13, [tools/stage0.py](../tools/stage0.py) — waits on: a session given a wl-xcon checkout
