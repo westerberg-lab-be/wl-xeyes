@@ -13,9 +13,10 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-036.**
+**Next free ID: XY-039.**
 
 ## Brainstorms queued for the PI
+- **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
 
 ## Features not yet planned
 
@@ -30,6 +31,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-017** Trace the lamp's reach through a macaque's own four-surface eye, Lapuerta and Schein 1995. — 2026-12-12, [the record](measurements/simulation/2026-12-12-lamp-reach.md#how-much-that-hangs-on-the-cornea) — waits on: the paper's full text, which could not be read here
 - **XY-033** Make a page on which a person labels a stretch of eye video, open, moving, closed or unclear, without seeing what any program made of it, and that picks the stretches by the clock. — 2026-12-12, [what the labelers are given](contracts/comparing.md#what-the-two-people-who-label-are-given-and-hand-back) — waits on: nothing, and wanted before the first comparison
 - **XY-034** Let `xeyes-copy` take a re-read made on the recording PC along to the lab's storage; today it stays where it was made, and the copier says so. — 2026-12-12, [the re-read's contract](contracts/improved.md#where-it-lies-and-what-is-a-result) — waits on: nothing
+- **XY-037** Locate a saturated P1 without the error a round-spot fit makes on a square lamp image about 2 pixels wide, 0.1 to 1.1 arcmin by where it falls in a pixel in simulation; a round soft lamp spot or a finer pixel also cures it. — 2026-12-13, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a clean-room builder
 
 ## Deferred defects
 
@@ -58,6 +60,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-028** Write 8 hours at full rate, 0.99 GB/s, with none lost, on a Linux PC with two fast drives. — 2026-12-12, [how to](measurements/README.md#hours-of-writing) — waits on: such a PC, which the PI chooses
 - **XY-029** Decide whether video is pushed to the drive as it is written: today the system holds it as long as it likes, and may then make everybody wait. — 2026-12-12, [pitfall P38](pitfalls.md#on-the-drives) — waits on: the 8 hours of XY-028, for whether it happens
 - **XY-030** Set the share of full video that condensed keeps, 0.21 by the design's sums, from which the recorder tells the hours left. — 2026-12-12, [design §3.6](superpowers/specs/2026-12-12-wl-xeyes-design.md#36-order-list) — waits on: the first condensed sessions of an animal
+- **XY-038** Rewrite the camera's musts from the requirements study: P4 error 0.25 arcmin or less per 1 ms image in place of must 2; pixel repair and automatic corrections switchable off; a pixel holds twice P4's peak; 99.9% of images within 2 ms; 18 mm wide; the moment the time stamp marks stated; ghosts and leakage at 850 nm on the bench. — 2026-12-13, [design §3.1](superpowers/specs/2026-12-12-wl-xeyes-design.md#31-the-camera-open-the-only-camera-specific-section) — waits on: the makers' answers
 
 ## Waiting on another repository
 
