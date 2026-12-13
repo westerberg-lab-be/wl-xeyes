@@ -138,18 +138,6 @@ class Notes {
 // Rows --------------------------------------------------------------------------------------------------
 
 float f32(double value) { return static_cast<float>(value); }
-std::array<float, 2> f32(const std::array<double, 2>& at) { return {f32(at[0]), f32(at[1])}; }
-
-FoundRow as_row(const Found& f) {
-  FoundRow out;
-  out.p1 = f32(f.p1), out.p4 = f32(f.p4), out.pupil = f32(f.pupil), out.axes_px = f32(f.axes_px);
-  out.p1_height = f32(f.p1_height), out.p1_sigma_px = f32(f.p1_sigma_px), out.p1_misfit = f32(f.p1_misfit);
-  out.p4_height = f32(f.p4_height), out.p4_sigma_px = f32(f.p4_sigma_px), out.p4_misfit = f32(f.p4_misfit);
-  out.angle_rad = f32(f.angle_rad), out.noise_dn = f32(f.noise_dn);
-  out.lid_upper_mm = f32(f.lid_upper_mm), out.lid_lower_mm = f32(f.lid_lower_mm);
-  out.rays = static_cast<std::uint16_t>(std::clamp(f.rays_used, 0, 0xFFFF));
-  return out;
-}
 
 std::size_t index(Eye eye) noexcept { return eye == Eye::right ? 1 : 0; }
 const char* name_of(Eye eye) noexcept { return eye == Eye::right ? "right" : "left"; }

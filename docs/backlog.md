@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-033.**
+**Next free ID: XY-036.**
 
 ## Brainstorms queued for the PI
 
@@ -28,6 +28,8 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-006** Send the voltage copy through the ACCES box. — 2026-12-12, [design §5](superpowers/specs/2026-12-12-wl-xeyes-design.md#5-interfaces) — waits on: the tracker passing
 - **XY-007** Add a second lamp above the screen, 20-30 degrees to one side. — 2026-12-12, [design §3.7](superpowers/specs/2026-12-12-wl-xeyes-design.md#37-later-a-second-lamp-above-the-screen) — waits on: one lamp working on an animal
 - **XY-017** Trace the lamp's reach through a macaque's own four-surface eye, Lapuerta and Schein 1995. — 2026-12-12, [the record](measurements/simulation/2026-12-12-lamp-reach.md#how-much-that-hangs-on-the-cornea) — waits on: the paper's full text, which could not be read here
+- **XY-033** Make a page on which a person labels a stretch of eye video, open, moving, closed or unclear, without seeing what any program made of it, and that picks the stretches by the clock. — 2026-12-12, [what the labelers are given](contracts/comparing.md#what-the-two-people-who-label-are-given-and-hand-back) — waits on: nothing, and wanted before the first comparison
+- **XY-034** Let `xeyes-copy` take a re-read made on the recording PC along to the lab's storage; today it stays where it was made, and the copier says so. — 2026-12-12, [the re-read's contract](contracts/improved.md#where-it-lies-and-what-is-a-result) — waits on: nothing
 
 ## Deferred defects
 
@@ -36,6 +38,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Debt
 
+- **XY-035** Give the finder a way to fit one spot in a small piece of a picture, for the re-read of patches, which now draws a picture around them for the whole finder to find. — 2026-12-12, [how patches are read](contracts/improved.md#rowsbin-440-bytes-a-row) — waits on: somebody at work on the finder
 - **XY-025** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
 
 ## Needs the rig

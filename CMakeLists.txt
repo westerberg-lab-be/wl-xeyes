@@ -82,7 +82,8 @@ set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/copy.cpp src/finder.cpp src/kept.cpp
-  src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_files.cpp src/restarter.cpp src/send.cpp
+  src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_again.cpp
+  src/record_files.cpp src/restarter.cpp src/send.cpp
   src/space.cpp src/storage_watch.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
@@ -116,6 +117,11 @@ add_executable(xeyes_copy src/xeyes_copy.cpp)
 set_target_properties(xeyes_copy PROPERTIES OUTPUT_NAME xeyes-copy)
 target_link_libraries(xeyes_copy PRIVATE xeyes)
 target_compile_options(xeyes_copy PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+add_executable(xeyes_retrack src/xeyes_retrack.cpp)
+set_target_properties(xeyes_retrack PROPERTIES OUTPUT_NAME xeyes-retrack)
+target_link_libraries(xeyes_retrack PRIVATE xeyes)
+target_compile_options(xeyes_retrack PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 # What tools/measure_*.py run: both ends of the cable, the rig's and ours.
 add_executable(xeyes_measure src/xeyes_measure.cpp)

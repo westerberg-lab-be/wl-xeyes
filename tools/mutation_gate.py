@@ -114,9 +114,12 @@ PACKAGE = "wl_xeyes"
 RETURNS: dict[str, str] = {
     "bridge": "None",
     "cameras": "None",
+    "compare": "None",
+    "comparepage": "None",
     "files": "None",
     "finder": "None",
     "fitbound": "None",
+    "improved": "None",
     "join": "None",
     "live": "None",
     "packed": "None",

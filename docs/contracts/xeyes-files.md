@@ -29,7 +29,7 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
     patches.bin                   the pixels around P1 and P4
     video/left-0001.ximg          one minute of one eye
     video/left-0001.json          what is in it
-    improved/<n>/                 later: the same measurements made again from the video. Not written yet
+    improved/<n>/                 the same measurements read again afterward: docs/contracts/improved.md
 ```
 
 After a session `xeyes-copy` takes the second place to the lab's storage, with the video packed ("On the lab's storage", below).

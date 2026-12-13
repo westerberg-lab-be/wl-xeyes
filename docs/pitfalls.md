@@ -32,6 +32,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   lost, coarse kept. Where that place is depends on lamp, camera and animal, so calibration must show it. Through the whole program
   (2026-12-12) it runs from about 3 to 9° right and from 8 to 14° down: an answer to an object there is lost signal, and
   wl-xcon ends that trial.
+- **P45. The pixels kept around P4 cannot say that there is no P4.** They were cut out where it was found or expected, so a P4 elsewhere, or a lid over
+  the pupil, is not in them. *We:* what is read again from patches and not found there is marked "not read again" (8), never "P4 lost" (3), unless a weak spot was
+  found and refused.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
@@ -50,6 +53,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P15. A cornea is not a ball.** It flattens toward its edge, so P1 falls off it sooner than the simple
   sum says: 76% of the screen against 83%. *We:* both numbers are written side by side, and an animal
   gives the real one.
+- **P44. A trace whose numbers are too small looks quiet.** In pixels, and in degrees by one shared map, a program that gives 5% less for the same movement
+  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xeyes/compare.py`).
 
 ## In time
 - **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time

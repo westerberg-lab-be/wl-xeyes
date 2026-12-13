@@ -611,7 +611,9 @@ def recording(bench: Bench, number: int):
     run = subprocess.Popen(feed(bench.at, number, [], 60), stdin=subprocess.PIPE, text=True, stdout=subprocess.DEVNULL)
     run.stdin.write("0 g g\nsettled\n")
     run.stdin.flush()
-    until(lambda: (bench.at / "session" / "xeyes" / str(number) / "live.json").is_file())  # the last thing it writes before it begins
+    # What the copier reads of it: storage.json, which says what the recording is and that it was never closed. The lock that refuses a
+    # copy meanwhile is taken before any file is made. live.json as well, the last thing the recorder writes before it begins.
+    until(lambda: (bench.pc / str(number) / "storage.json").is_file() and (bench.at / "session" / "xeyes" / str(number) / "live.json").is_file())
     try:
         yield run
     finally:

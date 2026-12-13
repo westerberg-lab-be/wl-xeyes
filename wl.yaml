@@ -23,7 +23,9 @@ status:
     cameras, through which a simulated wl-xcon session has been played and which
     records what it measures, and the rules by which wl-xcon joins the two gaze
     signals. A console can run it and watch it, for now as mock-ups only. A
-    second program starts it again when it stopped, and the session goes on.
+    second program starts it again when it stopped, and the session goes on. A
+    recording can be read again afterward, and a report sets the results against
+    OpenIris's; that report has seen simulated pairs only.
     Each sample can be put on the rig's clock with an error that holds,
     tried on simulated clocks only.
     No camera is chosen. This block is kept short on purpose;
@@ -94,7 +96,9 @@ third_party:
     why: The tests' console, and the golden command pairs. Tests only.
   - name: playwright
     constraint: ">=1.50"
-    why: Opens the console mock-ups in a browser and measures them. Tests only.
+    why: >-
+      Opens the console mock-ups and the comparison's page in a browser and
+      measures them. Tests only.
 
 requires: []
 
@@ -133,6 +137,16 @@ publishes:
       version 0 until wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden
       sessions at 1000 and 500 images a second, and one whose program was
       killed, in tests/golden/files-v1/.
+  - name: xeyes-improved
+    kind: document
+    at: docs/contracts/improved.md
+    stability: provisional
+    what: >-
+      A recording read again after the session, with its own settings or better
+      ones: the rows of xeyes-files, and for each eye whether it was read from
+      the video, from the kept pixels, or not at all. Beside the video; nothing
+      recorded is changed. Format version 0 until wl-xpreproc agrees to it
+      (docs/asks/wl-xpreproc.md).
   - name: eye-control
     kind: document
     at: docs/contracts/control.md
