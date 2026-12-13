@@ -74,6 +74,11 @@ third_party:
     why: >-
       Packs the video after a session and unpacks it to check the copy. Fetched by
       hash; built from its own sources, under its BSD license.
+  - name: blake3
+    constraint: "==1.8.7"
+    why: >-
+      The sums in a session's DONE, written by xeyes-copy. Fetched by hash; its
+      reference C implementation built from three of its sources, under CC0 1.0.
   - name: python
     constraint: ">=3.11"
     why: >-

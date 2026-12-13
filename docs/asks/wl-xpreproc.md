@@ -156,3 +156,30 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
 7. **Words settled** in `xeyes-files.md`, "Words that sound alike": the four things called trusted or good, what the confidences are, the pixel frame under
    an ROI, where `pulse` comes from, an image twice, and `kept` ("yes" or "for now"); and when `lab_ns` is an arrival.
 
+
+### Then, by the plan's Task 12b (the PI's decisions of 2026-12-13)
+
+8. **Raw video is version 2, and an image may have more than 8 bits** (`raw-video.md`). The header is 72 bytes: version 1's 48, then `bits` (u8 at 48),
+   `pixel_format` (u8 at 49: 0 mono8, 1 mono10p, 2 mono12p, 3 mono16), `lines` and `lines_read` (u16 at 50 and 52, the camera's input lines and which of them
+   it read), `triggers` (u64 at 56, its trigger count; all ones not known) and `gain_mdb` (i32 at 64, gain as applied in thousandths of a dB; −2³¹ not known).
+   Packed pixels are one string of bits, the lowest first. **Each camera chooses its depth, 8 unless its file says otherwise**; version 1 files still read, as
+   8 bits. Golden: every `.ximg` in `files-v1/` is version 2 now, mono8, `bits` 8, the rest not known; `tests/golden/raw-v2/` has one small file of each
+   layout, `mono10p.bin` among them, with the rule its pixels follow in its `.json`. Packed video holds version 2 records in blocks of version 1 (`xeyes-files.md`).
+9. **Patches keep every bit**: `patches.bin` is `u16` a pixel where either camera sends more than 8, and then 4648 bytes a record; its description in
+   `storage.json` says the type in its columns and each camera's `bits`. The rows' positions come from the top 8 bits, as live. Golden: `deeper-v1/`, a
+   condensed recording from two cameras of 10 bits (mono10p, 16 × 12 pixels), `"patches": {"bytes": 4648, …, "bits": {"left": 10, "right": 10}}`.
+10. **Condensed video keeps images that nothing the tracker sees chooses**, for both eyes alike, to check what it did not lose: one each
+    `condensed_every_ms` (100) by the pulse count, in files of their own (`left-every-0001.ximg`, `"rule": "every"`, never let go), and a stretch of
+    `condensed_audit_s` (2) in every `condensed_audit_every_s` (60) by the lab's clock, in the ordinary files, each with an `audit` line in the events.
+    **An image is an audit image if its pulse lies in a stretch an `audit` line names, a loss image otherwise.** `live.json`'s `video.condensed` has the
+    numbers. Golden: `deeper-v1/`, with every span made short so that 1.5 s shows each kind: `{"event":"audit","pulse":170,"pulses":100,…}` three times,
+    0.5 s apart; `left-every-0001` holds pulses 300 to 1400; a blink of the left eye at pulses 700 to 709. With the defaults this is about 21% more video
+    than condensed kept before at 1000/s, 25% at 500/s (sums, `xeyes-files.md`, "Size").
+11. **`DONE`** (`xeyes-files.md`, "DONE"): `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every
+    recording is whole on the lab's storage, and never again. It lists every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and
+    the BLAKE3 of each file: of the session's own, and of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with
+    `closed` false. `files.check_done(session, storage)` checks it in Python alone. Golden: `deeper-v1/session/xeyes/DONE`, with its sums; its
+    `session_folder` and storage `root` are the temporary folders it was made in, and its `session` is null, since the test recorder names none.
+12. **Still open for you (A13): where `<session>/xeyes/` is when you read it.** `DONE` is written into it on the tracker PC, where the recorder wrote it and where
+    the copy runs. How that folder reaches the place you read sessions from, and whether `DONE` travels with it or you look for it on the tracker PC, is not
+    decided. Tell us which you want (XY-056).

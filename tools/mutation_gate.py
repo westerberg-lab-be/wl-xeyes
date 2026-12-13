@@ -112,6 +112,7 @@ PACKAGE = "wl_xeyes"
 #: See `mutate.mutate`'s docstring; these values are the ones the workflow used
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
+    "blake3": "None",
     "bridge": "None",
     "cameras": "None",
     "compare": "None",

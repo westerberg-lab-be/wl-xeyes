@@ -3,11 +3,14 @@
 #include "xeyes/record.hpp"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <sys/resource.h>
 
 #include <csignal>
+#include <cstring>
 #include <filesystem>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,9 +34,9 @@ struct Rig {
   SteppedClock clock{1'000'000'000};
   Recorder recorder;
   Feed feed;
-  explicit Rig(const Folder& folder, RecordLimits limits = roomy(), Keep keep = Keep::full)
-      : recorder(folder.places(), plain_setup(1000, kSmall, kSmall), keep, std::move(limits), clock),
-        feed(recorder, clock, 1000, kSmall, kSmall) {}
+  explicit Rig(const Folder& folder, RecordLimits limits = roomy(), Keep keep = Keep::full, const struct Setup& setup = plain_setup(1000, kSmall, kSmall),
+               LabClock lab = nullptr)
+      : recorder(folder.places(), setup, keep, std::move(limits), clock, std::move(lab)), feed(recorder, clock, 1000, kSmall, kSmall) {}
   void pulses(std::uint64_t from, std::uint64_t to) {
     for (std::uint64_t p = from; p < to; ++p) {
       while (recorder.behind()) std::this_thread::sleep_for(1ms);
@@ -338,18 +341,162 @@ TEST(Recorder, condensed_lets_go_while_the_session_runs) {
   const Folder folder;
   RecordLimits limits = roomy();
   limits.start_s = 1, limits.end_s = 2, limits.for_now_s = 0.5;
-  Rig rig(folder, limits, Keep::condensed);
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed.audit_every_s = 0;  // the stretch each minute goes by the calendar: `condensed_keeps_the_same_images_whatever_the_eyes_do`
+  Rig rig(folder, limits, Keep::condensed, setup);
   rig.pulses(0, 20'000);
-  // Kept: the first second, the last two, and at most one file that is partly older and one half decided.
+  // Kept: the first second, the last two, and at most one file that is partly older and one half decided; and one image in 100.
   EXPECT_TRUE(comes([&] {
     const auto counts = rig.recorder.counts();
-    return counts.rows > 19'000 && counts.eyes[0].images < 4500 && counts.eyes[1].images < 4500;
+    return counts.rows > 19'000 && counts.eyes[0].images < 4700 && counts.eyes[1].images < 4700;
   })) << rig.recorder.counts().eyes[0].images;
   EXPECT_TRUE(rig.end());
   for (const auto& eye : rig.recorder.counts().eyes) {
-    EXPECT_EQ(eye.images, 3000U);
+    EXPECT_EQ(eye.images, 3000U + 190);  // one in 100 of all after the first second, in files of their own, the last two seconds' twice
     EXPECT_EQ(eye.lost, 0U);
   }
+}
+
+/// A camera of 10 bits (PI 2026-12-13, G2): its video as it sent it, its patches as 16 bits each, and the files say so.
+TEST(Recorder, a_deeper_camera_keeps_every_bit) {
+  const Folder folder;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  for (auto& eye : setup.eyes) eye.camera.bits = 10, eye.camera.pixel_format = PixelFormat::mono10p;
+  setup.eyes[1].camera.bits = 12, setup.eyes[1].camera.pixel_format = PixelFormat::mono16;
+  SteppedClock clock{1'000'000'000};
+  Recorder recorder(folder.places(), setup, Keep::full, roomy(), clock);
+  Feed left(recorder, clock, 1000, kSmall, kSmall, PixelFormat::mono10p, 10);
+  for (std::uint64_t p = 0; p < 300; ++p) left.pulse(p, 'g', 'd');
+  Feed right(recorder, clock, 1000, kSmall, kSmall, PixelFormat::mono16, 12);
+  for (std::uint64_t p = 300; p < 600; ++p) right.pulse(p, 'd', 'g');
+  // A patch's pixel of more than 8 bits.
+  ImageHeader header;
+  header.eye = Eye::left, header.pulse = 600, header.width = header.height = kSmall, header.bits = 10, header.format = PixelFormat::mono10p;
+  Patches patches = Feed::patches(600);
+  patches.p4.pixels[1] = 0x3A5;
+  recorder.measured(Eye::left, header, left.counting, Feed::found(600), Feed::judged('g', 600), patches);
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  ASSERT_TRUE(recorder.closed());
+  EXPECT_EQ(recorder.counts().eyes[0].images, 300U);
+  EXPECT_EQ(recorder.counts().eyes[1].images, 300U);
+  const auto stored = nlohmann::json::parse(text(folder.storage() / "storage.json"));
+  const auto& about = stored["patches"];
+  EXPECT_EQ(about["bits"], (nlohmann::json{{"left", 10}, {"right", 12}}));
+  for (const auto& column : about["columns"]) {
+    const std::string name = column["name"];
+    if (name.ends_with("_p1") || name.ends_with("_p4")) EXPECT_EQ(column["type"], "u16") << name;
+  }
+  const std::size_t record = about["bytes"];
+  const std::string bytes = text(folder.storage() / "patches.bin");
+  ASSERT_EQ(bytes.size() % record, 0U);
+  bool seen = false;
+  for (const auto& column : about["columns"]) {
+    if (column["name"] != "left_p4") continue;
+    const std::size_t offset = column["offset"];
+    const std::size_t last = bytes.size() - record;  // the row of pulse 600
+    std::uint16_t value = 0;
+    std::memcpy(&value, bytes.data() + last + offset + 2, 2);
+    EXPECT_EQ(value, 0x3A5);
+    seen = true;
+  }
+  EXPECT_TRUE(seen);
+  for (const auto& [eye, size] : {std::pair<std::string, std::size_t>{"left", 72 + 32 * 32 * 10 / 8}, {"right", 72 + 32 * 32 * 2}}) {
+    const std::string video = text(folder.storage() / "video" / (eye + "-0001.ximg"));
+    ASSERT_EQ(video.size(), 300 * size) << eye;
+    const auto first = unpack_image_header(std::as_bytes(std::span(video)));
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->bits, eye == "left" ? 10 : 12);
+  }
+  const auto live = nlohmann::json::parse(text(folder.session() / "live.json"));
+  EXPECT_EQ(live["eyes"]["left"]["camera"]["pixel_format"], "mono10p");
+}
+
+/// The pulses of the images in that eye's files, `every` or the rest, of what is kept for good.
+std::vector<std::uint64_t> kept_pulses(const fs::path& storage, const std::string& eye, bool every) {
+  std::vector<std::uint64_t> out;
+  for (const auto& one : fs::directory_iterator(storage / "video")) {
+    const std::string name = one.path().filename().string();
+    if (one.path().extension() != ".ximg" || !name.starts_with(eye + "-") || name.starts_with(eye + "-every-") != every) continue;
+    if (text(fs::path(one.path()).replace_extension(".json")).find("\"kept\": \"yes\"") == std::string::npos) continue;
+    const std::string bytes = text(one.path());
+    for (std::size_t at = 0; at < bytes.size(); at += kImageHeaderBytes + kSmall * kSmall) {
+      const auto header = unpack_image_header(std::as_bytes(std::span(bytes)).subspan(at));
+      EXPECT_TRUE(header);
+      if (header) out.push_back(header->pulse);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// The audits' first pulses, as the events tell of them.
+std::vector<std::uint64_t> audits(const fs::path& session, std::uint64_t pulses) {
+  std::vector<std::uint64_t> out;
+  std::istringstream lines(text(session / "events.jsonl"));
+  for (std::string line; std::getline(lines, line);) {
+    const auto event = nlohmann::json::parse(line);
+    if (event["event"] != "audit") continue;
+    EXPECT_EQ(event["pulses"], pulses);
+    out.push_back(event["pulse"]);
+  }
+  return out;
+}
+
+/// **The same pulses for both eyes, and none chosen by what the tracker sees** (PI 2026-12-13): one image in 100, and a stretch
+/// at the start of each so long of the lab's clock. Two sessions on the same clock, one with the eyes well and one with blinks
+/// and lost P4s that differ between the eyes, keep the same stretches; and each eye's image of every 100th pulse, where nothing
+/// else kept it.
+TEST(Recorder, condensed_keeps_the_same_images_whatever_the_eyes_do) {
+  RecordLimits limits = roomy();
+  limits.start_s = 0.5, limits.end_s = 0.5, limits.for_now_s = 0.5, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 100, .audit_s = 0.3, .audit_every_s = 2};
+  // The lab's clock 1.7 s into a stretch of 2 s at the first pulse: the first audit is 0.3 s in.
+  const LabClock lab = [](std::int64_t ns) { return LabTime{ns - 2'000'000'000 + 1'000 * 2'000'000'000LL + 1'700'000'000, 1000}; };
+  struct Kept {
+    std::vector<std::uint64_t> audits;
+    std::array<std::vector<std::uint64_t>, 2> kept, every;
+  };
+  const auto session = [&](const std::function<std::array<char, 2>(std::uint64_t)>& eyes) {
+    const Folder folder;
+    Rig rig(folder, limits, Keep::condensed, setup, lab);
+    for (std::uint64_t p = 0; p < 7000; ++p) {
+      while (rig.recorder.behind()) std::this_thread::sleep_for(1ms);
+      const auto [left, right] = eyes(p);
+      rig.feed.pulse(p, left, right);
+    }
+    EXPECT_TRUE(rig.end());
+    Kept out{audits(folder.session(), 300), {}, {}};
+    for (std::size_t k = 0; k < 2; ++k) {
+      out.kept[k] = kept_pulses(folder.storage(), k == 0 ? "left" : "right", false);
+      out.every[k] = kept_pulses(folder.storage(), k == 0 ? "left" : "right", true);
+    }
+    return out;
+  };
+  const Kept well = session([](std::uint64_t) { return std::array{'g', 'g'}; });
+  const Kept not_well = session([](std::uint64_t p) {
+    return std::array{p % 700 < 40 ? 'b' : 'g', p % 900 > 850 ? '4' : p % 1300 < 30 ? 'b' : 'g'};
+  });
+  EXPECT_EQ(well.audits, (std::vector<std::uint64_t>{300, 2300, 4300, 6300}));
+  EXPECT_EQ(not_well.audits, well.audits);
+  const auto has = [](const std::vector<std::uint64_t>& all, std::uint64_t pulse) { return std::binary_search(all.begin(), all.end(), pulse); };
+  for (const Kept* one : {&well, &not_well}) {
+    for (std::size_t k = 0; k < 2; ++k) {
+      for (const std::uint64_t first : one->audits) {
+        for (std::uint64_t p = first; p < first + 300; ++p) ASSERT_TRUE(has(one->kept[k], p)) << "eye " << k << ", pulse " << p;
+      }
+      for (std::uint64_t p = 0; p < 7000; p += 100) ASSERT_TRUE(has(one->kept[k], p) || has(one->every[k], p)) << "eye " << k << ", pulse " << p;
+      for (const std::uint64_t p : one->every[k]) EXPECT_EQ(p % 100, 0U) << p;
+    }
+  }
+  // Well, only those that nothing else kept: after the first part and outside the stretches.
+  EXPECT_EQ(well.every[0], well.every[1]);
+  EXPECT_FALSE(has(well.every[0], 300));
+  EXPECT_TRUE(has(well.every[0], 1000));
+  EXPECT_FALSE(has(well.kept[0], 1000));
+  EXPECT_EQ(well.kept[0], well.kept[1]);
 }
 
 TEST(Recorder, left_without_a_word_it_still_closes) {
@@ -419,6 +566,33 @@ TEST(Patches, are_cut_around_what_was_found_and_stay_inside_the_image) {
   EXPECT_EQ(out.p1.at[0], -1) << "outside the image";
   cut(out, std::span(pixels).first(20 * 100), kWide, 20, found);
   EXPECT_EQ(out.p4.at[0], -1) << "an image smaller than a patch";
+}
+
+/// From an image of 10 bits a pixel, packed: each of the patch's pixels with every one of its bits.
+TEST(Patches, keep_every_bit_of_a_deeper_image) {
+  constexpr int kWide = 101, kHigh = 61;  // a row is not a whole number of bytes
+  std::vector<std::uint16_t> values(kWide * kHigh);
+  for (std::size_t k = 0; k < values.size(); ++k) values[k] = static_cast<std::uint16_t>((k * 37 + k / kWide) % 1024);
+  ImageHeader header;
+  header.width = kWide, header.height = kHigh, header.bits = 10, header.format = PixelFormat::mono10p;
+  std::vector<std::uint8_t> pixels(pixel_bytes(header));
+  lay_out(values, PixelFormat::mono10p, pixels);
+  Found found;
+  found.p1 = {50.4, 29.6}, found.p4 = {100, 60};
+  Patches out;
+  cut(out, pixels, header, found);
+  ASSERT_EQ(out.p1.at, (std::array<std::int16_t, 2>{38, 18}));
+  ASSERT_EQ(out.p4.at, (std::array<std::int16_t, 2>{kWide - kPatch, kHigh - kPatch}));
+  for (const auto* patch : {&out.p1, &out.p4}) {
+    for (int row = 0; row < kPatch; ++row) {
+      for (int column = 0; column < kPatch; ++column) {
+        ASSERT_EQ(patch->pixels[static_cast<std::size_t>(row * kPatch + column)],
+                  values[static_cast<std::size_t>((patch->at[1] + row) * kWide + patch->at[0] + column)]);
+      }
+    }
+  }
+  cut(out, std::span(pixels).first(pixels.size() - 1), header, found);
+  EXPECT_EQ(out.p1.at[0], -1) << "an image of the wrong size";
 }
 
 TEST(LabTime, follows_the_clock_it_was_made_for) {

@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <blake3.h>
 #include <zstd.h>
 
 #include <algorithm>
@@ -29,16 +30,24 @@ constexpr std::size_t kHead = 16;
 constexpr std::size_t kPlainAtOnce = 16 << 20;
 constexpr std::size_t kReadAtOnce = 8 << 20;
 
+/// A block of version 0 holds records of version 1, 48 bytes of header and one byte a pixel; one of version 1 holds records of
+/// version 2, 72 bytes of header and the pixels as their header says, all of one size.
 struct Head {
+  std::uint16_t version = 0;
   std::uint16_t images = 0;  // 0: the bytes as they were
   std::uint16_t width = 0, height = 0;
   std::uint32_t bytes = 0;  // of what the block holds
-  std::size_t pixels() const noexcept { return std::size_t{width} * height; }
+  std::size_t header() const noexcept { return version == 0 ? kImageHeaderBytesV1 : kImageHeaderBytes; }
+  /// Of one image. In version 1 what is left of a record after its header.
+  std::size_t pixels() const noexcept {
+    if (version == 0) return std::size_t{width} * height;
+    return images == 0 || bytes % images != 0 || bytes / images < kImageHeaderBytes ? 0 : bytes / images - kImageHeaderBytes;
+  }
 };
 
 std::size_t record_bytes(std::span<const std::byte> start) noexcept {
   const auto header = unpack_image_header(start);
-  return header ? kImageHeaderBytes + std::size_t{header->width} * header->height : 0;
+  return header ? image_header_bytes(start) + pixel_bytes(*header) : 0;
 }
 
 /// One zstd frame, with its own length and checksum in it.
@@ -57,7 +66,7 @@ void compressed(std::span<const std::byte> block, std::vector<std::byte>& out) {
 std::vector<std::byte> begun(const Head& head, std::size_t size) {
   std::vector<std::byte> block(size);
   ByteWriter to(block.data());
-  to.put(kMagic), to.put(kPackedVersion), to.put(head.images), to.put(head.width), to.put(head.height), to.put(head.bytes);
+  to.put(kMagic), to.put(head.version), to.put(head.images), to.put(head.width), to.put(head.height), to.put(head.bytes);
   return block;
 }
 
@@ -73,20 +82,23 @@ void pack_plain(std::span<const std::byte> bytes, std::vector<std::byte>& out) {
 /// Images that all have as many pixels: their headers, the picture they have in common, and what each differs from it by.
 /// Most of an image's bytes are the same from one to the next but for the noise, and no packer can shrink that;
 /// the mean of many carries hardly any noise of its own into the difference, as the image before would.
+/// Bytes, not pixels: a deeper pixel's bytes are taken one by one alike, and come back as they were.
 void pack_images(std::span<const std::byte> bytes, std::size_t record, std::vector<std::byte>& out) {
   const ImageHeader first = *unpack_image_header(bytes);
-  const Head head{static_cast<std::uint16_t>(bytes.size() / record), first.width, first.height, static_cast<std::uint32_t>(bytes.size())};
-  const std::size_t pixels = head.pixels(), n = head.images;
-  auto block = begun(head, kHead + n * kImageHeaderBytes + (n + 1) * pixels);
+  const std::size_t header = image_header_bytes(bytes);
+  const Head head{header == kImageHeaderBytesV1 ? kPackedVersion : kPackedVersionDeep, static_cast<std::uint16_t>(bytes.size() / record),
+                  first.width, first.height, static_cast<std::uint32_t>(bytes.size())};
+  const std::size_t pixels = record - header, n = head.images;
+  auto block = begun(head, kHead + n * header + (n + 1) * pixels);
   std::vector<std::uint16_t> sum(pixels);  // 32 images of 255 fit
   static_assert(kBlockImages * 255 + kBlockImages / 2 <= 0xFFFF);
-  const auto image = [&](std::size_t k) { return reinterpret_cast<const std::uint8_t*>(bytes.data() + k * record + kImageHeaderBytes); };
+  const auto image = [&](std::size_t k) { return reinterpret_cast<const std::uint8_t*>(bytes.data() + k * record + header); };
   for (std::size_t k = 0; k < n; ++k) {
-    std::memcpy(block.data() + kHead + k * kImageHeaderBytes, bytes.data() + k * record, kImageHeaderBytes);
+    std::memcpy(block.data() + kHead + k * header, bytes.data() + k * record, header);
     const std::uint8_t* const from = image(k);
     for (std::size_t p = 0; p < pixels; ++p) sum[p] = static_cast<std::uint16_t>(sum[p] + from[p]);
   }
-  auto* const common = reinterpret_cast<std::uint8_t*>(block.data() + kHead + n * kImageHeaderBytes);
+  auto* const common = reinterpret_cast<std::uint8_t*>(block.data() + kHead + n * header);
   for (std::size_t p = 0; p < pixels; ++p) common[p] = static_cast<std::uint8_t>((sum[p] + n / 2) / n);
   for (std::size_t k = 0; k < n; ++k) {
     const std::uint8_t* const from = image(k);
@@ -99,7 +111,7 @@ void pack_images(std::span<const std::byte> bytes, std::size_t record, std::vect
 /// The frames of a packed file, one after another.
 class Frames {
  public:
-  explicit Frames(int fd) : fd_(fd) {}
+  explicit Frames(int fd, const Tap& stored = nullptr) : fd_(fd), stored_(stored) {}
   /// Nothing at the file's end.
   std::optional<std::vector<std::byte>> next() {
     for (;;) {
@@ -113,6 +125,7 @@ class Frames {
       const std::size_t had = held_.size();
       held_.resize(had + kReadAtOnce);
       held_.resize(had + read_from(fd_, std::span(held_).subspan(had)));
+      if (stored_ && held_.size() > had) stored_(std::span(held_).subspan(had));
       if (held_.size() > had) continue;
       if (held_.empty()) return std::nullopt;
       throw PackError("it is cut short, or damaged");
@@ -121,6 +134,7 @@ class Frames {
 
  private:
   const int fd_;
+  const Tap stored_;
   std::vector<std::byte> held_;
 };
 
@@ -143,8 +157,9 @@ void in_parallel(int threads, const std::function<std::optional<Thing>()>& next,
   }
 }
 
-void unpack(int from, int threads, const std::function<void(std::span<const std::byte>)>& give, const std::function<void()>& between) {
-  Frames frames(from);
+void unpack(int from, int threads, const std::function<void(std::span<const std::byte>)>& give, const std::function<void()>& between,
+            const Tap& stored = nullptr) {
+  Frames frames(from, stored);
   in_parallel<std::vector<std::byte>>(threads, [&] { return frames.next(); }, unpack_block, give, between);
 }
 
@@ -186,7 +201,11 @@ std::vector<std::byte> pack_block(std::span<const std::byte> bytes) {
   std::size_t whole = 0;  // records alike in size, from the first on
   if (record > 0 && record <= kMostInBlock) {
     const std::size_t most = std::min(kBlockImages, kMostInBlock / record) * record;
-    while (whole < most && bytes.size() - whole >= record && record_bytes(bytes.subspan(whole)) == record) whole += record;
+    const std::size_t header = image_header_bytes(bytes);
+    while (whole < most && bytes.size() - whole >= record && record_bytes(bytes.subspan(whole)) == record &&
+           image_header_bytes(bytes.subspan(whole)) == header) {
+      whole += record;
+    }
   }
   if (whole > 0) pack_images(bytes.first(whole), record, out);
   pack_plain(bytes.subspan(whole), out);
@@ -204,21 +223,23 @@ std::vector<std::byte> unpack_block(std::span<const std::byte> frame) {
   if (ZSTD_isError(got) || got != block.size()) throw PackError("it is damaged");
   Head head;
   auto magic = kMagic;
-  std::uint16_t version = 0;
   ByteReader from(block.data());
-  from.get(magic), from.get(version), from.get(head.images), from.get(head.width), from.get(head.height), from.get(head.bytes);
-  if (magic != kMagic || version != kPackedVersion) throw PackError("what is in it is no packed video of a known version");
-  const std::size_t n = head.images, pixels = head.pixels(), record = kImageHeaderBytes + pixels;
-  if (head.bytes > kMostInBlock || block.size() != (n == 0 ? kHead + head.bytes : kHead + n * record + pixels) || (n > 0 && head.bytes != n * record)) {
+  from.get(magic), from.get(head.version), from.get(head.images), from.get(head.width), from.get(head.height), from.get(head.bytes);
+  if (magic != kMagic || (head.version != kPackedVersion && head.version != kPackedVersionDeep)) {
+    throw PackError("what is in it is no packed video of a known version");
+  }
+  const std::size_t n = head.images, pixels = head.pixels(), header = head.header(), record = header + pixels;
+  if (head.bytes > kMostInBlock || (n > 0 && pixels == 0) || (n == 0 && head.version != kPackedVersion) || block.size() != (n == 0 ? kHead + head.bytes : kHead + n * record + pixels) ||
+      (n > 0 && head.bytes != n * record)) {
     throw PackError("what is in it does not add up");
   }
   if (n == 0) return {block.begin() + kHead, block.end()};
   std::vector<std::byte> out(head.bytes);
-  const auto* const common = reinterpret_cast<const std::uint8_t*>(block.data() + kHead + n * kImageHeaderBytes);
+  const auto* const common = reinterpret_cast<const std::uint8_t*>(block.data() + kHead + n * header);
   for (std::size_t k = 0; k < n; ++k) {
-    std::memcpy(out.data() + k * record, block.data() + kHead + k * kImageHeaderBytes, kImageHeaderBytes);
+    std::memcpy(out.data() + k * record, block.data() + kHead + k * header, header);
     const std::uint8_t* const less = common + (k + 1) * pixels;
-    auto* const to = reinterpret_cast<std::uint8_t*>(out.data() + k * record + kImageHeaderBytes);
+    auto* const to = reinterpret_cast<std::uint8_t*>(out.data() + k * record + header);
     for (std::size_t p = 0; p < pixels; ++p) to[p] = static_cast<std::uint8_t>(less[p] + common[p]);
   }
   return out;
@@ -245,20 +266,21 @@ Sum pack(int from, int threads, const std::function<void(std::span<const std::by
   return sum;
 }
 
-Sum unpacked_sum(int from, int threads, const std::function<void()>& between) {
+Sum unpacked_sum(int from, int threads, const std::function<void()>& between, const Tap& stored) {
   Sum sum;
   Crc32 crc;
-  unpack(from, threads, [&](std::span<const std::byte> bytes) { crc.add(bytes), sum.bytes += bytes.size(); }, between);
+  unpack(from, threads, [&](std::span<const std::byte> bytes) { crc.add(bytes), sum.bytes += bytes.size(); }, between, stored);
   sum.crc32 = crc.value();
   return sum;
 }
 
-Sum plain_sum(int from, const std::function<void()>& between) {
+Sum plain_sum(int from, const std::function<void()>& between, const Tap& stored) {
   Sum sum;
   Crc32 crc;
   std::vector<std::byte> bytes(kReadAtOnce);
   while (const std::size_t got = read_from(from, bytes)) {
     crc.add(std::span(bytes).first(got));
+    if (stored) stored(std::span(bytes).first(got));
     sum.bytes += got;
     if (between) between();
   }
@@ -267,5 +289,19 @@ Sum plain_sum(int from, const std::function<void()>& between) {
 }
 
 void unpack(int from, int threads, const std::function<void(std::span<const std::byte>)>& give) { unpack(from, threads, give, nullptr); }
+
+struct Blake3::State {
+  blake3_hasher hasher;
+};
+Blake3::Blake3() : state_(new State) { blake3_hasher_init(&state_->hasher); }
+Blake3::~Blake3() { delete state_; }
+void Blake3::add(std::span<const std::byte> bytes) noexcept { blake3_hasher_update(&state_->hasher, bytes.data(), bytes.size()); }
+std::string Blake3::hex() const {
+  std::array<std::uint8_t, BLAKE3_OUT_LEN> out;
+  blake3_hasher_finalize(&state_->hasher, out.data(), out.size());
+  std::string text;
+  for (const std::uint8_t b : out) text += "0123456789abcdef"[b >> 4], text += "0123456789abcdef"[b & 15];
+  return text;
+}
 
 }  // namespace xeyes

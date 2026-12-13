@@ -7,6 +7,8 @@ import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
 
+from wl_xeyes import rawvideo
+
 
 @dataclass(frozen=True)
 class Camera:
@@ -29,6 +31,8 @@ class Camera:
     #: What the quickest image of any half second takes from the end of its exposure to this PC's memory: at least, at
     #: most. Measured on the bench; None until then.
     image_delay_ms: tuple[float, float] | None = None
+    #: How its pixels are laid out (`docs/contracts/raw-video.md`): "mono8" unless the file says another, which `bits` must fit.
+    pixel_format: str = "mono8"
 
 
 def load(path: str | Path) -> Camera:
@@ -37,7 +41,11 @@ def load(path: str | Path) -> Camera:
     delay = found.pop("image_delay_ms", None)
     if delay is not None:
         delay = _delay(path, delay)
-    wanted = {f.name: f.type for f in fields(Camera) if f.name != "image_delay_ms"}
+    pixel_format = found.pop("pixel_format", "mono8")
+    formats = {f.name.lower(): f for f in rawvideo.PixelFormat}
+    if pixel_format not in formats:
+        raise ValueError(f"{path}: pixel_format is {pixel_format!r}, not one of {', '.join(formats)}")
+    wanted = {f.name: f.type for f in fields(Camera) if f.name not in ("image_delay_ms", "pixel_format")}
     for problem, names in (("missing", wanted.keys() - found.keys()), ("unknown", found.keys() - wanted.keys())):
         if names:
             raise ValueError(f"{path}: {problem}: {', '.join(sorted(names))}")
@@ -50,7 +58,9 @@ def load(path: str | Path) -> Camera:
         if kind != "str" and not (math.isfinite(value) and value > 0):
             raise ValueError(f"{path}: {name} is {value!r}, not above zero")
         values[name] = float(value) if kind == "float" else value
-    return Camera(**values, image_delay_ms=delay)
+    if values["bits"] not in rawvideo.FITS[formats[pixel_format]]:
+        raise ValueError(f"{path}: bits is {values['bits']!r}, which {pixel_format} does not hold")
+    return Camera(**values, image_delay_ms=delay, pixel_format=pixel_format)
 
 
 def _delay(path: str | Path, given: object) -> tuple[float, float]:

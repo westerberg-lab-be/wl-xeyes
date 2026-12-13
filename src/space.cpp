@@ -23,9 +23,11 @@ double Space::kept_for_rows() const noexcept {
 
 double Space::kept_for_patches() const noexcept { return kept_for_rows() + needs.patches * limits.patches_hours * kHour; }
 
+double Space::condensed_share() const noexcept { return std::min(1.0, limits.condensed_part + needs.condensed_more); }
+
 double Space::video_hours(Keep keep) const noexcept {
   const bool full = keep == Keep::full;
-  const double writes = needs.video * (full ? 1 : limits.condensed_part) + needs.patches + (needs.one_drive ? needs.rows : 0);
+  const double writes = needs.video * (full ? 1 : condensed_share()) + needs.patches + (needs.one_drive ? needs.rows : 0);
   const double to_come = full ? 0 : std::max(0.0, needs.for_now - for_now_there);
   return std::max(0.0, storage_bytes - kept_for_patches() - to_come) / writes / kHour;
 }

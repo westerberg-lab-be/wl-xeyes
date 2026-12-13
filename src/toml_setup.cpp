@@ -122,7 +122,10 @@ Setup load_setup(const std::string& path) {
                                      {"space_look_s", &space.look_s},
                                      {"lab_clock_every_s", &out.lab_clock_every_s},
                                      {"temperature_every_s", &out.temperature_every_s},
-                                     {"lamp_dim_part", &out.lamp_dim_part}}) {
+                                     {"lamp_dim_part", &out.lamp_dim_part},
+                                     {"condensed_every_ms", &out.condensed.every_ms},
+                                     {"condensed_audit_s", &out.condensed.audit_s},
+                                     {"condensed_audit_every_s", &out.condensed.audit_every_s}}) {
     others.insert(name);
     const toml::node* node = file.get(name);
     if (!node) continue;
@@ -132,6 +135,9 @@ Setup load_setup(const std::string& path) {
   }
   if (space.condensed_part > 1) fail(path, "space_condensed_part is more than all of it");
   if (out.lamp_dim_part > 1) fail(path, "lamp_dim_part is more than all of it");
+  if (out.condensed.audit_every_s > 0 && out.condensed.audit_s > out.condensed.audit_every_s) {
+    fail(path, "condensed_audit_s is longer than condensed_audit_every_s, which it is a part of");
+  }
   if (!(space.look_s > 0)) fail(path, "space_look_s is 0: the drives would never be looked at");
   for (const auto& [at, side] : {std::pair<std::size_t, std::string>{0, "left"}, {1, "right"}}) {
     const toml::node* node = file.get(side);

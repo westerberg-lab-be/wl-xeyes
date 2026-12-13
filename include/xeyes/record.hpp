@@ -69,16 +69,19 @@ struct RecordLimits {
   std::function<void()> at_thread_start = nullptr;
 };
 
-/// 24 x 24 pixels around each reflection that was found.
+/// 24 x 24 pixels around each reflection that was found, **every bit of them**: as many as the camera's pixels have.
 inline constexpr int kPatch = 24;
 struct Patches {
   struct One {
     std::array<std::int16_t, 2> at{-1, -1};  ///< the image's column and row of its first pixel; -1 none
-    std::array<std::uint8_t, kPatch * kPatch> pixels{};
+    std::array<std::uint16_t, kPatch * kPatch> pixels{};  ///< each pixel's value, of the camera's bits
   };
   One p1, p4;
 };
-/// Cut from the image they were found in. Near the image's edge, the nearest patch that lies inside it.
+/// Cut from the image they were found in, as the camera sent it (`header.format`). Near the image's edge, the nearest patch that
+/// lies inside it.
+void cut(Patches& out, std::span<const std::uint8_t> pixels, const ImageHeader& header, const Found& found) noexcept;
+/// The same of a picture of one byte a pixel.
 void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept;
 
 /// What a session of these cameras writes, while measurements go to the drive that video goes to.

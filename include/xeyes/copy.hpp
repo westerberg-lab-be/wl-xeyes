@@ -23,6 +23,9 @@ struct CopyOptions {
   std::string to;    ///< what becomes its place on the lab's storage. Made if it is not there
   bool keep = false;  ///< copy and check, and remove nothing
   int threads = 0;    ///< that pack and unpack; 0: half of what this PC has, 8 at most
+  /// The session's `xeyes/` folder on this PC, whose recordings these are: then `DONE` is written there once the session is over and
+  /// every recording of it is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE"). Empty: no DONE.
+  std::string session = {};
   std::function<void(const std::string&)> say = nullptr;  ///< a line for a person
 };
 
@@ -35,6 +38,8 @@ struct CopyCounts {
   std::int64_t copying_ns = 0;     ///< reading, packing, writing
   std::int64_t checking_ns = 0;    ///< reading back, unpacking, comparing
   std::string stopped = {};        ///< why it ended early, if it did
+  bool done = false;               ///< `DONE` was written by this run
+  std::string not_done = {};       ///< why it was not, with a session given; empty if it was, or was there already
 };
 
 /// Throws `CopyError` if it cannot begin: the lab's storage is not there or is not marked as such, a session is being recorded on this

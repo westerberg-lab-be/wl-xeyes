@@ -206,7 +206,7 @@ void LogWriter::finish() noexcept {
 
 Video::Video(Plan plan)
     : plan_(std::move(plan)),
-      record_bytes_(kImageHeaderBytes + plan_.pixels),
+      record_bytes_(kImageHeaderBytes + plan_.pixels),  // `pixels` as the camera's format has them
       memory_(record_bytes_ * plan_.places),  // written now, so the first images find it there
       slots_(plan_.places),
       patience_(plan_.retry_s) {
@@ -266,6 +266,7 @@ void Video::run() noexcept {
     if (there && slot.decided.load(std::memory_order_acquire) == place + 1) {
       if (slot.fate.write) {
         write(slot);
+        if (slot.fate.every) write_every(slot);
       } else if (open_) {
         finish_file();  // nothing more is to come
       }
@@ -276,18 +277,21 @@ void Video::run() noexcept {
     std::this_thread::sleep_for(kNap);
   }
   if (open_) finish_file();
+  if (every_open_) finish_every();
   keep_the_end(end_at_ - plan_.last_part);
-  for (const File& file : files_) {  // a folder that vanished took its finished files along
-    std::error_code error;
-    if (std::filesystem::exists(path(file, ".ximg"), error)) continue;
-    images_ -= file.images, lost_ += file.images;
-    error_ = kGone;
+  for (const std::vector<File>* all : {&files_, &everies_}) {
+    for (const File& file : *all) {  // a folder that vanished took its finished files along
+      std::error_code error;
+      if (std::filesystem::exists(path(file, ".ximg"), error)) continue;
+      images_ -= file.images, lost_ += file.images;
+      error_ = kGone;
+    }
   }
 }
 
 std::filesystem::path Video::path(const File& file, const char* ending) const {
-  std::array<char, 40> name;
-  std::snprintf(name.data(), name.size(), "%s-%04llu%s", plan_.eye == Eye::left ? "left" : "right",
+  std::array<char, 48> name;
+  std::snprintf(name.data(), name.size(), "%s-%s%04llu%s", plan_.eye == Eye::left ? "left" : "right", file.every ? "every-" : "",
                 static_cast<unsigned long long>(file.number), ending);
   return plan_.folder / name.data();
 }
@@ -349,6 +353,61 @@ void Video::write(const Slot& slot) noexcept {
   if (slot.fate.for_now) let_go(slot.fate.at + 1 - plan_.last_part);
 }
 
+/// The same image again, in the files of those kept so often: a minute's each, never only for now. What the drive refuses is
+/// counted lost, as any image is.
+void Video::write_every(const Slot& slot) noexcept {
+  const Fate& fate = slot.fate;
+  if (every_open_ && (every_.restarts != fate.restarts || part(fate.at, plan_.minute) != part(every_.first_at, plan_.minute))) finish_every();
+  if (!every_open_) {
+    every_ = {};
+    every_.every = true;
+    every_.number = every_numbers_ + 1;
+    every_.restarts = fate.restarts;
+    every_.first_at = fate.at;
+    every_file_.reset(::open(path(every_, ".ximg").c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644));
+    if (!every_file_) {
+      ++lost_;
+      failed(errno);
+      return;
+    }
+    ++every_numbers_;
+    every_open_ = true;
+  }
+  const std::span<const std::byte> record(slot.record, record_bytes_);
+  const auto [wrote, error] = write_to(every_file_.get(), record);
+  if (error != 0) {
+    const auto whole = static_cast<off_t>(every_.images * record_bytes_);
+    const bool mended = wrote == 0 || (::ftruncate(every_file_.get(), whole) == 0 && ::lseek(every_file_.get(), whole, SEEK_SET) == whole);
+    ++lost_;
+    failed(error);
+    if (!mended) finish_every();
+    return;
+  }
+  every_.crc.add(record);
+  if (every_.images++ == 0) every_.first = slot.header;
+  every_.last = slot.header;
+  if (!every_.ahead) every_.ahead = fate.at - static_cast<std::int64_t>(slot.header.pulse);
+  every_.last_at = fate.at;
+  ++images_;
+}
+
+void Video::finish_every() noexcept {
+  every_open_ = false;
+  const bool lost = gone(every_file_.get());
+  every_file_.reset();
+  if (lost) {
+    images_ -= every_.images, lost_ += every_.images;
+    failed(kGone);
+    return;
+  }
+  if (every_.images == 0) {
+    ::unlink(path(every_, ".ximg").c_str());
+    return;
+  }
+  describe(every_);
+  everies_.push_back(every_);
+}
+
 void Video::finish_file() noexcept {
   open_ = false;
   if (gone(file_.get())) {
@@ -373,6 +432,7 @@ void Video::describe(File& file) noexcept {
   about["number"] = file.number;
   about["restarts"] = file.restarts;
   about["kept"] = file.for_now ? "for now" : "yes";
+  if (file.every) about["rule"] = "every";  // one image so often, whatever the eye did; the same images may lie in another file too
   about["images"] = file.images;
   about["image_bytes"] = record_bytes_;
   about["bytes"] = file.images * record_bytes_;
@@ -385,7 +445,8 @@ void Video::describe(File& file) noexcept {
 }
 
 bool Video::whole() const noexcept {
-  return std::all_of(files_.begin(), files_.end(), [](const File& file) { return file.described; });
+  const auto described = [](const File& file) { return file.described; };
+  return std::all_of(files_.begin(), files_.end(), described) && std::all_of(everies_.begin(), everies_.end(), described);
 }
 
 /// Removes what was kept only for now and lies wholly before that place in the session.

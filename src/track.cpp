@@ -73,7 +73,11 @@ struct GoneOver {
   }
 };
 
-std::size_t bytes_of(const CameraFacts& facts) { return static_cast<std::size_t>(facts.width * facts.height); }
+/// An image as its camera sends it, and as the finder sees it: 8 bits a pixel.
+std::size_t bytes_of(const CameraFacts& facts) {
+  return pixel_bytes(static_cast<std::uint16_t>(facts.width), static_cast<std::uint16_t>(facts.height), facts.pixel_format);
+}
+std::size_t eight_of(const CameraFacts& facts) { return static_cast<std::size_t>(facts.width * facts.height); }
 
 }  // namespace
 
@@ -87,7 +91,8 @@ struct Tracker::Path {
                  static_cast<float>(um_per_px)),
           judge(tracked.judge, camera->facts().rate_hz),
           clock(camera->facts().image_delay),
-          newest(bytes_of(camera->facts())) {}
+          newest(bytes_of(camera->facts())),
+          eight(camera->facts().pixel_format == PixelFormat::mono8 ? 0 : eight_of(camera->facts())) {}
 
     const Eye eye;
     const std::unique_ptr<Camera> camera;
@@ -100,6 +105,7 @@ struct Tracker::Path {
 
     // From the receiving thread to the finding one, and from both to the pairing one.
     Newest newest;
+    std::vector<std::uint8_t> eight;  // the finding thread's: a deeper image as 8 bits a pixel. Empty for a camera of 8
     Queue<Came, kOnTheWay> came;
     Queue<Measured, kOnTheWay> measured;
     Wake for_finder, for_receiver;
@@ -323,12 +329,18 @@ void Tracker::Path::find(Side& side) noexcept {
     out.mid_ns = header.arrived_ns;  // when it came; `send` puts the middle in its place where it is known
     out.start = copy->start;
     out.barcode = header.barcode;
-    out.found = side.finder.find(copy->pixels);
+    // The finder sees 8 bits a pixel, each the highest of a deeper one's; the patches keep every bit.
+    std::span<const std::uint8_t> seen = copy->pixels;
+    if (!side.eight.empty()) {
+      to_eight(copy->pixels, header.format, header.bits, side.eight);
+      seen = side.eight;
+    }
+    out.found = side.finder.find(seen);
     out.sample = side.judge.judge(out.found, side.um_per_px, header.pulse);
     out.settings = copy->settings, out.recording = copy->recording;
     if (to) {
       out.header = header;
-      cut(out.patches, copy->pixels, header.width, header.height, out.found);
+      cut(out.patches, copy->pixels, header, out.found);
     }
     // In step, finding takes no time.
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
@@ -342,7 +354,7 @@ void Tracker::Path::find(Side& side) noexcept {
       if (to) to->not_noted();
     }
     for_pair.call();
-    if (options.look) options.look(header, copy->pixels, out.found, out.sample);
+    if (options.look) options.look(header, seen, out.found, out.sample);
   }
   side.finder_at.end();
   side.found_all.store(true, std::memory_order_release);

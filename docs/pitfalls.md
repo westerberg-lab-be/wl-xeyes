@@ -112,6 +112,9 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   had the filter: a file of settings says what should have been, and nobody can say afterward what was. *We:* the recording asks the
   hardware itself and writes its answer, null where it says nothing, never a copy of the settings; and an id for the optics that
   changes with any of them, in every sample.
+- **P48. Video kept only where the tracker saw trouble cannot show the trouble it missed.** A P4 found in the wrong place, believed and smooth,
+  leaves no image behind in condensed video, so nobody can look. *We:* condensed also keeps images that the clock and the pulse count alone
+  choose, the same for both eyes: one each 100 ms and 2 s of every minute, and the events say which are which.
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the

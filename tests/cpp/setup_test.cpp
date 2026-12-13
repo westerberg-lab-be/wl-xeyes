@@ -87,6 +87,18 @@ TEST(Setup, SaysWhatIsGivenUpAsTheDriveFills) {
   EXPECT_NE(why_not(camera + "[left]\nspace_warn_hours = 1").find("space_warn_hours"), std::string::npos) << "both eyes fill one drive";
 }
 
+/// PI 2026-12-13: one image every 100 ms and 2 s in each minute, both settings.
+TEST(Setup, SaysWhatCondensedVideoKeepsWhateverTheEyeDoes) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  EXPECT_EQ(loaded(camera).condensed, (Setup::Condensed{.every_ms = 100, .audit_s = 2, .audit_every_s = 60}));
+  EXPECT_EQ(loaded(camera + "condensed_every_ms = 50\ncondensed_audit_s = 1.5\ncondensed_audit_every_s = 30\n").condensed,
+            (Setup::Condensed{.every_ms = 50, .audit_s = 1.5, .audit_every_s = 30}));
+  EXPECT_EQ(loaded(camera + "condensed_every_ms = 0\ncondensed_audit_every_s = 0\ncondensed_audit_s = 5\n").condensed,
+            (Setup::Condensed{.every_ms = 0, .audit_s = 5, .audit_every_s = 0})) << "none of either";
+  EXPECT_NE(why_not(camera + "condensed_audit_s = 61").find("longer than condensed_audit_every_s"), std::string::npos);
+  EXPECT_NE(why_not(camera + "condensed_every_ms = -1").find("condensed_every_ms is not a number"), std::string::npos);
+}
+
 TEST(Setup, SaysHowOftenTheLabClockIsToldOf) {
   const std::string camera = "camera = \"" + kCamera + "\"\n";
   EXPECT_EQ(loaded(camera).lab_clock_every_s, 60);

@@ -29,9 +29,11 @@ inline Setup plain_setup(double rate_hz, int wide, int high) {
 /// Every number is made of the pulse, so that a test can say what a row must hold.
 class Feed {
  public:
-  Feed(Recorder& recorder, SteppedClock& clock, double rate_hz, int wide, int high)
+  /// Images of so many bits, laid out so: as the setup's cameras have them.
+  Feed(Recorder& recorder, SteppedClock& clock, double rate_hz, int wide, int high, PixelFormat format = PixelFormat::mono8, int bits = 8)
       : recorder_(recorder), clock_(clock), period_ns_(static_cast<std::int64_t>(1e9 / rate_hz)), wide_(wide), high_(high),
-        pixels_(static_cast<std::size_t>(wide * high)) {}
+        format_(format), bits_(static_cast<std::uint8_t>(bits)),
+        pixels_(pixel_bytes(static_cast<std::uint16_t>(wide), static_cast<std::uint16_t>(high), format)) {}
 
   Recorder::Counting counting{0, 1};
   /// The flags of the samples from now on: arrivals unless a test says otherwise.
@@ -128,6 +130,7 @@ class Feed {
     header.frame = 1000 + ++frames_[eye == Eye::right], header.pulse = pulse;
     header.camera_ns = at - 1'000'000'000, header.arrived_ns = at, header.exposure_ns = 950'000;
     header.width = static_cast<std::uint16_t>(wide_), header.height = static_cast<std::uint16_t>(high_);
+    header.bits = bits_, header.format = format_;
     pixels_[0] = static_cast<std::uint8_t>(pulse);
     const std::uint64_t place = recorder_.image(eye, header, pixels_);
     recorder_.came(eye, header, place, of);
@@ -138,6 +141,8 @@ class Feed {
   SteppedClock& clock_;
   const std::int64_t period_ns_;
   const int wide_, high_;
+  const PixelFormat format_;
+  const std::uint8_t bits_;
   std::vector<std::uint8_t> pixels_;
   std::uint64_t count_ = 0;
   int settled_ = 0;

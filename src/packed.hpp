@@ -13,7 +13,9 @@
 /// **Any bytes come back as they were**, whole records or not.
 namespace xeyes {
 
+/// A block's version: 0 holds raw video's records of version 1, 1 those of version 2. Bytes as they were are 0.
 inline constexpr std::uint16_t kPackedVersion = 0;
+inline constexpr std::uint16_t kPackedVersionDeep = 1;
 inline constexpr std::size_t kBlockImages = 32;
 /// The most a block holds, unpacked. A reader need never take more memory than this for one.
 inline constexpr std::size_t kMostInBlock = 128 << 20;
@@ -24,6 +26,24 @@ struct Sum {
   std::uint32_t crc32 = 0;
   bool operator==(const Sum&) const = default;
 };
+
+/// BLAKE3's 32-byte hash (its reference C implementation, portable code only), as lowercase hex: the sums in a session's `DONE`.
+class Blake3 {
+ public:
+  Blake3();
+  ~Blake3();
+  Blake3(const Blake3&) = delete;
+  Blake3& operator=(const Blake3&) = delete;
+  void add(std::span<const std::byte> bytes) noexcept;
+  std::string hex() const;
+
+ private:
+  struct State;
+  State* state_;
+};
+
+/// Called with each piece of a file as it is read, as it lies there: to hash what is stored while it is read back.
+using Tap = std::function<void(std::span<const std::byte>)>;
 
 /// Not a packed file, or not a whole one; or a file that could not be read (`error` is `errno`).
 struct PackError : std::runtime_error {
@@ -43,9 +63,9 @@ std::vector<std::byte> unpack_block(std::span<const std::byte> frame);
 /// `between` is called often, and may throw. Throws `PackError` if `from` cannot be read.
 Sum pack(int from, int threads, const std::function<void(std::span<const std::byte>)>& give, const std::function<void()>& between);
 /// The sum of what a packed file holds. Throws `PackError`.
-Sum unpacked_sum(int from, int threads, const std::function<void()>& between);
+Sum unpacked_sum(int from, int threads, const std::function<void()>& between, const Tap& stored = nullptr);
 /// The sum of a file as it is. Throws `PackError`.
-Sum plain_sum(int from, const std::function<void()>& between);
+Sum plain_sum(int from, const std::function<void()>& between, const Tap& stored = nullptr);
 
 /// Writes a packed file out as the raw video it was made from.
 void unpack(int from, int threads, const std::function<void(std::span<const std::byte>)>& give);

@@ -18,10 +18,11 @@ try:  # Python 3.14 has it
 except ModuleNotFoundError:
     from backports import zstd
 
-FORMAT_VERSION = 0
+FORMAT_VERSION = 0  #: of a block of raw video's records of version 1, and of bytes as they were
+FORMAT_VERSION_DEEP = 1  #: of a block of records of version 2
 _MAGIC = b"XIMZ"
 _HEAD = struct.Struct("<4s4HI")
-_IMAGE_HEADER_BYTES = 48
+_IMAGE_HEADER_BYTES = {FORMAT_VERSION: 48, FORMAT_VERSION_DEEP: 72}
 
 
 class Damaged(FormatError):
@@ -42,15 +43,17 @@ def _block(file, head: bytes, path: str | Path) -> bytes:
     if len(head) < _HEAD.size:
         raise Damaged(f"{path}: cut short")
     magic, version, images, width, height, size = _HEAD.unpack(head)
-    if magic != _MAGIC or version != FORMAT_VERSION:
-        raise Damaged(f"{path}: no packed video of version {FORMAT_VERSION}")
-    if not images:
+    if magic != _MAGIC or version not in _IMAGE_HEADER_BYTES:
+        raise Damaged(f"{path}: no packed video of version {FORMAT_VERSION} or {FORMAT_VERSION_DEEP}")
+    if not images and version == FORMAT_VERSION:
         return _exactly(file, size, path)
-    pixels = width * height
-    if size != images * (_IMAGE_HEADER_BYTES + pixels):
+    header = _IMAGE_HEADER_BYTES[version]
+    # Version 0: a byte a pixel. Version 1: what is left of each record after its header, all alike, bytes and not pixels.
+    pixels = width * height if version == FORMAT_VERSION else size // max(images, 1) - header
+    if not images or pixels <= 0 or size != images * (header + pixels):
         raise Damaged(f"{path}: a block that does not add up")
-    out = np.empty(images, dtype=[("header", f"V{_IMAGE_HEADER_BYTES}"), ("pixels", "u1", (pixels,))])
-    out["header"] = np.frombuffer(_exactly(file, images * _IMAGE_HEADER_BYTES, path), f"V{_IMAGE_HEADER_BYTES}")
+    out = np.empty(images, dtype=[("header", f"V{header}"), ("pixels", "u1", (pixels,))])
+    out["header"] = np.frombuffer(_exactly(file, images * header, path), f"V{header}")
     common = np.frombuffer(_exactly(file, pixels, path), "u1")
     out["pixels"] = np.frombuffer(_exactly(file, images * pixels, path), "u1").reshape(images, pixels) + common  # modulo 256
     return out.tobytes()

@@ -1,13 +1,13 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "34d7819c30bf21b2",
+ "recording": "c2018fe0b66abf6e",
  "session": "example-killed",
  "number": 2,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "73308d1dd4bba2f5b9b8b29d364b29d13c606aaa",
+  "commit": "b1717d5d269614970a0c55b00b9356e1b67291e8",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",
@@ -156,7 +156,11 @@
     "clock": null,
     "means": "24 rows of 24 pixels around P4 as found"
    }
-  ]
+  ],
+  "bits": {
+   "left": 8,
+   "right": 8
+  }
  },
  "closed": {
   "lab_ns": 1797000003298000000,

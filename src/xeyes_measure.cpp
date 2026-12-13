@@ -361,7 +361,8 @@ int write(double seconds, const std::string& settings, const std::array<std::str
                setup.eyes[k].judge};
   }
   const auto& camera = setup.eyes[0].camera;
-  const std::size_t record = xeyes::kImageHeaderBytes + static_cast<std::size_t>(camera.width * camera.height);
+  const std::size_t record =
+      xeyes::kImageHeaderBytes + xeyes::pixel_bytes(static_cast<std::uint16_t>(camera.width), static_cast<std::uint16_t>(camera.height), camera.pixel_format);
   xeyes::RecordLimits limits;
   limits.minute_s = file_seconds;
   xeyes::Recorder recorder({session, "storage", storage, "written"}, setup, xeyes::Keep::full, limits);

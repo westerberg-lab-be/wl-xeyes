@@ -1,0 +1,57 @@
+{
+ "format": 2,
+ "pixel": "(37 x + 11 y + 50 n) mod 2^bits, n the image's place from 0",
+ "images": [
+  {
+   "eye": 0,
+   "barcode": 0,
+   "frame": 80001,
+   "pulse": 220456,
+   "camera_ns": -7000000,
+   "exposure_ns": 850000,
+   "width": 21,
+   "height": 5,
+   "arrived_ns": 887654321000,
+   "bits": 10,
+   "pixel_format": "mono10p",
+   "lines": 5,
+   "lines_read": 7,
+   "triggers": 70000,
+   "gain_mdb": -1500
+  },
+  {
+   "eye": 0,
+   "barcode": 1,
+   "frame": 80002,
+   "pulse": 220457,
+   "camera_ns": -6000000,
+   "exposure_ns": 850000,
+   "width": 21,
+   "height": 5,
+   "arrived_ns": 888654321042,
+   "bits": 10,
+   "pixel_format": "mono10p",
+   "lines": 4,
+   "lines_read": 7,
+   "triggers": 70001,
+   "gain_mdb": -1250
+  },
+  {
+   "eye": 0,
+   "barcode": 2,
+   "frame": 80004,
+   "pulse": 220459,
+   "camera_ns": -5000000,
+   "exposure_ns": 850000,
+   "width": 21,
+   "height": 5,
+   "arrived_ns": 0,
+   "bits": 10,
+   "pixel_format": "mono10p",
+   "lines": 7,
+   "lines_read": 7,
+   "triggers": 18446744073709551615,
+   "gain_mdb": -2147483648
+  }
+ ]
+}

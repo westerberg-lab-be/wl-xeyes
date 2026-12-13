@@ -60,6 +60,40 @@ Bytes video(std::size_t images, int wide, int high, unsigned seed = 1) {
   return out;
 }
 
+/// The same images as raw video's version 1 wrote them: 48 bytes of header, of which all is as version 2 has it but the version.
+Bytes as_version_1(const Bytes& video, int wide, int high) {
+  const std::size_t pixels = static_cast<std::size_t>(wide * high);
+  Bytes out;
+  for (std::size_t at = 0; at + kImageHeaderBytes + pixels <= video.size(); at += kImageHeaderBytes + pixels) {
+    out.insert(out.end(), video.begin() + static_cast<std::ptrdiff_t>(at), video.begin() + static_cast<std::ptrdiff_t>(at + kImageHeaderBytesV1));
+    out[out.size() - kImageHeaderBytesV1 + 4] = std::byte{1};
+    out.insert(out.end(), video.begin() + static_cast<std::ptrdiff_t>(at + kImageHeaderBytes),
+               video.begin() + static_cast<std::ptrdiff_t>(at + kImageHeaderBytes + pixels));
+  }
+  return out;
+}
+
+/// Images of 10 bits a pixel, packed: noise on a ramp.
+Bytes deep_video(std::size_t images, int wide, int high, unsigned seed = 1) {
+  std::mt19937 random(seed);
+  Bytes out;
+  std::vector<std::uint16_t> values(static_cast<std::size_t>(wide * high));
+  std::vector<std::uint8_t> laid(pixel_bytes(static_cast<std::uint16_t>(wide), static_cast<std::uint16_t>(high), PixelFormat::mono10p));
+  for (std::size_t k = 0; k < images; ++k) {
+    ImageHeader header;
+    header.frame = k, header.pulse = k + 7, header.camera_ns = static_cast<std::int64_t>(random());
+    header.width = static_cast<std::uint16_t>(wide), header.height = static_cast<std::uint16_t>(high);
+    header.bits = 10, header.format = PixelFormat::mono10p;
+    std::array<std::byte, kImageHeaderBytes> head;
+    pack(header, head);
+    out.insert(out.end(), head.begin(), head.end());
+    for (std::size_t p = 0; p < values.size(); ++p) values[p] = static_cast<std::uint16_t>((240 + p % 360 + random() % 28) & 0x3FF);
+    lay_out(values, PixelFormat::mono10p, laid);
+    for (const std::uint8_t b : laid) out.push_back(static_cast<std::byte>(b));
+  }
+  return out;
+}
+
 Bytes joined(Bytes a, const Bytes& b) {
   a.insert(a.end(), b.begin(), b.end());
   return a;
@@ -101,6 +135,11 @@ TEST(Packed, any_bytes_come_back_as_they_were) {
       {"as many pixels, another shape", joined(video(10, 40, 30), video(10, 30, 40))},
       {"garbage after images", joined(video(10, 40, 30), noise)},
       {"no video at all", noise},
+      {"version 1", as_version_1(whole, 40, 30)},
+      {"version 1, then 2", joined(as_version_1(video(40, 40, 30), 40, 30), video(40, 40, 30))},
+      {"10 bits packed", deep_video(70, 40, 30)},
+      {"8 bits, then 10", joined(video(40, 40, 30), deep_video(40, 40, 30))},
+      {"10 bits of an odd size", deep_video(40, 41, 31)},
   };
   for (const auto& [name, bytes] : all) {
     for (const int threads : {1, 3}) {
@@ -143,7 +182,7 @@ TEST(Packed, no_changed_bit_and_no_cut_goes_unseen) {
 
 TEST(Packed, a_block_that_says_more_than_it_holds_is_refused) {
   const Bytes good = unpack_block(pack_block(video(3, 8, 8)));
-  EXPECT_EQ(good.size(), 3 * (48 + 64U));
+  EXPECT_EQ(good.size(), 3 * (72 + 64U));
   EXPECT_THROW(unpack_block(Bytes(100)), PackError);
   EXPECT_THROW(unpack_block({}), PackError);
 }
@@ -243,6 +282,24 @@ TEST(Space, the_hours_left_are_what_fits_before_video_stops) {
   EXPECT_EQ(two.calls_for(Keep::full), SpaceState::no_patches) << "before one would be cut";
 }
 
+/// Condensed keeps one image in so many and a stretch each minute besides what it keeps near losses (PI 2026-12-13), and the hours
+/// left say so: 1000 images a second, one every 100 ms and 2 s a minute, are 1/100 + 1/30 of full video more.
+TEST(Space, condensed_counts_what_it_keeps_whatever_the_eye_does) {
+  xeyes::Setup setup = plain_setup(1000, 32, 32);
+  const Space::Needs needs = needs_of(setup, {});
+  EXPECT_NEAR(needs.condensed_more, 0.01 + 2.0 / 60, 1e-12);
+  Space space{.needs = needs, .limits = {}, .storage_bytes = 1e13, .session_bytes = 1e13};
+  EXPECT_NEAR(space.condensed_share(), 0.21 + 0.01 + 2.0 / 60, 1e-12);
+  Space without = space;
+  without.needs.condensed_more = 0;
+  EXPECT_LT(space.hours_left(Keep::condensed), without.hours_left(Keep::condensed));
+  setup.condensed = {.every_ms = 0, .audit_s = 2, .audit_every_s = 0};
+  EXPECT_EQ(needs_of(setup, {}).condensed_more, 0);
+  setup.condensed = {.every_ms = 0.1, .audit_s = 60, .audit_every_s = 60};
+  space.needs = needs_of(setup, {});
+  EXPECT_EQ(space.condensed_share(), 1) << "never more than full";
+}
+
 TEST(Space, the_least_is_given_up_first) {
   std::vector<SpaceState> states;
   for (double bytes = 8000 * kGb; bytes > 0; bytes -= 0.5 * kGb) {
@@ -289,7 +346,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
   Feed feed(recorder, clock, 1000, 32, 32);
   const Space::Needs needs = recorder.space().needs;
-  EXPECT_EQ(needs.video, 2'144'000.0);
+  EXPECT_EQ(needs.video, 2'192'000.0);  // (72 + 32 x 32) x 2 x 1000
   EXPECT_EQ(needs.patches, 2'344'000.0);
   EXPECT_EQ(needs.rows, 440'000.0);
   EXPECT_TRUE(needs.one_drive);

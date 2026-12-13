@@ -19,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -171,9 +172,27 @@ testing::AssertionResult holds(const std::string& text, const std::string& part)
 // The record -------------------------------------------------------------------------------------------
 
 /// Written out from the contract's table, a different byte everywhere one can be.
-const ImageHeader kHeader{Eye::right,      live::Barcode::unknown, 0x1112131415161718, 0x2122232425262728, -2,
-                          0x41424344,      0x5152,                 0x6162,             0x7172737475767778};
-constexpr std::array<std::uint8_t, 48> kHeaderBytes{
+ImageHeader written() {
+  ImageHeader h{Eye::right,      live::Barcode::unknown, 0x1112131415161718, 0x2122232425262728, -2,
+                0x41424344,      0x5152,                 0x6162,             0x7172737475767778};
+  h.bits = 12, h.format = PixelFormat::mono16, h.lines = 0x8182, h.lines_read = 0x9192, h.triggers = 0xA1A2A3A4A5A6A7A8,
+  h.gain_mdb = -0x0B0C0D0E;
+  return h;
+}
+const ImageHeader kHeader = written();
+constexpr std::array<std::uint8_t, 72> kHeaderBytes{
+    'X',  'I',  'M',  'G',  2,    0,    1,    2,     // magic, version, eye, barcode
+    0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,  // frame
+    0x28, 0x27, 0x26, 0x25, 0x24, 0x23, 0x22, 0x21,  // pulse
+    0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,  // camera_ns
+    0x44, 0x43, 0x42, 0x41, 0x52, 0x51, 0x62, 0x61,  // exposure_ns, width, height
+    0x78, 0x77, 0x76, 0x75, 0x74, 0x73, 0x72, 0x71,  // arrived_ns
+    12,   3,    0x82, 0x81, 0x92, 0x91, 0,    0,     // bits, pixel_format, lines, lines_read, reserved
+    0xA8, 0xA7, 0xA6, 0xA5, 0xA4, 0xA3, 0xA2, 0xA1,  // triggers
+    0xF2, 0xF2, 0xF3, 0xF4, 0,    0,    0,    0,     // gain_mdb, reserved
+};
+/// Version 1, as it was written until 2026-12-13: 48 bytes, one byte a pixel.
+constexpr std::array<std::uint8_t, 48> kHeaderBytesV1{
     'X',  'I',  'M',  'G',  1,    0,    1,    2,     // magic, version, eye, barcode
     0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,  // frame
     0x28, 0x27, 0x26, 0x25, 0x24, 0x23, 0x22, 0x21,  // pulse
@@ -183,19 +202,32 @@ constexpr std::array<std::uint8_t, 48> kHeaderBytes{
 };
 
 TEST(ImageRecord, EachFieldIsWhereTheContractPutsIt) {
-  std::array<std::byte, 48> out;
-  ASSERT_EQ(pack(kHeader, out), 48U);
-  EXPECT_EQ((std::bit_cast<std::array<std::uint8_t, 48>>(out)), kHeaderBytes);
+  std::array<std::byte, 72> out;
+  ASSERT_EQ(pack(kHeader, out), 72U);
+  EXPECT_EQ((std::bit_cast<std::array<std::uint8_t, 72>>(out)), kHeaderBytes);
+  EXPECT_EQ(image_header_bytes(out), 72U);
   const auto read = unpack_image_header(out);
   ASSERT_TRUE(read);
   EXPECT_EQ(*read, kHeader);
 }
 
+TEST(ImageRecord, AVersionOneRecordStillReads) {
+  const auto bytes = std::bit_cast<std::array<std::byte, 48>>(kHeaderBytesV1);
+  EXPECT_EQ(image_header_bytes(bytes), 48U);
+  const auto read = unpack_image_header(bytes);
+  ASSERT_TRUE(read);
+  ImageHeader was = kHeader;  // all that version 1 had, and 8 bits with nothing known of the rest
+  was.bits = 8, was.format = PixelFormat::mono8, was.lines = was.lines_read = 0, was.triggers = kTriggersUnknown, was.gain_mdb = kGainUnknown;
+  EXPECT_EQ(*read, was);
+  EXPECT_EQ(pixel_bytes(*read), std::size_t{0x5152} * 0x6162);
+}
+
 TEST(ImageRecord, WhatTheContractForbidsIsRefusedBothWays) {
-  const auto bytes = std::bit_cast<std::array<std::byte, 48>>(kHeaderBytes);
+  const auto bytes = std::bit_cast<std::array<std::byte, 72>>(kHeaderBytes);
+  EXPECT_FALSE(unpack_image_header(std::span(bytes).first(71)));
   EXPECT_FALSE(unpack_image_header(std::span(bytes).first(47)));
-  for (const auto& [at, value] : std::vector<std::pair<int, int>>{{0, 'Y'}, {3, 'H'}, {4, 2}, {4, 0}, {5, 1},
-                                                                  {6, 2},   {6, 255}, {7, 3}}) {
+  for (const auto& [at, value] : std::vector<std::pair<int, int>>{{0, 'Y'}, {3, 'H'}, {4, 3}, {4, 0}, {5, 1}, {6, 2}, {6, 255}, {7, 3},
+                                                                  {48, 8}, {48, 14}, {49, 4}, {49, 0}}) {
     auto bad = bytes;
     bad[at] = static_cast<std::byte>(value);
     EXPECT_FALSE(unpack_image_header(bad)) << "byte " << at << " as " << value;
@@ -206,17 +238,71 @@ TEST(ImageRecord, WhatTheContractForbidsIsRefusedBothWays) {
     EXPECT_FALSE(unpack_image_header(bad)) << "byte " << at;
   }
 
-  std::array<std::byte, 48> out{};
+  std::array<std::byte, 72> out{};
   const auto refused = [&](auto change) {
     ImageHeader h = kHeader;
     change(h);
-    return pack(h, out) == 0 && out == std::array<std::byte, 48>{};
+    return pack(h, out) == 0 && out == std::array<std::byte, 72>{};
   };
   EXPECT_TRUE(refused([](ImageHeader& h) { h.eye = Eye::not_stated; }));
   EXPECT_TRUE(refused([](ImageHeader& h) { h.barcode = static_cast<live::Barcode>(3); }));
   EXPECT_TRUE(refused([](ImageHeader& h) { h.width = 0; }));
   EXPECT_TRUE(refused([](ImageHeader& h) { h.height = 0; }));
-  EXPECT_EQ(pack(kHeader, std::span(out).first(47)), 0U);
+  EXPECT_TRUE(refused([](ImageHeader& h) { h.bits = 8; }));  // not in 16-bit words
+  EXPECT_TRUE(refused([](ImageHeader& h) { h.format = PixelFormat::mono10p; }));  // 12 bits are not 10
+  EXPECT_TRUE(refused([](ImageHeader& h) { h.format = static_cast<PixelFormat>(4); }));
+  EXPECT_EQ(pack(kHeader, std::span(out).first(71)), 0U);
+}
+
+TEST(ImageRecord, EachFormatTakesTheBytesTheContractSays) {
+  EXPECT_EQ(pixel_bytes(800, 620, PixelFormat::mono8), 496'000U);
+  EXPECT_EQ(pixel_bytes(800, 620, PixelFormat::mono10p), 620'000U);
+  EXPECT_EQ(pixel_bytes(800, 620, PixelFormat::mono12p), 744'000U);
+  EXPECT_EQ(pixel_bytes(800, 620, PixelFormat::mono16), 992'000U);
+  EXPECT_EQ(pixel_bytes(3, 1, PixelFormat::mono10p), 4U);  // 30 bits, and the last byte's two highest are 0
+  EXPECT_EQ(pixel_bytes(1, 1, PixelFormat::mono12p), 2U);
+  for (const auto& [name, format] : std::vector<std::pair<std::string, PixelFormat>>{
+           {"mono8", PixelFormat::mono8}, {"mono10p", PixelFormat::mono10p}, {"mono12p", PixelFormat::mono12p}, {"mono16", PixelFormat::mono16}}) {
+    EXPECT_EQ(pixel_format_named(name), format);
+    EXPECT_EQ(name_of(format), name);
+  }
+  EXPECT_FALSE(pixel_format_named("Mono10p"));
+}
+
+/// Pixel k's bit j is bit 10k + j of one string, and that string's bit i is bit i % 8 of byte i / 8: written out by hand.
+TEST(ImageRecord, TenBitsPackedAsTheContractLaysThemOut) {
+  const std::vector<std::uint16_t> values{0x3FF, 0x001, 0x200, 0x155, 0x0AA};
+  const std::array<std::uint8_t, 7> bytes{
+      0xFF,         // pixel 0's low 8
+      0x03 | 0x04,  // pixel 0's 2 high, pixel 1's low 6 (1 at bit 2)
+      0x00,         // pixel 1's high 4 and pixel 2's low 4
+      0x20 | 0x40,  // pixel 2's high 6 (bit 9 of it at bit 5), pixel 3's low 2 (01 at bits 6, 7)
+      0x55,         // pixel 3's high 8: 0x155 >> 2
+      0xAA,         // pixel 4's low 8
+      0x00};        // its high 2, and 6 bits that are 0
+  std::vector<std::uint8_t> out(pixel_bytes(5, 1, PixelFormat::mono10p));
+  ASSERT_EQ(out.size(), bytes.size());
+  lay_out(values, PixelFormat::mono10p, out);
+  EXPECT_EQ(std::vector<std::uint8_t>(bytes.begin(), bytes.end()), out);
+  for (std::size_t k = 0; k < values.size(); ++k) EXPECT_EQ(pixel_value(out, PixelFormat::mono10p, k), values[k]) << k;
+}
+
+/// Every value of every format, laid out and read back bit for bit; and its highest 8 as the finder sees them.
+TEST(ImageRecord, DeeperPixelsComeBackBitForBit) {
+  for (const auto& [format, bits] : std::vector<std::pair<PixelFormat, int>>{
+           {PixelFormat::mono10p, 10}, {PixelFormat::mono12p, 12}, {PixelFormat::mono16, 10}, {PixelFormat::mono16, 12}, {PixelFormat::mono16, 16}}) {
+    const std::uint16_t width = 103, height = 41;  // not a multiple of 2 or 4: the last group is cut
+    std::vector<std::uint16_t> values(std::size_t{width} * height);
+    for (std::size_t k = 0; k < values.size(); ++k) values[k] = static_cast<std::uint16_t>((k * 2654435761U >> 7) & ((1U << bits) - 1));
+    std::vector<std::uint8_t> laid(pixel_bytes(width, height, format));
+    lay_out(values, format, laid);
+    std::vector<std::uint8_t> eight(values.size());
+    to_eight(laid, format, static_cast<std::uint8_t>(bits), eight);
+    for (std::size_t k = 0; k < values.size(); ++k) {
+      ASSERT_EQ(pixel_value(laid, format, k), values[k]) << name_of(format) << " pixel " << k;
+      ASSERT_EQ(eight[k], values[k] >> (bits - 8)) << name_of(format) << " pixel " << k;
+    }
+  }
 }
 
 // All three back ends ----------------------------------------------------------------------------------
@@ -991,6 +1077,52 @@ TEST(CameraFile, AnImagesWayHereIsStatedOnceItIsMeasured) {
   EXPECT_EQ(load_camera(folder / "camera.toml").image_delay, (ImageDelay{0, 1'150'000}));
   for (const char* bad : {"1.1", "[1.1]", "[1, 2, 3]", "[1.2, 1.1]", "[-0.1, 1.1]", "[nan, 1]", "[1, 1000]", "[\"1\", \"2\"]", "[true, 2]"}) {
     EXPECT_TRUE(holds(changed("bits = 8", std::string("bits = 8\nimage_delay_ms = ") + bad), "image_delay_ms is not two numbers of ms")) << bad;
+  }
+}
+
+/// Set by camera (PI 2026-12-13): 8 bits unless the file says more, and then how they are laid out.
+TEST(CameraFile, SaysHowDeepItsPixelsAreAndHowTheyAreLaidOut) {
+  EXPECT_EQ(load_camera(kExample).pixel_format, PixelFormat::mono8);
+  const Folder folder;
+  for (const auto& [bits, name, format] : std::vector<std::tuple<int, std::string, PixelFormat>>{
+           {10, "mono10p", PixelFormat::mono10p}, {12, "mono12p", PixelFormat::mono12p}, {10, "mono16", PixelFormat::mono16}, {16, "mono16", PixelFormat::mono16}}) {
+    std::string text = text_of(kExample);
+    text.replace(text.find("bits = 8"), 8, "bits = " + std::to_string(bits) + "\npixel_format = \"" + name + "\"");
+    std::ofstream(folder / "camera.toml") << text;
+    const CameraFacts facts = load_camera(folder / "camera.toml");
+    EXPECT_EQ(facts.bits, bits);
+    EXPECT_EQ(facts.pixel_format, format);
+  }
+  EXPECT_TRUE(holds(changed("bits = 8", "bits = 10"), "bits")) << "10 bits in one byte each";
+  EXPECT_TRUE(holds(changed("bits = 8", "bits = 10\npixel_format = \"mono12p\""), "mono12p"));
+  EXPECT_TRUE(holds(changed("bits = 8", "bits = 8\npixel_format = \"Mono10p\""), "pixel_format"));
+  EXPECT_TRUE(holds(changed("bits = 8", "bits = 8\npixel_format = 10"), "pixel_format"));
+}
+
+/// The simulated camera sends the pictures it was given, drawn in 8 bits, as deep as it is set: each value the highest bits, and
+/// the finder, which sees those, sees what it saw at 8.
+TEST(SimCamera, SendsEachPixelFormatAndTheFinderSeesTheSamePicture) {
+  for (const auto& [bits, format] : std::vector<std::pair<int, PixelFormat>>{
+           {8, PixelFormat::mono8}, {10, PixelFormat::mono10p}, {12, PixelFormat::mono12p}, {16, PixelFormat::mono16}}) {
+    CameraFacts deep = facts();
+    deep.bits = bits, deep.pixel_format = format;
+    SteppedClock clock(0);
+    SimCamera camera(deep, pictures(3), 1000, {}, clock);
+    camera.open();
+    camera.arm();
+    for (std::uint64_t n = 0; n < 3; ++n) {
+      const Next next = camera.next(kLong);
+      const auto* image = std::get_if<Image>(&next);
+      ASSERT_TRUE(image) << bits;
+      EXPECT_EQ(image->header.bits, bits);
+      EXPECT_EQ(image->header.format, format);
+      EXPECT_NE(image->header.triggers, kTriggersUnknown) << "a simulated camera counts its triggers";
+      EXPECT_EQ(image->header.gain_mdb, 0);
+      ASSERT_EQ(image->pixels.size(), pixel_bytes(image->header));
+      std::vector<std::uint8_t> seen(64 * 48);
+      to_eight(image->pixels, format, static_cast<std::uint8_t>(bits), seen);
+      EXPECT_EQ(seen, picture(n)) << bits;
+    }
   }
 }
 

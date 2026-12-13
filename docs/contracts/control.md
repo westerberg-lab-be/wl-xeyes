@@ -75,7 +75,8 @@ in `state` is what is kept now, whoever decided it: "full", "condensed" or "stop
 
 **`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
 the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xeyes-files.md`). Left out or false, another
-`open` of the same session may follow. What the copy tool does with a session that never says so is Task 12b's to settle.
+`open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xeyes-copy --session` of it copies what it can, says
+that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.

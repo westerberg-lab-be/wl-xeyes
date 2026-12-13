@@ -158,8 +158,8 @@ class RowsTell {
   virtual void write(Open& open) = 0;
   /// At that place in the session an eye has no good signal.
   virtual void lost(std::int64_t at) = 0;
-  /// Everything up to that place has been told.
-  virtual void upto(std::int64_t at) = 0;
+  /// Everything up to that place has been told; its row is of the lab's clock's time `lab_ns`, if it has one.
+  virtual void upto(std::int64_t at, std::uint64_t pulse, std::optional<std::int64_t> lab_ns) = 0;
   virtual void new_run(std::uint32_t run, std::uint64_t pulse, const char* why) = 0;
   /// These pulses of `run` get no row.
   virtual void absent(std::uint32_t run, std::uint64_t first, std::uint64_t last) = 0;
@@ -237,7 +237,7 @@ class Rows {
     for (; told_ < pulse; ++told_) tell_.lost(place(told_));  // no sample: both passed over, or none came
     if (!all_good(s.sample.left) || !all_good(s.sample.right)) tell_.lost(place(pulse));
     told_ = std::max(told_, pulse + 1);
-    tell_.upto(place(pulse));
+    tell_.upto(place(pulse), pulse, row.lab.ns);
     return true;
   }
 
@@ -334,7 +334,7 @@ class Rows {
     if (told_ <= row.pulse) {
       tell_.lost(place(row.pulse));
       told_ = row.pulse + 1;
-      tell_.upto(place(row.pulse));
+      tell_.upto(place(row.pulse), row.pulse, row.lab.ns != 0 ? std::optional(row.lab.ns) : std::nullopt);
     }
     tell_.write(open);
     wrote_ = true;
@@ -426,15 +426,31 @@ bool together(const fs::path& one, const fs::path& other) {
 
 // Which images are kept -----------------------------------------------------------------------------------
 
-/// Full: every one. Condensed: the first part, the last, and what lies near a blink or a lost stretch. The rest
-/// is written too, but only for now, since nobody knows yet when the session ends.
+/// Full: every one. Condensed: the first part, the last, and what lies near a blink or a lost stretch; and besides, whatever
+/// the eye does, one image so often and a stretch of all once a minute (`Setup::Condensed`). The rest is written too, but
+/// only for now, since nobody knows yet when the session ends.
+///
+/// **Neither of the last two is chosen by anything the tracker sees**, and both are the same pulses for both eyes: each is
+/// a place in the session, which the rows give both eyes alike. The one so often is each place that is a whole number of
+/// its period; the stretch begins at the first row in the first `audit_s` of each `audit_every_s` of the lab's clock whose
+/// sample came. Deciding either is arithmetic on what is there already: nothing is allocated.
 class Keeper {
  public:
-  Keeper(double rate_hz, const RecordLimits& limits, bool condensed, std::array<Video*, 2> videos)
+  Keeper(double rate_hz, const RecordLimits& limits, const Setup::Condensed& rules, bool condensed, std::array<Video*, 2> videos)
       : start_(static_cast<std::int64_t>(Rows::pulses(limits.start_s, rate_hz))),
         around_(static_cast<std::int64_t>(Rows::pulses(limits.around_s, rate_hz))),
+        every_(every_pulses(rules, rate_hz)),
+        audit_(rules.audit_every_s > 0 ? static_cast<std::int64_t>(Rows::pulses(rules.audit_s, rate_hz)) : 0),
+        audit_ns_(static_cast<std::int64_t>(std::llround(rules.audit_s * 1e9))),
+        audit_every_ns_(static_cast<std::int64_t>(std::llround(rules.audit_every_s * 1e9))),
         condensed_(condensed),
         videos_(videos) {}
+
+  /// The period of the images kept whatever the eye does, in pulses; 0 none.
+  static std::int64_t every_pulses(const Setup::Condensed& rules, double rate_hz) {
+    if (!(rules.every_ms > 0)) return 0;
+    return std::max<std::int64_t>(1, std::llround(rules.every_ms / 1000 * rate_hz));
+  }
 
   void image(Eye eye, std::uint64_t place, std::int64_t at, std::uint32_t restarts, bool placed) {
     if (place == Recorder::kNoPlace) return;
@@ -449,10 +465,13 @@ class Keeper {
     image(eye, place, near.at, near.restarts, false);
   }
   void lost(std::int64_t at) { lost_.insert(std::upper_bound(lost_.begin(), lost_.end(), at), at); }
-  void upto(std::int64_t at) {
+  /// Whether a stretch kept for an audit begins at this place.
+  bool upto(std::int64_t at, std::optional<std::int64_t> lab_ns) {
+    const bool begun = audit(at, lab_ns);
     decide(at - around_);
     // Nothing behind this can matter to an image still to come.
     while (!lost_.empty() && lost_.front() < at - 4 * around_ - static_cast<std::int64_t>(kLatest)) lost_.pop_front();
+    return begun;
   }
   bool condensed() const noexcept { return condensed_; }
   void condense() noexcept { condensed_ = true; }
@@ -468,32 +487,54 @@ class Keeper {
     if (stopped_) at = stopped_at_;
     for (std::size_t k = 0; k < 2; ++k) videos_[k]->end({!stopped_, false, newest_[k].restarts, newest_[k].at, false}, at);
   }
+  std::int64_t audit_places() const noexcept { return audit_; }
+  std::int64_t every() const noexcept { return every_; }
 
  private:
   struct Waiting {
     std::uint64_t place;
     Fate fate;
   };
+  bool audit(std::int64_t at, std::optional<std::int64_t> lab) {
+    if (!lab || !condensed_ || stopped_ || audit_ == 0 || at < audits_[0].to) return false;
+    const std::int64_t lab_ns = *lab;
+    const std::int64_t minute = lab_ns / audit_every_ns_ - (lab_ns % audit_every_ns_ < 0 ? 1 : 0);
+    if (lab_ns - minute * audit_every_ns_ >= audit_ns_ || minute == minute_) return false;
+    minute_ = minute;
+    audits_[1] = audits_[0];  // an image that comes late may still belong to the one before
+    audits_[0] = {at, at + audit_};
+    return true;
+  }
+  bool audited(std::int64_t at) const noexcept {
+    return std::any_of(audits_.begin(), audits_.end(), [&](const Stretch& s) { return at >= s.from && at < s.to; });
+  }
   void decide(std::int64_t to) {
     for (std::size_t k = 0; k < 2; ++k) {
       while (!waiting_[k].empty() && waiting_[k].front().fate.at <= to) {
         Waiting& one = waiting_[k].front();
         const std::int64_t at = one.fate.at;
         const auto near = std::lower_bound(lost_.begin(), lost_.end(), at - around_);
-        one.fate.for_now = at >= start_ && (near == lost_.end() || *near > at + around_);
+        one.fate.for_now = at >= start_ && (near == lost_.end() || *near > at + around_) && !(one.fate.placed && audited(at));
+        // Kept besides the rest, and in files of their own: those kept only for now stay whole.
+        one.fate.every = one.fate.for_now && one.fate.placed && every_ > 0 && at % every_ == 0;
         videos_[k]->decide(one.place, one.fate);
         waiting_[k].pop_front();
       }
     }
   }
 
-  const std::int64_t start_, around_;
+  struct Stretch {
+    std::int64_t from = 0, to = 0;  // places in the session; `to` the first after it
+  };
+  const std::int64_t start_, around_, every_, audit_, audit_ns_, audit_every_ns_;
   bool condensed_, stopped_ = false;
   std::int64_t stopped_at_ = 0;
   std::array<Video*, 2> videos_;
   std::array<Fate, 2> newest_{};
   std::array<std::deque<Waiting>, 2> waiting_;
   std::deque<std::int64_t> lost_;  // places in the session, rising
+  std::array<Stretch, 2> audits_{};  // the newest first
+  std::int64_t minute_ = std::numeric_limits<std::int64_t>::min();  // of the lab's clock, of the newest stretch
 };
 
 // What live.json says --------------------------------------------------------------------------------------
@@ -545,7 +586,7 @@ Json described(const std::string& file) {
 Json camera_of(const CameraFacts& c) {
   const auto& delay = c.image_delay;
   return {{"name", c.name}, {"width_px", c.width}, {"height_px", c.height}, {"pixel_um", c.pixel_um},
-          {"um_per_px", c.um_per_px}, {"rate_hz", c.rate_hz}, {"exposure_ms", c.exposure_ms}, {"bits", c.bits},
+          {"um_per_px", c.um_per_px}, {"rate_hz", c.rate_hz}, {"exposure_ms", c.exposure_ms}, {"bits", c.bits}, {"pixel_format", name_of(c.pixel_format)},
           {"read_noise_e", c.read_noise_e}, {"well_e", c.well_e}, {"dn_per_e", c.dn_per_e}, {"qe_850", c.qe_850},
           {"camera_below_deg", c.camera_below_deg}, {"lamp_below_deg", c.lamp_below_deg},
           {"image_delay_ms", delay ? Json{static_cast<double>(delay->least_ns) / 1e6, static_cast<double>(delay->most_ns) / 1e6} : Json(nullptr)}};
@@ -726,9 +767,10 @@ std::uint32_t next_recording(const Places& places) {
   }
 }
 
-void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept {
+void cut(Patches& out, std::span<const std::uint8_t> pixels, const ImageHeader& header, const Found& found) noexcept {
   out.p1.at = out.p4.at = {-1, -1};
-  if (width < kPatch || height < kPatch || pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
+  const int width = header.width, height = header.height;
+  if (width < kPatch || height < kPatch || pixels.size() != pixel_bytes(header)) return;
   for (const auto& [patch, at] : {std::pair{&out.p1, &found.p1}, {&out.p4, &found.p4}}) {
     const auto [x, y] = *at;
     if (!(x >= 0 && x < width && y >= 0 && y < height)) continue;
@@ -737,22 +779,43 @@ void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int heig
     const int top = std::clamp(static_cast<int>(std::lround(y)) - kPatch / 2, 0, height - kPatch);
     patch->at = {static_cast<std::int16_t>(left), static_cast<std::int16_t>(top)};
     for (int row = 0; row < kPatch; ++row) {
-      std::memcpy(patch->pixels.data() + row * kPatch, pixels.data() + static_cast<std::ptrdiff_t>(top + row) * width + left, kPatch);
+      const auto first = static_cast<std::size_t>(top + row) * static_cast<std::size_t>(width) + static_cast<std::size_t>(left);
+      for (std::size_t k = 0; k < kPatch; ++k) patch->pixels[static_cast<std::size_t>(row * kPatch) + k] = pixel_value(pixels, header.format, first + k);
     }
   }
+}
+
+void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept {
+  ImageHeader header;
+  header.width = static_cast<std::uint16_t>(std::clamp(width, 0, 0xFFFF)), header.height = static_cast<std::uint16_t>(std::clamp(height, 0, 0xFFFF));
+  cut(out, pixels, header, found);
+}
+
+/// Whether either camera sends more than 8 bits a pixel, and so the patches keep 16.
+bool deep(const Setup& setup) noexcept {
+  return std::any_of(setup.eyes.begin(), setup.eyes.end(), [](const Setup::OneEye& eye) { return eye.camera.pixel_format != PixelFormat::mono8; });
+}
+std::size_t patch_bytes_of(const Setup& setup) { return deep(setup) ? bytes_of_row<DeepPatchRow>() : bytes_of_row<PatchRow>(); }
+
+/// Of full video, what condensed keeps whatever the eye does: one image in so many, and a stretch in each so long.
+double condensed_more(const Setup& setup) {
+  const std::int64_t every = Keeper::every_pulses(setup.condensed, setup.eyes[0].camera.rate_hz);
+  const Setup::Condensed& c = setup.condensed;
+  return (every > 0 ? 1.0 / static_cast<double>(every) : 0.0) + (c.audit_every_s > 0 ? c.audit_s / c.audit_every_s : 0.0);
 }
 
 Space::Needs needs_of(const Setup& setup, const RecordLimits& limits) {
   const double rate_hz = setup.eyes[0].camera.rate_hz;
   const auto image = [&](std::size_t k) {
     const CameraFacts& c = setup.eyes[k].camera;
-    return static_cast<double>(kImageHeaderBytes + static_cast<std::size_t>(c.width * c.height));
+    return static_cast<double>(kImageHeaderBytes + pixel_bytes(static_cast<std::uint16_t>(c.width), static_cast<std::uint16_t>(c.height), c.pixel_format));
   };
   const double video = (image(0) + image(1)) * rate_hz;
   return {.video = video,
-          .patches = static_cast<double>(bytes_of_row<PatchRow>()) * rate_hz,
+          .patches = static_cast<double>(patch_bytes_of(setup)) * rate_hz,
           .rows = static_cast<double>(bytes_of_row<Row>()) * rate_hz,
-          .for_now = video * (limits.end_s + 2 * limits.for_now_s)};
+          .for_now = video * (limits.end_s + 2 * limits.for_now_s),
+          .condensed_more = condensed_more(setup)};
 }
 
 // The recorder ----------------------------------------------------------------------------------------------
@@ -768,15 +831,16 @@ struct Recorder::Work final : RowsTell {
         root_held(held_by_recorder(places.storage_root)),
         held(held_by_recorder(folder.storage)),
         id(drawn_at_random()),
+        deep_patches(deep(setup)),
         live_bin(folder.session, "live.bin", bytes_of_row<Row>(), kRowsRoom, limits.retry_s),
         events(folder.session, "events.jsonl", 0, kLinesRoom, limits.retry_s),
         settings(folder.session, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
         exchanges(folder.session, "exchanges.bin", bytes_of_row<ExchangeRow>(), kExchangesRoom, limits.retry_s),
-        patches(folder.storage, "patches.bin", bytes_of_row<PatchRow>(), kPatchesRoom, limits.retry_s),
+        patches(folder.storage, "patches.bin", patch_bytes_of(setup), kPatchesRoom, limits.retry_s),
         left(plan(Eye::left, setup)),
         right(plan(Eye::right, setup)),
         rows(rate_hz, limits, lab, *this),
-        keeper(rate_hz, limits, keep == Keep::condensed, {&left, &right}),
+        keeper(rate_hz, limits, setup.condensed, keep == Keep::condensed, {&left, &right}),
         space_limits(setup.space),
         needs(needed(setup)),
         lab_clock_every_ns(std::llround(setup.lab_clock_every_s * 1e9)),
@@ -807,7 +871,7 @@ struct Recorder::Work final : RowsTell {
     Video::Plan out;
     out.folder = folder.storage / "video";
     out.eye = eye;
-    out.pixels = static_cast<std::size_t>(camera.width * camera.height);
+    out.pixels = pixel_bytes(static_cast<std::uint16_t>(camera.width), static_cast<std::uint16_t>(camera.height), camera.pixel_format);
     // An image may have to wait for the row that says whether it is near a loss; beyond that, for the drive.
     const std::size_t waits = static_cast<std::size_t>(pulses(limits.around_s)) + static_cast<std::size_t>(pulses(limits.pad_before_ms / 1000)) + kLatest + 64;
     out.places = std::max(static_cast<std::size_t>(pulses(limits.images_s)), waits * 8 / 7 + 8);
@@ -873,14 +937,17 @@ struct Recorder::Work final : RowsTell {
         {"storage", where},
         {"video",
          {{"kept", keep == Keep::full ? "full" : "condensed"},
-          {"condensed", {{"start_s", limits.start_s}, {"end_s", limits.end_s}, {"around_s", limits.around_s}}},
+          {"condensed", {{"start_s", limits.start_s}, {"end_s", limits.end_s}, {"around_s", limits.around_s},
+                         {"every_ms", setup.condensed.every_ms}, {"every_pulses", keeper.every()},
+                         {"audit_s", setup.condensed.audit_s}, {"audit_every_s", setup.condensed.audit_every_s},
+                         {"audit_pulses", keeper.audit_places()}}},
           {"minute_s", limits.minute_s}}},
         {"space",
          {{"warn_hours", space_limits.warn_hours},
           {"condense_minutes", space_limits.condense_minutes},
           {"patches_hours", space_limits.patches_hours},
           {"rows_hours", space_limits.rows_hours},
-          {"condensed_part", space_limits.condensed_part}}},
+          {"condensed_part", space_limits.condensed_part}, {"condensed_more", needs.condensed_more}}},
         {"eyes", {{"left", eye_of(setup.eyes[0])}, {"right", eye_of(setup.eyes[1])}}},
         {"lamp", facts_of(setup.lamp)},
         {"motors", {{"positions", nullptr}, {"why", "no slide reports where it is (XY-004)"}}},
@@ -900,7 +967,8 @@ struct Recorder::Work final : RowsTell {
     stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
-              {"patches", described<PatchRow>("patches.bin")}, {"closed", nullptr}};
+              {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")}, {"closed", nullptr}};
+    stored["patches"]["bits"] = {{"left", setup.eyes[0].camera.bits}, {"right", setup.eyes[1].camera.bits}};
     for (const auto& [path, json] : {std::pair{folder.storage / "storage.json", &stored}, {folder.session / "live.json", &about}}) {
       if (const int error = write_json(path, *json)) throw RecordError(path.filename().string() + ": " + reason(error));
     }
@@ -1205,8 +1273,13 @@ struct Recorder::Work final : RowsTell {
     const std::uint64_t at = live_bin_rows++;
     const auto there = [](const Patches& p) { return p.p1.at[0] >= 0 || p.p4.at[0] >= 0; };
     if (!there(open.patches[0]) && !there(open.patches[1])) return;
-    patch_bytes.resize(bytes_of_row<PatchRow>());
-    pack_row(PatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
+    if (deep_patches) {
+      patch_bytes.resize(bytes_of_row<DeepPatchRow>());
+      pack_row(DeepPatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
+    } else {
+      patch_bytes.resize(bytes_of_row<PatchRow>());
+      pack_row(PatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
+    }
     patches.put(patch_bytes);
   }
   /// How far `lab_ns` may be off: the kernel's largest error of the calendar clock as last looked at, while it is synchronized, and
@@ -1219,7 +1292,12 @@ struct Recorder::Work final : RowsTell {
     return error >= live::kErrorUnknown ? live::kErrorUnknown : static_cast<std::uint32_t>(error);
   }
   void lost(std::int64_t at) override { keeper.lost(at); }
-  void upto(std::int64_t at) override { keeper.upto(at); }
+  void upto(std::int64_t at, std::uint64_t pulse, std::optional<std::int64_t> lab_ns) override {
+    if (!keeper.upto(at, lab_ns)) return;
+    // Which images were kept by this rule, and not for a loss: a reader tells them apart by this.
+    tell_event({{"event", "audit"}, {"run", rows.run()}, {"restarts", rows.restarts()}, {"pulse", pulse}, {"pulses", keeper.audit_places()},
+                {"lab_ns", *lab_ns}});
+  }
   void new_run(std::uint32_t run, std::uint64_t pulse, const char* why) override {
     tell_event({{"event", "run"}, {"run", run}, {"pulse", pulse}, {"why", why}});
   }
@@ -1316,6 +1394,7 @@ struct Recorder::Work final : RowsTell {
   Queue<Word, kWords> words;
   Queue<TimeExchange, kExchanges> met;
   Notes notes;
+  const bool deep_patches;  // u16 in patches.bin, for a camera of more than 8 bits
   Log live_bin, events, settings, exchanges, patches;
   Video left, right;
   Rows rows;

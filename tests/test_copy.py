@@ -111,8 +111,8 @@ def feed(bench: Path, number: int, lines: list[str], minute_s: float) -> list:
             "full", "1000", str(WIDE), str(HIGH), str(minute_s)]
 
 
-def record(bench: Path, number: int, pulses: int, minute_s: float, how="g g") -> None:
-    lines = [f"{p} {how}" for p in range(pulses)]
+def record(bench: Path, number: int, pulses: int, minute_s: float, how="g g", then=()) -> None:
+    lines = [f"{p} {how}" for p in range(pulses)] + list(then)
     subprocess.run(feed(bench, number, lines, minute_s), input="\n".join(lines), text=True, check=True, capture_output=True, timeout=60)
 
 
@@ -143,6 +143,16 @@ def made(tmp_path_factory) -> Bench:
     at = tmp_path_factory.mktemp("made")
     record_and_kill(at, 1, 400, 0.25)
     record(at, 2, 200, 0.1)
+    marked(at / "lab")
+    return Bench(at)
+
+
+@pytest.fixture(scope="module")
+def ended(tmp_path_factory) -> Bench:
+    """As `made`, and wl-xcon said as the second closed that the session is over: its `session_over` line."""
+    at = tmp_path_factory.mktemp("ended")
+    record_and_kill(at, 1, 400, 0.25)
+    record(at, 2, 200, 0.1, then=["over console"])
     marked(at / "lab")
     return Bench(at)
 
@@ -505,7 +515,10 @@ def test_the_reader_names_what_is_wrong_with_a_copy(bench):
     (packed._HEAD.pack(b"XIMZ", 0, 0, 0, 0, 100) + bytes(10), "cut short"),
     (packed._HEAD.pack(b"XIMZ", 0, 1, 4, 3, 60) + bytes(48 + 12 + 11), "cut short"),
     (packed._HEAD.pack(b"XIMZ", 0, 1, 4, 3, 61) + bytes(48 + 12 + 12), "does not add up"),
-    (packed._HEAD.pack(b"XIMZ", 1, 0, 0, 0, 10) + bytes(10), "no packed video of version 0"),
+    (packed._HEAD.pack(b"XIMZ", 2, 0, 0, 0, 10) + bytes(10), "no packed video of version 0"),
+    (packed._HEAD.pack(b"XIMZ", 1, 0, 0, 0, 10) + bytes(10), "does not add up"),  # bytes as they were are of version 0
+    (packed._HEAD.pack(b"XIMZ", 1, 2, 4, 3, 2 * (72 + 5) + 1) + bytes(2 * 72 + 3 * 5), "does not add up"),
+    (packed._HEAD.pack(b"XIMZ", 1, 2, 4, 3, 2 * (72 + 5)) + bytes(2 * 72 + 2 * 5), "cut short"),
     (packed._HEAD.pack(b"XIMG", 0, 0, 0, 0, 10) + bytes(10), "no packed video of version 0"),
     (b"XIMZ", "cut short"),
 ])
@@ -681,6 +694,100 @@ def open_folder(path: Path):
         yield fd
     finally:
         os.close(fd)
+
+
+# The session's DONE -------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def over(ended, tmp_path) -> Bench:
+    return fresh(ended, tmp_path)
+
+
+def session_of(bench: Bench) -> Path:
+    return bench.at / "session" / "xeyes"
+
+
+def test_done_is_written_once_the_session_is_over_and_its_sums_hold(over):
+    """Its sums taken again by Python's own BLAKE3: of the session's files, and of the patches and packed video as they lie on the lab's storage."""
+    before = over.here()
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "DONE written" in run.stdout
+    all_there(over, before)
+    said = files.done(session_of(over))
+    assert (said["format"], said["version"], said["sums"].split(",")[0]) == ("xeyes-done", 0, "BLAKE3")
+    assert said["storage"]["root"] == str(over.lab.resolve()) and said["session_folder"] == str(session_of(over).resolve())
+    one, two = said["recordings"]
+    assert (one["state"], one["closed"], two["state"], two["closed"]) == ("whole", False, "whole", True)
+    assert one["stored"]["path"] == "animal/one/1"
+    assert set(two["session_files"]) == {p.name for p in (session_of(over) / "2").iterdir()}
+    assert set(two["stored"]["files"]) == {"patches.bin", *(f"video/{p.name}" for p in (over.to / "2" / "video").glob("*.ximz"))}
+    for name, sum_ in two["stored"]["files"].items():
+        assert sum_["bytes"] == (over.to / "2" / name).stat().st_size
+    assert files.check_done(session_of(over), over.lab) == []
+    # Each of them is looked at: one bit of one packed file turned over, and it shows.
+    video = sorted((over.to / "2" / "video").glob("*.ximz"))[0]
+    data = bytearray(video.read_bytes())
+    data[-3] ^= 1
+    video.write_bytes(data)
+    assert files.check_done(session_of(over), over.lab) == [f"animal/one/2/video/{video.name}: not the bytes DONE was written for"]
+
+
+def test_done_waits_for_the_session_to_be_over(bench):
+    """Every recording whole on the lab's storage, and no word from wl-xcon yet: no DONE. Then it comes, and the next run writes it."""
+    run = bench.copy("--session", session_of(bench))
+    assert run.returncode == 1 and "wl-xcon has not said that the session is over: recording 2 has no session_over" in run.stdout, run.stdout
+    assert not (session_of(bench) / "DONE").exists() and bench.here() == {}
+    assert not list(session_of(bench).glob("DONE*"))
+    with (session_of(bench) / "2" / "events.jsonl").open("a") as events:
+        events.write('{"event":"session_over","who":"console"}\n')
+    run = bench.copy("--session", session_of(bench))
+    assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout
+    assert files.check_done(session_of(bench), bench.lab) == []
+
+
+def test_done_waits_for_every_recording_to_be_whole_there(over, tmp_path):
+    """A file that cannot be read stays here, and so DONE is not written; nor while a recording is not among those copied."""
+    video = sorted((over.pc / "2" / "video").glob("*.ximg"))[0]
+    video.chmod(0)
+    try:
+        run = over.copy("--session", session_of(over))
+    finally:
+        video.chmod(0o644)
+    assert run.returncode == 1 and "DONE is not written: not every file is on the lab's storage, checked" in run.stdout, run.stdout
+    assert not list(session_of(over).glob("DONE*"))
+    run = over.copy("--session", session_of(over), from_=over.pc / "2", to=over.to / "2")
+    assert run.returncode == 1 and "DONE is not written: recording 1 " in run.stdout and "is not among those copied here" in run.stdout, run.stdout
+    assert not list(session_of(over).glob("DONE*"))
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout
+
+
+def test_done_is_never_written_again(over):
+    assert over.copy("--session", session_of(over)).returncode == 0
+    done = session_of(over) / "DONE"
+    was, inode = done.read_bytes(), done.stat().st_ino
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "DONE is there already, and is never written again" in run.stdout, run.stdout
+    assert (done.read_bytes(), done.stat().st_ino) == (was, inode)
+    # Nor one that somebody else put there, whatever it holds.
+    done.write_text("not ours\n")
+    assert over.copy("--session", session_of(over)).returncode == 0
+    assert done.read_text() == "not ours\n" and not list(session_of(over).glob("DONE.*"))
+
+
+def test_done_lists_each_number_and_says_why_one_holds_nothing(over):
+    """Numbers 1 to the highest: one with no folder at all, and one whose folder holds no recording."""
+    (session_of(over) / "4").mkdir()
+    shutil.copytree(session_of(over) / "2", session_of(over) / "2-moved")  # not a number: nothing of DONE's
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0, run.stdout + run.stderr
+    said = files.done(session_of(over))
+    assert [(one["number"], one["state"]) for one in said["recordings"]] == [(1, "whole"), (2, "whole"), (3, "missing"), (4, "empty")]
+    assert said["recordings"][2]["why"].startswith("no folder of this number in the session")
+    assert said["recordings"][3]["why"].startswith("its folder holds no live.json")
+    assert files.check_done(session_of(over), over.lab) == []
 
 
 # Real small drives ---------------------------------------------------------------------------------------------------

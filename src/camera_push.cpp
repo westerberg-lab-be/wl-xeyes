@@ -57,6 +57,7 @@ void PushCamera::do_open() {
     fail(std::strerror(error));
   }
   record_.resize(kImageHeaderBytes + image_bytes());
+  head_ = kImageHeaderBytes;
   got_ = 0;
 }
 
@@ -74,22 +75,27 @@ Next PushCamera::do_next(std::chrono::nanoseconds wait) noexcept {
       }
       if (!nothing_yet()) return Lost{"the socket failed"};
     } else {
-      const std::size_t whole = got_ < kImageHeaderBytes ? kImageHeaderBytes : record_.size();
+      // Version 1's header first, which says how long the header is; then the rest of it and the pixels.
+      const std::size_t whole = got_ < kImageHeaderLeast ? kImageHeaderLeast : got_ < head_ ? head_ : head_ + image_bytes();
       const ssize_t n = recv(sender_.get(), record_.data() + got_, whole - got_, 0);
       // A sender that left without reading its answers is reported as a reset, not as an end.
       if (n == 0 || (n < 0 && errno == ECONNRESET)) return Ended{got_ == 0 ? "the sender closed" : "cut short"};
       if (n > 0) {
         got_ += static_cast<std::size_t>(n);
-        if (got_ == kImageHeaderBytes) {
-          const auto header = unpack_image_header(std::as_bytes(std::span(record_)));
+        if (got_ == kImageHeaderLeast) {
+          head_ = image_header_bytes(std::as_bytes(std::span(record_)));
+          if (head_ == 0) return Ended{refuses(std::nullopt)};
+        }
+        if (got_ == head_) {
+          const auto header = unpack_image_header(std::as_bytes(std::span(record_)).first(head_));
           if (const std::string_view why = refuses(header); !why.empty()) return Ended{why};
           header_ = *header;
         }
-        if (got_ < record_.size()) continue;
+        if (got_ < kImageHeaderLeast || got_ < head_ + image_bytes()) continue;
         got_ = 0;
         unanswered_ = true;
         if (header_.arrived_ns == 0) header_.arrived_ns = real_clock().now();
-        return Image{std::span<const std::uint8_t>(record_).subspan(kImageHeaderBytes), header_};
+        return Image{std::span<const std::uint8_t>(record_).subspan(head_, image_bytes()), header_};
       }
       if (!nothing_yet()) return Lost{"the socket failed"};
     }

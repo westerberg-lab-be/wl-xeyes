@@ -138,9 +138,13 @@ struct Fate {
   std::uint32_t restarts = 0;  ///< of the pulse count
   std::int64_t at = 0;  ///< its place in the session, in pulses from the first row
   bool placed = true;   ///< false: `restarts` and `at` are those of the images beside it, for it belongs to no row
+  /// Kept only for now where it lies, and for good besides in a file of its own (`left-every-0001.ximg`): one image so often
+  /// that condensed video keeps whatever the eye does (`Setup::Condensed`).
+  bool every = false;
 };
 
-/// One eye's video: images into memory, and by a thread of its own to files of a minute each, or less.
+/// One eye's video: images into memory, and by a thread of its own to files of a minute each, or less. Those that condensed
+/// video keeps so often go to files of their own as well, `left-every-0001.ximg`, which are never let go.
 class Video {
  public:
   struct Plan {
@@ -188,6 +192,7 @@ class Video {
   };
   struct File {
     std::uint64_t number = 0;
+    bool every = false;  // one of those kept so often
     bool for_now = false;
     std::uint32_t restarts = 0;
     std::int64_t first_at = 0, last_at = 0;
@@ -200,8 +205,10 @@ class Video {
 
   void run() noexcept;
   void write(const Slot& slot) noexcept;
+  void write_every(const Slot& slot) noexcept;
   bool open_for(const Fate& fate) noexcept;
   void finish_file() noexcept;
+  void finish_every() noexcept;
   void describe(File& file) noexcept;
   void let_go(std::int64_t before) noexcept;
   void keep_the_end(std::int64_t from) noexcept;
@@ -227,6 +234,11 @@ class Video {
   File now_;
   std::vector<File> files_;  // finished, in order
   std::uint64_t numbers_ = 0;
+  Descriptor every_file_;
+  bool every_open_ = false;
+  File every_;
+  std::vector<File> everies_;  // finished, in order
+  std::uint64_t every_numbers_ = 0;
   Patience patience_;
   std::int64_t looked_ns_ = 0;
   std::thread thread_;

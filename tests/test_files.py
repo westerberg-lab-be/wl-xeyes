@@ -34,6 +34,7 @@ CONTRACT = ROOT / "docs" / "contracts" / "xeyes-files.md"
 #: The clock C++ has; on a Mac, Python's own is another.
 OURS = getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC) if sys.platform == "darwin" else time.CLOCK_MONOTONIC
 GOLDEN = ROOT / "tests" / "golden" / "files-v1"
+DEEPER = ROOT / "tests" / "golden" / "deeper-v1"
 EYES = (("left", Eye.LEFT), ("right", Eye.RIGHT))
 SIGNALS = [(eye, signal) for eye, _ in EYES for signal in ("fine", "coarse")]
 
@@ -63,11 +64,12 @@ def copied(ran, tmp_path):
 class Fed:
     """A session made line by line (`tests/cpp/feed.hpp` says what each letter of an eye means)."""
 
-    def __init__(self, folder, rate=1000, video="full", wide=8, high=8, minute_s=60.0):
+    def __init__(self, folder, rate=1000, video="full", wide=8, high=8, minute_s=60.0, **more):
+        """`more`: settings of `tests/cpp/record_tool.cpp`'s feed, `lab_s=…` and the like."""
         (folder / "storage").mkdir(exist_ok=True)
         self.folder, self.lines = folder, []
         self.args = [program("xeyes_record_tool"), "feed", folder / "one" / "xeyes", "eyes", folder / "storage", "one",
-                     video, str(rate), str(wide), str(high), str(minute_s)]
+                     video, str(rate), str(wide), str(high), str(minute_s), *(f"{k}={v}" for k, v in more.items())]
 
     def pulses(self, pulses, how=lambda pulse: "g g"):
         self.lines += [f"{p} {how(p)}" for p in pulses]
@@ -570,7 +572,8 @@ def test_the_document_lists_the_same_columns(ran):
     assert shared == as_described([c for c in rows["columns"] if not c["name"].startswith(("left_", "right_"))])
     for side, columns in eyes.items():
         assert eye == as_described(columns, columns[0]["offset"], side)
-    assert in_the_document(f"`patches.bin`, {patches['bytes']} bytes a record") == [as_described(patches["columns"])]
+    # The table is of 8 bits a pixel; the heading names the other size too.
+    assert in_the_document(f"`patches.bin`, {patches['bytes']} or {patches['bytes'] + 4 * 24 * 24} bytes a record") == [as_described(patches["columns"])]
     assert in_the_document(f"`exchanges.bin`, {met['bytes']} bytes a record") == [as_described(met["columns"])]
 
 
@@ -624,7 +627,7 @@ def kept(session, eye) -> list[int]:
 
 def test_condensed_keeps_what_it_should(tmp_path):
     """10 minutes (and a little, or the cut would fall between two files) at 100/s, 30 blinks and 5 lost stretches: the first and last 2 minutes, each event with 0.5 s to
-    both sides, and nothing else."""
+    both sides, 2 s at the start of each minute of the lab's clock; and in files of their own one image in 10, 100 ms, that nothing else keeps."""
     rng, end = random.Random(1), 60_037
     starts = rng.sample(range(200, end - 400, 400), 35)
     lost = {}
@@ -632,21 +635,29 @@ def test_condensed_keeps_what_it_should(tmp_path):
         how = "bg" if k < 15 else "gb" if k < 30 else "4g" if k < 32 else "gu" if k < 34 else "dd"
         for pulse in range(start, start + (12 if k < 30 else 150)):
             lost[pulse] = " ".join(how)
-    session = Fed(tmp_path, rate=100, video="condensed").pulses(range(end), lambda p: lost.get(p, "g g")).end()
-    keep = set(range(12_000)) | set(range(end - 12_000, end)) | {p + d for p in lost for d in range(-50, 51)}
+    # The lab's clock 30.005 s into a minute at the first pulse: each minute's 2 s begin 29.995 s on, at pulse 3000.
+    session = Fed(tmp_path, rate=100, video="condensed", lab_s=1_800_000_030.005).pulses(range(end), lambda p: lost.get(p, "g g")).end()
+    audits = {a + d for a in range(3000, end, 6000) for d in range(200)}
+    keep = set(range(12_000)) | set(range(end - 12_000, end)) | {p + d for p in lost for d in range(-50, 51)} | audits
     gone = {p for p, how in lost.items() if how == "d d"}
-    assert len(keep) < end * 0.6
+    assert len(keep) < end * 0.65
+    assert [(e["pulse"], e["pulses"]) for e in session.events if e["event"] == "audit"] == [(a, 200) for a in range(3000, end, 6000)]
+    assert session.about["video"]["condensed"]["every_pulses"] == 10
     for _, eye in EYES:
         assert kept(session, eye) == sorted(keep - gone)
+        # The last 2 minutes' too: until the end nobody knew they were its last.
+        every = set(range(0, end, 10)) - set(range(12_000)) - {p + d for p in lost for d in range(-50, 51)} - audits - gone
+        assert [r.pulse for r in session.video(eye, every=True)] == sorted(every)
     assert session.rows.pulse.tolist() == list(range(end))  # condensed is the video's alone
     assert set(np.flatnonzero(session.condensed_keeps()).tolist()) == keep
+    assert set(np.flatnonzero(session.audits()).tolist()) == audits
     assert session.check() == []
     assert not [f for f in (tmp_path / "storage/one/1/video").iterdir() if "part" in f.name]
 
 
 def test_full_may_become_condensed_and_not_back(tmp_path):
     """From the word on, what is not near a loss is kept for now only; what was already written stays."""
-    fed = Fed(tmp_path, rate=20).pulses(range(8000)).say("settled", "condense", "keep_all", "condense", "settled")
+    fed = Fed(tmp_path, rate=20, audit_s=0).pulses(range(8000)).say("settled", "condense", "keep_all", "condense", "settled")
     session = fed.pulses(range(8000, 20_000), lambda p: "b g" if p == 14_000 else "g g").end()
     told = [(e["event"], e.get("who")) for e in session.events if e["event"] in ("condensed", "refused")]
     assert told == [("condensed", "a test"), ("refused", "a test")]
@@ -665,7 +676,7 @@ def test_a_video_stopped_early_says_so(tmp_path):
     """A stopped condensed one has its last part before the stop."""
     for video, wanted in (("full", [*range(9000)]), ("condensed", [*range(2400), *range(6600, 9000)])):
         (tmp_path / video).mkdir()
-        fed = Fed(tmp_path / video, rate=20, video=video).pulses(range(9000)).say("settled", "stop_video", "stop_patches", "settled")
+        fed = Fed(tmp_path / video, rate=20, video=video, audit_s=0).pulses(range(9000)).say("settled", "stop_video", "stop_patches", "settled")
         session = fed.pulses(range(9000, 12_000), lambda p: "b g" if p == 9003 else "g g").end()
         assert kept(session, Eye.LEFT) == kept(session, Eye.RIGHT) == wanted
         stopped = next(e for e in session.events if e["event"] == "video_stopped")
@@ -825,7 +836,7 @@ def test_a_cut_is_named_wherever_it_falls(copied):
         (folder / "live.bin").write_bytes(whole.tobytes())
     assert opened(copied).check() == []
     cut(storage / "patches.bin", 100 * PATCH + 3)
-    cut(storage / "video" / "left-0001.ximg", 10 * (48 + WIDE * HIGH) + 60)
+    cut(storage / "video" / "left-0001.ximg", 10 * (72 + WIDE * HIGH) + 60)
     events = (folder / "events.jsonl").read_bytes()
     cut(folder / "events.jsonl", len(events) - 5)
     (folder / "exchanges.bin").write_bytes(bytes(90))
@@ -835,7 +846,7 @@ def test_a_cut_is_named_wherever_it_falls(copied):
     assert "exchanges.bin: cut 10 bytes into record 2" in wrong
     assert "exchanges.bin: 90 bytes, not the 0 that were written" in wrong
     assert any(w.startswith("patches.bin: none for ") for w in wrong)
-    assert f"left-0001.ximg: {10 * (48 + WIDE * HIGH) + 60} bytes, not the {239 * (48 + WIDE * HIGH)} that were written" in wrong
+    assert f"left-0001.ximg: {10 * (72 + WIDE * HIGH) + 60} bytes, not the {239 * (72 + WIDE * HIGH)} that were written" in wrong
     assert "video of the left eye: 229 images are not in it, pulses 110 to 339" in wrong
     assert any(re.fullmatch(r"events.jsonl: cut \d+ bytes into its last line", w) for w in wrong)
     assert len(kept(session, Eye.LEFT)) == 10 and len(session.events) == 5
@@ -1284,3 +1295,26 @@ def test_the_golden_session_has_todays_columns(ran):
 
 def test_the_golden_sessions_fit_a_repository():
     assert sum(p.stat().st_size for p in GOLDEN.rglob("*") if p.is_file()) < 5_000_000
+
+
+def test_the_golden_deeper_session_is_what_it_is_said_to_be():
+    """Cameras of 10 bits, condensed with each kind of image it keeps, copied and packed, and the DONE that the copy wrote
+    (`tools/make_golden_session.py`): what wl-xpreproc builds the rest of its reader on."""
+    what = json.loads((DEEPER / "what.json").read_text())
+    session = files.open(DEEPER / "session" / "xeyes" / "1", DEEPER / "storage")
+    assert session.check() == [] and len(session.rows) == what["pulses"]
+    assert session._stored["patches"]["bits"] == {"left": what["bits"], "right": what["bits"]}
+    assert session.patches(0)["left"].p4.pixels.dtype == np.uint16 and session.patches(0)["left"].p4.pixels.max() < 1 << what["bits"]
+    stretches = [(e["pulse"], e["pulses"]) for e in session.events if e["event"] == "audit"]
+    assert len(stretches) == 3 and all(n == 100 for _, n in stretches)
+    rule = session.about["video"]["condensed"]
+    assert (rule["every_ms"], rule["audit_s"], rule["audit_every_s"], rule["every_pulses"]) == (100, 0.1, 0.5, 100)
+    for _, eye in EYES:
+        images = list(session.video(eye))
+        assert {(r.bits, r.pixel_format) for r in images} == {(10, rawvideo.PixelFormat.MONO10P)}
+        assert set(np.flatnonzero(session.condensed_keeps()).tolist()) == {r.pulse for r in images}
+        assert [r.pulse for r in session.video(eye, every=True)]
+    done = files.done(DEEPER / "session" / "xeyes")
+    assert [(r["number"], r["state"], r["closed"]) for r in done["recordings"]] == [(1, "whole", True)]
+    assert files.check_done(DEEPER / "session" / "xeyes", DEEPER / "storage") == []
+    assert sum(p.stat().st_size for p in DEEPER.rglob("*") if p.is_file()) < 2_000_000

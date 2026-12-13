@@ -48,16 +48,43 @@ int ended(Recorder& recorder) {
 /// The folder of the recording that this one is.
 std::string own(const std::string& session, const Recorder& recorder) { return session + "/" + std::to_string(recorder.number()); }
 
-/// feed SESSION NAME ROOT UNDER full|condensed RATE WIDE HIGH [MINUTE_S]: a line of input is a pulse, "PULSE LEFT RIGHT"
-/// with a letter for each eye (feed.hpp), or a word for the recorder.
+/// feed SESSION NAME ROOT UNDER full|condensed RATE WIDE HIGH [MINUTE_S] [NAME=VALUE]...: a line of input is a pulse, "PULSE LEFT RIGHT"
+/// with a letter for each eye (feed.hpp), or a word for the recorder. NAME is `start_s`, `end_s`, `around_s` or `for_now_s` of the limits,
+/// `every_ms`, `audit_s` or `audit_every_s` of what condensed keeps, `pixel_format` (and `bits`) of both cameras, or `lab_s`: the lab's clock
+/// so many seconds after 1970 at the first pulse, and so on in step, rather than this PC's calendar.
 int feed(const std::vector<std::string>& a) {
   const double rate = std::stod(a[5]);
   RecordLimits limits = roomy();
-  if (a.size() > 8) limits.minute_s = std::stod(a[8]);
+  Setup setup = plain_setup(rate, std::stoi(a[6]), std::stoi(a[7]));
+  LabClock lab = nullptr;
+  for (std::size_t k = 8; k < a.size(); ++k) {
+    const std::size_t is = a[k].find('=');
+    if (is == std::string::npos) {
+      limits.minute_s = std::stod(a[k]);
+      continue;
+    }
+    const std::string name = a[k].substr(0, is), value = a[k].substr(is + 1);
+    if (name == "pixel_format") {
+      for (auto& eye : setup.eyes) eye.camera.pixel_format = *pixel_format_named(value);
+      continue;
+    }
+    const double number = std::stod(value);
+    if (name == "bits") for (auto& eye : setup.eyes) eye.camera.bits = static_cast<int>(number);
+    else if (name == "start_s") limits.start_s = number;
+    else if (name == "end_s") limits.end_s = number;
+    else if (name == "around_s") limits.around_s = number;
+    else if (name == "for_now_s") limits.for_now_s = number;
+    else if (name == "every_ms") setup.condensed.every_ms = number;
+    else if (name == "audit_s") setup.condensed.audit_s = number;
+    else if (name == "audit_every_s") setup.condensed.audit_every_s = number;
+    else if (name == "lab_s") {
+      lab = [at = std::llround(number * 1e9)](std::int64_t ns) { return LabTime{ns - 2'000'000'000 + at, 1000}; };  // the first pulse at 2 s (feed.hpp)
+    }
+    else throw std::invalid_argument(a[k] + ": no such setting");
+  }
   SteppedClock clock(1'000'000'000);
-  Recorder recorder({a[0], a[1], a[2], a[3]}, plain_setup(rate, std::stoi(a[6]), std::stoi(a[7])),
-                    a[4] == "condensed" ? Keep::condensed : Keep::full, limits, clock);
-  Feed to(recorder, clock, rate, std::stoi(a[6]), std::stoi(a[7]));
+  Recorder recorder({a[0], a[1], a[2], a[3]}, setup, a[4] == "condensed" ? Keep::condensed : Keep::full, limits, clock, lab);
+  Feed to(recorder, clock, rate, std::stoi(a[6]), std::stoi(a[7]), setup.eyes[0].camera.pixel_format, setup.eyes[0].camera.bits);
   std::string line;
   while (std::getline(std::cin, line)) {
     while (recorder.behind()) std::this_thread::sleep_for(1ms);
@@ -74,6 +101,7 @@ int feed(const std::vector<std::string>& a) {
     else if (word == "stop_video") recorder.stop_video("a test");
     else if (word == "stop_patches") recorder.stop_patches("a test");
     else if (word == "setting") recorder.setting(left, Eye::right, right, "[1.5, 2]", "a test", 7);
+    else if (word == "over") recorder.event({.event = "session_over", .who = left});  // as `close` with `over` writes it (control.cpp)
     else if (word == "event") recorder.event({.event = left, .why = right, .value = 2.5, .eye = Eye::left, .pulse = 9});
     else to.pulse(std::stoull(word), left[0], right[0]);
   }

@@ -24,6 +24,29 @@ bool falls_on(std::uint64_t frame, std::uint64_t every, std::uint64_t seed, std:
   return frame % every == place;
 }
 
+/// A picture drawn in 8 bits, as a deeper camera would send it: each value moved up, its new low bits from a fixed pattern, so its
+/// highest 8 are the picture as drawn and the rest are not 0 (they are what keeping 10 bits is for).
+std::vector<std::uint8_t> deeper(const std::vector<std::uint8_t>& drawn, const CameraFacts& facts) {
+  const PixelFormat format = facts.pixel_format;
+  if (format == PixelFormat::mono8) return drawn;
+  const unsigned shift = static_cast<unsigned>(facts.bits) - 8;
+  std::vector<std::uint16_t> values(drawn.size());
+  for (std::size_t k = 0; k < drawn.size(); ++k) {
+    values[k] = static_cast<std::uint16_t>(drawn[k] << shift | (mixed(k, 7) & ((1U << shift) - 1)));
+  }
+  std::vector<std::uint8_t> out(pixel_bytes(static_cast<std::uint16_t>(facts.width), static_cast<std::uint16_t>(facts.height), format));
+  lay_out(values, format, out);
+  return out;
+}
+
+std::vector<std::vector<std::uint8_t>> as_sent(std::vector<std::vector<std::uint8_t>> drawn, const CameraFacts& facts) {
+  const auto pixels = static_cast<std::size_t>(facts.width * facts.height);
+  for (auto& one : drawn) {
+    if (one.size() == pixels) one = deeper(one, facts);
+  }
+  return drawn;
+}
+
 }  // namespace
 
 bool Faults::drops(std::uint64_t frame) const noexcept { return falls_on(frame, drop_every, rng_seed, 1); }
@@ -31,12 +54,13 @@ bool Faults::delays(std::uint64_t frame) const noexcept { return falls_on(frame,
 
 SimCamera::SimCamera(CameraFacts facts, std::vector<std::vector<std::uint8_t>> images, double rate_hz,
                      Faults faults, Clock& clock)
-    : Camera(std::move(facts)), images_(std::move(images)), faults_(faults), clock_(clock), made_ns_(clock.now()) {
+    : Camera(std::move(facts)), images_(as_sent(std::move(images), facts_)), faults_(faults), clock_(clock), made_ns_(clock.now()) {
   if (images_.empty()) throw CameraError(facts_.name + ": no images to go round");
   for (std::size_t n = 0; n < images_.size(); ++n) {
     if (images_[n].size() != image_bytes()) {
       throw CameraError(facts_.name + ": image " + std::to_string(n) + " has " + std::to_string(images_[n].size()) +
-                        " bytes, not " + std::to_string(facts_.width) + " x " + std::to_string(facts_.height));
+                        " bytes, not " + std::to_string(facts_.width) + " x " + std::to_string(facts_.height) + " in " +
+                        std::string(name_of(facts_.pixel_format)) + ", nor one byte a pixel");
     }
   }
   if (!set("rate_hz", rate_hz)) throw CameraError(facts_.name + ": rate_hz is " + std::to_string(rate_hz));
@@ -97,6 +121,9 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     header.width = static_cast<std::uint16_t>(facts_.width);
     header.height = static_cast<std::uint16_t>(facts_.height);
     header.arrived_ns = ready;
+    header.bits = static_cast<std::uint8_t>(facts_.bits), header.format = facts_.pixel_format;
+    header.triggers = frame_;  // every trigger made a frame, the dropped ones too
+    header.gain_mdb = 0;       // as its model has it
     return Image{images_[frame_++ % images_.size()], header};
   }
 }
@@ -105,7 +132,7 @@ CameraReport simulated_report(const CameraFacts& facts) {
   CameraReport out{.read = "from the simulation's model"};
   out.maker = "wl-xeyes", out.model = "simulated", out.serial = "none: simulated", out.firmware = std::string(version());
   out.gain_mode = "none: the simulation's pictures as drawn", out.gain_db = 0.0, out.black_level = 0.0;
-  out.pixel_format = "Mono8", out.bits = 8;
+  out.pixel_format = std::string(name_of(facts.pixel_format)), out.bits = facts.bits;
   out.roi = std::array<std::int64_t, 4>{0, 0, facts.width, facts.height};  // the model draws the whole sensor
   out.binning = std::array<std::int64_t, 2>{1, 1};
   out.flip_x = out.flip_y = false;

@@ -17,7 +17,7 @@ struct SpaceLimits {
   double condense_minutes = 10;  ///< less full video than this left: condensed from then on
   double patches_hours = 4;      ///< video stops when only so many hours of patches and measurements fit,
   double rows_hours = 8;         ///< and so many of measurements alone after that; patches stop when only those do
-  double condensed_part = 0.21;  ///< of full video, kept by condensed. ASSUMED: 10 blinks a minute, 1.25 s kept for each (the design, §3.6)
+  double condensed_part = 0.21;  ///< of full video, kept by condensed near losses, at the start and at the end. ASSUMED: 10 blinks a minute, 1.25 s kept for each (the design, §3.6). `Space::Needs::condensed_more` is on top
   double look_s = 1;             ///< how often the drives are looked at
 
   bool operator==(const SpaceLimits&) const = default;
@@ -36,6 +36,9 @@ struct Space {
     double video = 0, patches = 0, rows = 0;
     double for_now = 0;
     bool one_drive = true;  ///< whether measurements go where video and patches go
+    /// Of full video, what condensed keeps whatever the eye does: one image so often, and a stretch each minute (`Setup::Condensed`).
+    /// It comes on top of `SpaceLimits::condensed_part`, and all of it is never more than full video.
+    double condensed_more = 0;
   };
   Needs needs;
   SpaceLimits limits;
@@ -53,6 +56,9 @@ struct Space {
   double kept_for_rows() const noexcept;
   double kept_for_patches() const noexcept;
   double video_hours(Keep keep) const noexcept;
+ public:
+  /// Of full video, what condensed keeps in all.
+  double condensed_share() const noexcept;
 };
 
 }  // namespace xeyes

@@ -44,6 +44,7 @@ using namespace std::chrono_literals;
 
 constexpr const char* kMark = "xeyes-lab-storage.json";
 constexpr const char* kLog = "copies.jsonl";
+constexpr const char* kDone = "DONE";
 constexpr std::int64_t kAskNs = 500'000'000;  // whether a session has begun, at most this often while a file is copied
 
 /// This file stays where it is, and the next one is tried.
@@ -205,6 +206,7 @@ class Lab {
   }
 
   const fs::path& root() const noexcept { return root_; }
+  const std::string& id() const noexcept { return id_; }
   int folder() const noexcept { return folder_.get(); }
   const std::vector<std::string>& under() const noexcept { return under_; }
 
@@ -274,10 +276,14 @@ class Copying {
   CopyCounts run() {
     try {
       for (const auto& one : recordings_) copy(*one);
+      if (!options_.session.empty()) done();
     } catch (const Over& over) {
       stopped(over.why);
     } catch (const std::exception& e) {
       stopped(e.what());
+    }
+    if (!options_.session.empty() && !counts_.done && counts_.not_done.empty() && !counts_.stopped.empty()) {
+      not_done("the copying stopped: " + counts_.stopped);
     }
     return counts_;
   }
@@ -548,14 +554,197 @@ class Copying {
     return all;
   }
 
+
+  // The session's DONE ----------------------------------------------------------------------------------------------------
+
+  void not_done(const std::string& why) {
+    counts_.not_done = why;
+    say("DONE is not written: " + why);
+  }
+
+  /// A file's bytes as they lie, and their BLAKE3, read now.
+  static Json hashed(int folder, const std::string& name) {
+    const Descriptor file(file_in(folder, name));
+    struct stat is;
+    if (!file || fstat(file.get(), &is) != 0 || !S_ISREG(is.st_mode)) throw Over{name + ": cannot be read for its sum: " + in_words(errno)};
+    forget_cached(file.get());
+    Blake3 hash;
+    std::vector<std::byte> bytes(8 << 20);
+    std::uint64_t size = 0;
+    try {
+      while (const std::size_t got = read_from(file.get(), bytes)) hash.add(std::span<const std::byte>(bytes).first(got)), size += got;
+    } catch (const PackError& e) {
+      throw Over{name + ": " + e.what()};
+    }
+    return {{"bytes", size}, {"blake3", hash.hex()}};
+  }
+
+  /// Every file in a folder and the folders in it, by its path from there: "video/left-0001.ximz". **What is no file stops DONE**: it
+  /// lists files only, and says nothing of a link.
+  static void hash_all(int folder, const std::string& under, Json& out, const std::function<bool(const std::string&)>& wanted,
+                       const std::function<Json(int, const std::string&, const std::string&)>& sum) {
+    for (const std::string& name : names(folder)) {
+      const std::string path = under.empty() ? name : under + "/" + name;
+      const auto is = look(folder, name);
+      if (!is) throw Over{path + ": it went while it was looked at"};
+      if (S_ISDIR(is->st_mode)) {
+        const Descriptor inside(folder_in(folder, name));
+        if (!inside) throw Over{path + ": " + in_words(errno)};
+        hash_all(inside.get(), path, out, wanted, sum);
+      } else if (!wanted(path)) {
+        continue;
+      } else if (S_ISREG(is->st_mode)) {
+        out[path] = sum(folder, name, path);
+      } else {
+        throw Over{path + ": no file, and not followed"};
+      }
+    }
+  }
+
+  /// Whether that recording's last line of events says the session is over: wl-xcon's word (`docs/contracts/control.md`).
+  static bool says_over(int folder) {
+    const Descriptor file(file_in(folder, "events.jsonl"));
+    if (!file) return false;
+    std::string text;
+    std::vector<std::byte> some(1 << 20);
+    while (const std::size_t got = read_from(file.get(), some)) text.append(reinterpret_cast<const char*>(some.data()), got);
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+      if (line.find("\"session_over\"") == std::string::npos) continue;
+      const Json one = Json::parse(line, nullptr, false);
+      if (one.is_object() && text_of(one, "event") == "session_over") return true;
+    }
+    return false;
+  }
+
+  /// The stored files of one recording, as they lie on the lab's storage: its patches and its packed video. Their sums were taken as
+  /// they were read back from there; a file that this run did not read is read now.
+  Json stored_sums(Recording& r) {
+    Json out = Json::object();
+    const Json& copied = r.stored["copied"];
+    hash_all(r.there.get(), "", out, [](const std::string& path) { return path == "patches.bin" || (path.starts_with("video/") && ends(path, ".ximz")); },
+             [&](int folder, const std::string& name, const std::string& path) -> Json {
+               go_on();
+               const auto is = look(folder, name);
+               const auto size = static_cast<std::uint64_t>(is ? is->st_size : -1);
+               const Json* known = nullptr;
+               std::optional<Json> about;
+               if (path == "patches.bin") {
+                 known = copied.contains("patches.bin") && copied["patches.bin"].is_object() ? &copied["patches.bin"] : nullptr;
+               } else if ((about = json_in(folder, name.substr(0, name.size() - 5) + ".json")) && about->is_object() && about->contains("packed")) {
+                 known = &about->at("packed");
+               }
+               if (known && known->contains("blake3") && known->at("blake3").is_string() && known->contains("bytes") && known->at("bytes") == size) {
+                 return {{"bytes", size}, {"blake3", known->at("blake3")}};
+               }
+               return hashed(folder, name);
+             });
+    return out;
+  }
+
+  /// `DONE` in the session's folder: once the session is over and each of its recordings is whole on the lab's storage. **Written once and
+  /// never again**, whole or not at all: under another name first, and then given its own only if nothing has it. A recording still being
+  /// recorded is never whole there: the run refused the drive, or did not copy it.
+  void done() {
+    const Descriptor session(::open(options_.session.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!session) return not_done(options_.session + ": " + in_words(errno));
+    if (look(session.get(), kDone)) return say("DONE is there already, and is never written again");
+    if (counts_.kept > 0) return not_done("not every file is on the lab's storage, checked: see KEPT above");
+    std::set<std::uint32_t> numbers;
+    for (const std::string& name : names(session.get())) {
+      if (number(name) && name.size() <= 9) numbers.insert(static_cast<std::uint32_t>(std::stoul(name)));
+    }
+    if (numbers.empty()) return not_done(options_.session + ": no recording in it");
+    Json recordings = Json::array();
+    std::optional<std::uint32_t> last;  // the highest that was begun
+    std::string id_of_session;
+    for (std::uint32_t n = 1; n <= *numbers.rbegin(); ++n) {
+      const std::string name = std::to_string(n);
+      Json one{{"number", n}};
+      if (!numbers.contains(n)) {
+        one["state"] = "missing", one["why"] = "no folder of this number in the session: none was begun under it, or it was taken away";
+        recordings.push_back(std::move(one));
+        continue;
+      }
+      const Descriptor folder(folder_in(session.get(), name));
+      if (!folder) return not_done(name + ": no folder of its own: " + in_words(errno));
+      const auto live = json_in(folder.get(), "live.json");
+      if (!live) {
+        one["state"] = "empty", one["why"] = "its folder holds no live.json: its program ended before the recording began";
+        recordings.push_back(std::move(one));
+        continue;
+      }
+      if (live->is_null()) return not_done(name + "/live.json cannot be read");
+      const std::string id = text_of(*live, "recording");
+      const auto r = std::find_if(recordings_.begin(), recordings_.end(), [&](const auto& c) { return !id.empty() && c->id == id && c->there; });
+      if (r == recordings_.end()) return not_done("recording " + name + " (" + id + ") is not among those copied here, from " + options_.from);
+      const Json& copied = (*r)->stored["copied"];
+      if (!copied.is_object() || copied.value("whole", false) != true) return not_done("recording " + name + " is not whole on the lab's storage yet");
+      last = n;
+      if (const Json its = live->value("session", Json(nullptr)); its.is_string()) id_of_session = its.get<std::string>();
+      one["state"] = "whole", one["why"] = nullptr, one["recording"] = id;
+      one["closed"] = live->contains("closed") && live->at("closed").is_object();
+      Json here = Json::object();
+      hash_all(folder.get(), "", here, [](const std::string&) { return true; }, [this](int in, const std::string& file, const std::string&) {
+        go_on();
+        return hashed(in, file);
+      });
+      std::string path;
+      for (const std::string& part : (*r)->path) path += (path.empty() ? "" : "/") + part;
+      one["session_files"] = std::move(here);
+      one["stored"] = {{"path", path}, {"files", stored_sums(**r)}};
+      recordings.push_back(std::move(one));
+    }
+    if (!last) return not_done("no recording of the session was begun");
+    const Descriptor newest(folder_in(session.get(), std::to_string(*last)));
+    if (!newest || !says_over(newest.get())) {
+      return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over");
+    }
+    lab_.still_there();
+    const Json done{{"format", "xeyes-done"},
+                    {"version", 0},
+                    {"session", id_of_session.empty() ? Json(nullptr) : Json(id_of_session)},
+                    {"lab_ns", lab_now()},
+                    {"program", program()},
+                    {"sums", "BLAKE3, its 32 bytes in hex, of each file's bytes as they lie: of video as it is stored, packed"},
+                    {"session_folder", fs::canonical(options_.session).string()},
+                    {"storage", {{"root", lab_.root().string()}, {"id", lab_.id()}}},
+                    {"recordings", std::move(recordings)}};
+    write_done(session.get(), done);
+  }
+
+  void write_done(int session, const Json& done) {
+    Part part{session, unfinished(kDone)};
+    const auto failed = [](int error) { throw Over{std::string("DONE cannot be written: ") + in_words(error)}; };
+    const Descriptor file(openat(session, part.name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
+    if (!file) failed(errno);
+    const std::string text = done.dump(1) + "\n";
+    if (const int error = write_to(file.get(), std::as_bytes(std::span(text))).second) failed(error);
+    if (fsync(file.get()) != 0) failed(errno);
+    // A second name for the same file, which fails if the name is had: no DONE is ever written over.
+    if (linkat(session, part.name.c_str(), session, kDone, 0) != 0) {
+      if (errno == EEXIST) return say("DONE is there already, and is never written again");
+      failed(errno);
+    }
+    unlinkat(session, part.name.c_str(), 0);
+    part.name.clear();
+    fsync(session);
+    counts_.done = true;
+    say("DONE written: " + (fs::path(options_.session) / kDone).string());
+  }
+
   // One file ------------------------------------------------------------------------------------------------------------
 
-  /// Read from the lab's storage, and not from what this PC remembers of it.
-  Sum read_back(int fd, bool packed) {
+  /// Read from the lab's storage, and not from what this PC remembers of it. `stored` is the BLAKE3 of its bytes as they lie there.
+  Sum read_back(int fd, bool packed, std::string& stored) {
     forget_cached(fd);
     if (lseek(fd, 0, SEEK_SET) != 0) lab_failed(errno);
     const auto between = [this] { go_on(); };
-    return packed ? unpacked_sum(fd, threads_, between) : plain_sum(fd, between);
+    Blake3 hash;
+    const Tap tap = [&](std::span<const std::byte> bytes) { hash.add(bytes); };
+    const Sum out = packed ? unpacked_sum(fd, threads_, between, tap) : plain_sum(fd, between, tap);
+    stored = hash.hex();
+    return out;
   }
 
   void copy(Recording& r, const File& file) {
@@ -573,8 +762,9 @@ class Copying {
     }
 
     Sum sum;
-    std::optional<Identity> copy = copy_there(original.get(), file, there, stored_as, called, sum);
-    if (!copy) copy = new_copy(original.get(), file, there, stored_as, sum);
+    std::string blake3;
+    std::optional<Identity> copy = copy_there(original.get(), file, there, stored_as, called, sum, blake3);
+    if (!copy) copy = new_copy(original.get(), file, there, stored_as, sum, blake3);
     if (!file.said) {
       // Nobody took its sum while it was recorded. So the copy is held to a second reading of the original.
       forget_cached(original.get());
@@ -584,10 +774,12 @@ class Copying {
       Json about = file.about;
       about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
       if (!file.said) about["sum_taken"] = "when it was copied";
-      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"form", "xeyes-packed-video"}, {"version", kPackedVersion}, {"checked_lab_ns", lab_now()}, {"program", program()}};
+      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xeyes-packed-video"}, {"version", kPackedVersion},
+                         {"checked_lab_ns", lab_now()}, {"program", program()}};
       put(there, file.description(), about);
     } else {
-      r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"sum_taken", file.said ? "while it was recorded" : "when it was copied"}};
+      r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"blake3", blake3},
+                                       {"sum_taken", file.said ? "while it was recorded" : "when it was copied"}};
       put(there, "storage.json", r.stored);
     }
 
@@ -622,7 +814,8 @@ class Copying {
   }
 
   /// A copy that an earlier run left there, if it is a good one. **It is checked again**: who knows how that run ended.
-  std::optional<Identity> copy_there(int original, const File& file, int there, const std::string& stored_as, const std::string& called, Sum& sum) {
+  std::optional<Identity> copy_there(int original, const File& file, int there, const std::string& stored_as, const std::string& called, Sum& sum,
+                                     std::string& blake3) {
     if (!look(there, stored_as)) return std::nullopt;
     const Descriptor copy(file_in(there, stored_as));
     if (!copy || !S_ISREG(look(there, stored_as).value_or(empty_stat()).st_mode)) throw Stays{"what has its place on the lab's storage is no file"};
@@ -630,7 +823,7 @@ class Copying {
     const std::int64_t start = real_clock().now();
     try {
       sync(copy.get());
-      const bool good = read_back(copy.get(), file.video) == sum;
+      const bool good = read_back(copy.get(), file.video, blake3) == sum;
       counts_.checking_ns += real_clock().now() - start;
       if (good) return identity(copy.get());
     } catch (const PackError& e) {
@@ -644,7 +837,7 @@ class Copying {
     return out;
   }
 
-  Identity new_copy(int original, const File& file, int there, const std::string& stored_as, Sum& sum) {
+  Identity new_copy(int original, const File& file, int there, const std::string& stored_as, Sum& sum, std::string& blake3) {
     const std::int64_t start = real_clock().now();
     Part part{there, unfinished(stored_as)};
     const Descriptor writing(openat(there, part.name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
@@ -667,7 +860,7 @@ class Copying {
     std::optional<Sum> back;
     std::string why = "its bytes are not those that were recorded";
     try {
-      back = read_back(copy.get(), file.video);
+      back = read_back(copy.get(), file.video, blake3);
     } catch (const PackError& e) {
       if (e.error != 0) throw Over{"the copy on the lab's storage " + std::string(e.what())};
       why = e.what();

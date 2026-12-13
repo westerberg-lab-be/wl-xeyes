@@ -1,14 +1,14 @@
 {
  "format": "xeyes-files",
  "version": 0,
- "recording": "34d7819c30bf21b2",
+ "recording": "c2018fe0b66abf6e",
  "session": "example-killed",
  "animal": "simulated",
  "number": 2,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "73308d1dd4bba2f5b9b8b29d364b29d13c606aaa",
+  "commit": "b1717d5d269614970a0c55b00b9356e1b67291e8",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",
@@ -1087,7 +1087,12 @@
   "condensed": {
    "start_s": 120.0,
    "end_s": 120.0,
-   "around_s": 0.5
+   "around_s": 0.5,
+   "every_ms": 100.0,
+   "every_pulses": 50,
+   "audit_s": 2.0,
+   "audit_every_s": 60.0,
+   "audit_pulses": 1000
   },
   "minute_s": 60.0
  },
@@ -1096,7 +1101,8 @@
   "condense_minutes": 0.0,
   "patches_hours": 0.0,
   "rows_hours": 0.0,
-  "condensed_part": 0.21
+  "condensed_part": 0.21,
+  "condensed_more": 0.05333333333333333
  },
  "eyes": {
   "left": {
@@ -1109,6 +1115,7 @@
     "rate_hz": 500.0,
     "exposure_ms": 0.95,
     "bits": 8,
+    "pixel_format": "mono8",
     "read_noise_e": 4.7,
     "well_e": 19557.0,
     "dn_per_e": 0.1,
@@ -1172,7 +1179,7 @@
     "gain_mode": "none: the simulation's pictures as drawn",
     "gain_db": 0.0,
     "black_level": 0.0,
-    "pixel_format": "Mono8",
+    "pixel_format": "mono8",
     "bits": 8,
     "roi": {
      "x": 0,
@@ -1230,6 +1237,7 @@
     "rate_hz": 500.0,
     "exposure_ms": 0.95,
     "bits": 8,
+    "pixel_format": "mono8",
     "read_noise_e": 4.7,
     "well_e": 19557.0,
     "dn_per_e": 0.1,
@@ -1293,7 +1301,7 @@
     "gain_mode": "none: the simulation's pictures as drawn",
     "gain_db": 0.0,
     "black_level": 0.0,
-    "pixel_format": "Mono8",
+    "pixel_format": "mono8",
     "bits": 8,
     "roi": {
      "x": 0,
@@ -1368,8 +1376,8 @@
    "crc32": "0x03bdbd8b"
   },
   "events.jsonl": {
-   "bytes": 1260,
-   "crc32": "0x8905d611"
+   "bytes": 1261,
+   "crc32": "0x9cd73053"
   },
   "settings.jsonl": {
    "bytes": 0,

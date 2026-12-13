@@ -31,6 +31,9 @@ namespace xeyes {
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     barcode_protocol = "wl-sync's barcode frame, version 1"   # what the line carries; left out, not stated
 ///     temperature_every_s = 60   # how often the recording says how warm each camera and this PC are
+///     condensed_every_ms = 100   # condensed video keeps one image of each eye this often, 0 none: `Setup::Condensed`
+///     condensed_audit_s = 2      # and a stretch this long of every image,
+///     condensed_audit_every_s = 60   # once in this long of the lab's clock, 0 none
 ///     [left]
 ///     p4_model = [0.467, -0.618, 0.0, 0.105, 0.0, -0.618]   # an eye's own word goes before the shared one
 ///     [left.optics]              # what a person set up and no program can read: `kOpticsFacts`
@@ -91,10 +94,19 @@ struct Setup {
     std::optional<At> read_at;             ///< when it is read, from the start of the exposure
     std::optional<std::string> protocol;   ///< what it carries, and which version of it
   };
+  /// What condensed video keeps besides its first and last part and what lies near a loss (PI 2026-12-13, G6): so that a
+  /// reader can see what the eye looked like while all went well. Neither is chosen by anything the tracker sees.
+  struct Condensed {
+    double every_ms = 100;       ///< one image of each eye, each at the same pulse, this often; 0 none
+    double audit_s = 2;          ///< a stretch of every image, the same pulses for both eyes,
+    double audit_every_s = 60;   ///< at the first sample in each so long of the lab's clock that lies in its first `audit_s`; 0 none
+    bool operator==(const Condensed&) const = default;
+  };
   std::uint16_t setup = 0;
   std::uint32_t number = 0;
   BarcodeLine barcode;
   SpaceLimits space;
+  Condensed condensed;
   double lab_clock_every_s = 60;
   double temperature_every_s = 60;
   double lamp_dim_part = 0.7;

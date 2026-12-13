@@ -51,6 +51,16 @@ class Values {
     return ImageDelay{std::llround(*least * 1e6), std::llround(*most * 1e6)};
   }
 
+  /// How the camera sends its pixels: one of the names `pixel_format_named` knows, or mono8 if left out.
+  PixelFormat format(std::string_view name) {
+    asked_.insert(std::string(name));
+    const toml::node* node = table_.get(name);
+    if (!node) return PixelFormat::mono8;
+    const auto format = node->is_string() ? pixel_format_named(**node->as_string()) : std::nullopt;
+    if (!format) fail(std::string(name) + " is not mono8, mono10p, mono12p or mono16");
+    return *format;
+  }
+
   /// A name nobody asked for is a misspelling, or a number somebody thinks is used.
   void refuse_the_rest() const {
     for (const auto& [key, node] : table_) {
@@ -87,7 +97,12 @@ CameraFacts load_camera(const std::string& path) {
   values.read("camera_below_deg", facts.camera_below_deg);
   values.read("lamp_below_deg", facts.lamp_below_deg);
   facts.image_delay = values.delay("image_delay_ms");
+  facts.pixel_format = values.format("pixel_format");
   values.refuse_the_rest();
+  if (facts.bits > 16 || !fits(facts.pixel_format, static_cast<std::uint8_t>(facts.bits))) {
+    throw CameraError(path + ": bits = " + std::to_string(facts.bits) + " cannot be sent as " + std::string(name_of(facts.pixel_format)) +
+                      ": mono8 is 8 bits, mono10p 10, mono12p 12, mono16 10, 12 or 16");
+  }
   return facts;
 }
 

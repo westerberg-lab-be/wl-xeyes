@@ -39,8 +39,9 @@ void FileCamera::do_open() {
 
   // The first record, looked at now, so the wrong file or the wrong camera's facts stop the start.
   std::array<std::byte, kImageHeaderBytes> bytes;
-  if (pread(file.get(), bytes.data(), bytes.size(), 0) == static_cast<ssize_t>(bytes.size())) {
-    const auto header = unpack_image_header(bytes);
+  const ssize_t got = pread(file.get(), bytes.data(), bytes.size(), 0);
+  if (got >= static_cast<ssize_t>(kImageHeaderLeast) && got >= static_cast<ssize_t>(image_header_bytes(bytes))) {
+    const auto header = unpack_image_header(std::span(bytes).first(static_cast<std::size_t>(got)));
     if (const std::string_view why = refuses(header); !why.empty()) {
       std::string error = path_ + ": " + std::string(why);
       if (header) {
@@ -62,12 +63,20 @@ void FileCamera::do_arm() {
 
 Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
   if (!waiting_) {
+    // Version 1's header first, which says whether more of it follows.
     std::array<std::byte, kImageHeaderBytes> bytes;
-    const ssize_t got = read_all(file_.get(), bytes.data(), bytes.size());
+    ssize_t got = read_all(file_.get(), bytes.data(), kImageHeaderLeast);
     if (got < 0) return Lost{"the file cannot be read"};
     if (got == 0) return Ended{"end of file"};
-    if (got < static_cast<ssize_t>(bytes.size())) return Ended{"cut short"};
-    const auto header = unpack_image_header(bytes);
+    if (got < static_cast<ssize_t>(kImageHeaderLeast)) return Ended{"cut short"};
+    const std::size_t size = image_header_bytes(bytes);
+    if (size > kImageHeaderLeast) {
+      const ssize_t more = read_all(file_.get(), bytes.data() + kImageHeaderLeast, size - kImageHeaderLeast);
+      if (more < 0) return Lost{"the file cannot be read"};
+      if (more < static_cast<ssize_t>(size - kImageHeaderLeast)) return Ended{"cut short"};
+      got += more;
+    }
+    const auto header = unpack_image_header(std::span(bytes).first(static_cast<std::size_t>(got)));
     if (const std::string_view why = refuses(header); !why.empty()) return Ended{why};
     waiting_ = header;
     if (last_camera_ns_ && header->camera_ns > *last_camera_ns_) {

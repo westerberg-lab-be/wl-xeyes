@@ -7,6 +7,7 @@ um_per_px = 30.0          # at the eye, with the lens
 rate_hz = 1000.0
 exposure_ms = 0.95
 bits = 8
+# pixel_format = "mono8"  # how they are sent, mono8 if left out: mono8, mono10p, mono12p or mono16 (docs/contracts/raw-video.md)
 read_noise_e = 4.7        # electrons, high conversion gain
 well_e = 19557.0          # electrons, the same mode
 dn_per_e = 0.1            # image steps per electron

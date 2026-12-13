@@ -169,16 +169,27 @@ void columns(Visit&& visit, const Row& row) {
   eye_columns(visit, "right_", row.eyes[1]);
 }
 
-/// One record of `patches.bin`: both eyes' patches of one row. A row with nothing found has none.
-struct PatchRow {
+/// One record of `patches.bin`: both eyes' patches of one row. A row with nothing found has none. **Its pixels are `u8` where both
+/// cameras send 8 bits, and `u16` where either sends more** (`DeepPatchRow`); the description says which.
+template <class Pixel>
+struct PatchRowOf {
   std::uint64_t row = 0;
   std::uint64_t pulse = 0;
   std::uint32_t run = 0;
   std::array<Patches, 2> eyes;
 };
+using PatchRow = PatchRowOf<std::uint8_t>;
+using DeepPatchRow = PatchRowOf<std::uint16_t>;
 
-template <class Visit>
-void columns(Visit&& visit, const PatchRow& row) {
+template <class Pixel>
+std::array<Pixel, kPatch * kPatch> as_kept(const std::array<std::uint16_t, kPatch * kPatch>& pixels) {
+  std::array<Pixel, kPatch * kPatch> out;
+  std::transform(pixels.begin(), pixels.end(), out.begin(), [](std::uint16_t value) { return static_cast<Pixel>(value); });
+  return out;
+}
+
+template <class Visit, class Pixel>
+void columns(Visit&& visit, const PatchRowOf<Pixel>& row) {
   const auto one = [&](std::string_view eye, Column column, const auto& value) { visit(eye, column, value); };
   one("", {"row", "", "", "which row of live.bin, from 0"}, row.row);
   one("", {"pulse", "", "", "that row's pulse"}, row.pulse);
@@ -191,8 +202,8 @@ void columns(Visit&& visit, const PatchRow& row) {
   }
   for (std::size_t k = 0; k < 2; ++k) {
     const std::string_view eye = k == 0 ? "left_" : "right_";
-    one(eye, {"p1", "gray level", "", "24 rows of 24 pixels around P1 as found"}, row.eyes[k].p1.pixels);
-    one(eye, {"p4", "gray level", "", "24 rows of 24 pixels around P4 as found"}, row.eyes[k].p4.pixels);
+    one(eye, {"p1", "gray level", "", "24 rows of 24 pixels around P1 as found"}, as_kept<Pixel>(row.eyes[k].p1.pixels));
+    one(eye, {"p4", "gray level", "", "24 rows of 24 pixels around P4 as found"}, as_kept<Pixel>(row.eyes[k].p4.pixels));
   }
 }
 

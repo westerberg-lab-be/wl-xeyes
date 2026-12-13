@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -110,7 +111,14 @@ class CameraLock {
   xeyes::Descriptor fd_;
 };
 
-std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const xeyes::CameraFacts& facts) {
+/// A video's pictures, for a simulated camera to send. Drawn in 8 bits, they are sent as deep as the camera is set (`SimCamera`).
+std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, xeyes::CameraFacts facts) {
+  std::ifstream first(path, std::ios::binary);
+  std::array<std::byte, xeyes::kImageHeaderBytes> bytes{};
+  first.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  if (const auto header = xeyes::unpack_image_header(std::span(bytes).first(static_cast<std::size_t>(first.gcount())))) {
+    facts.pixel_format = header->format, facts.bits = header->bits;
+  }
   xeyes::FileCamera file(path, false, facts);
   file.open();
   file.arm();

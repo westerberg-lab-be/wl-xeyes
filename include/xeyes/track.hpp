@@ -61,8 +61,8 @@ class Tracker {
     std::function<void(Eye, std::uint64_t pulse)> before_finding = nullptr;
     /// And once that image is found and judged. For measuring (`xeyes-measure`).
     std::function<void(const ImageHeader&)> after_finding = nullptr;
-    /// Called by a finding thread once an image's measurement is handed on, with the image: for whoever wants a picture
-    /// now and then (`Preview`). Both eyes' threads call it. It may not wait or allocate.
+    /// Called by a finding thread once an image's measurement is handed on, with the image as the finder saw it, 8 bits a
+    /// pixel: for whoever wants a picture now and then (`Preview`). Both eyes' threads call it. It may not wait or allocate.
     std::function<void(const ImageHeader&, std::span<const std::uint8_t> pixels, const Found&, const live::EyeSample&)> look = nullptr;
     /// Where the session is written, from the first image on. It must outlive the tracker or `record`'s end of it, and is
     /// closed after that. None: nothing is, until `record`.

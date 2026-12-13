@@ -1,7 +1,7 @@
 # wl-xeyes' C++ runtime. Ubuntu 24.04 ships CMake 3.28, the first that can
 # leave a dependency out of `all` (EXCLUDE_FROM_ALL below).
 cmake_minimum_required(VERSION 3.28)
-project(wl_xeyes VERSION 0.0.1 LANGUAGES C CXX)  # C for zstd alone
+project(wl_xeyes VERSION 0.0.1 LANGUAGES C CXX)  # C for zstd and BLAKE3 alone
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -80,6 +80,19 @@ target_include_directories(xeyes_zstd SYSTEM PUBLIC ${zstd_SOURCE_DIR}/lib)
 target_compile_definitions(xeyes_zstd PRIVATE ZSTD_DISABLE_ASM=1)  # or one more language, for a little speed on one kind of PC
 set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 
+# The sums in a session's DONE (docs/contracts/xeyes-files.md). Pinned by hash; its reference C implementation, of it only the
+# portable code, built here by ourselves: no assembly and no instructions of one kind of PC, so the same on every PC. Its own
+# CMake project (in c/) is not entered. Three licenses are offered, and we take CC0 (docs/dependencies.md).
+FetchContent_Declare(
+  blake3
+  URL https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.7.tar.gz
+  URL_HASH SHA256=c6782a28842b1c0478524ac06a4f2ede784038ee298d6e2162c0b089c4306a3c)
+FetchContent_MakeAvailable(blake3)
+add_library(xeyes_blake3 STATIC ${blake3_SOURCE_DIR}/c/blake3.c ${blake3_SOURCE_DIR}/c/blake3_dispatch.c ${blake3_SOURCE_DIR}/c/blake3_portable.c)
+target_include_directories(xeyes_blake3 SYSTEM PUBLIC ${blake3_SOURCE_DIR}/c)
+target_compile_definitions(xeyes_blake3 PRIVATE BLAKE3_NO_SSE2 BLAKE3_NO_SSE41 BLAKE3_NO_AVX2 BLAKE3_NO_AVX512 BLAKE3_USE_NEON=0)
+set_target_properties(xeyes_blake3 PROPERTIES C_VISIBILITY_PRESET hidden)
+
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/copy.cpp src/finder.cpp src/kept.cpp
   src/eye_box.cpp src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_again.cpp
@@ -87,7 +100,7 @@ add_library(xeyes
   src/space.cpp src/storage_watch.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(xeyes PUBLIC Threads::Threads PRIVATE libzmq xeyes_zstd)
+target_link_libraries(xeyes PUBLIC Threads::Threads PRIVATE libzmq xeyes_zstd xeyes_blake3)
 target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include ${nlohmann_json_SOURCE_DIR}/include
   ${cppzmq_SOURCE_DIR})
 # No fused multiply-adds: the finder's numbers then differ as little as they can from machine to machine,

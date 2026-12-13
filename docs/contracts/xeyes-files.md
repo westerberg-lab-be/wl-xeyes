@@ -18,6 +18,7 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 ## Two places
 
 ```
+<session>/xeyes/DONE              written once by xeyes-copy, when the session is over and all of it is on the lab's storage ("DONE", below)
 <session>/xeyes/<n>/              in the session's own folder: recording 1, 2, ...
     live.json                     what the columns are, the program, the cameras as they said, the optics, the settings, how it ended
     live.bin                      one row a pulse
@@ -26,9 +27,10 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
     exchanges.bin                 every exchange of times with the rig
 <storage root>/<under>/<n>/       outside the session's folder, the same number: too large for what archives it
     storage.json                  the same `recording` id, and what a patch record is
-    patches.bin                   the pixels around P1 and P4
+    patches.bin                   the pixels around P1 and P4, of 8 or 16 bits as storage.json says
     video/left-0001.ximg          one minute of one eye
     video/left-0001.json          what is in it
+    video/left-every-0001.ximg    condensed only: the image every `condensed_every_ms`, never let go
     improved/<n>/                 the same measurements read again afterward: docs/contracts/improved.md
 ```
 
@@ -290,10 +292,16 @@ than `answered_ns − came_ns`.
 
 A session with no rig to ask has the file, empty.
 
-## `patches.bin`, 2344 bytes a record
+## `patches.bin`, 2344 or 4648 bytes a record
 
 One record for each row in which P1 or P4 was found in either eye, believed or not, in the order of the rows. `row` says which.
 A P4 that was believed, fitted again from its patch, lands where the row says it was, within 0.002 pixel.
+
+**A pixel is a `u8` where both cameras send 8 bits, and a `u16` where either sends more** (decided per camera, the PI 2026-12-13): every
+bit the camera sent is kept, a 10-bit camera's values from 0 to 1023. `storage.json`'s `patches` says which: its columns, as for any
+binary file, and `bits`, `{"left": 8, "right": 10}`, each camera's. The table is the `u8` one; in the other each patch is `u16 × 24 × 24`,
+little-endian, from offset 40 on, and a record is 4648 bytes. **The finder sees 8 bits whatever the camera sends** (the top 8 of each
+pixel), so the rows' positions do not change with the depth; the patches and the video keep the rest.
 
 | Offset | Type | Column | Unit | Clock | Meaning |
 |---|---|---|---|---|---|
@@ -315,10 +323,28 @@ A P4 that was believed, fitted again from its patch, lands where the row says it
 One file for each minute and eye, as records of `docs/contracts/raw-video.md`, every image whole and as it came. A new file
 also begins when the pulse count starts over. Beside it, its description: `images`, `bytes`, `crc32`, `restarts`, and of the first
 and last image the frame number, pulse, the camera's time, the time of arrival on this PC and the lab's time with its error. `kept` is
-`"yes"` for a file that stays, and `"for now"` for one that may still be let go (below).
+`"yes"` for a file that stays, and `"for now"` for one that may still be let go (below). Each image keeps its camera's depth and layout,
+`bits` and `pixel_format` in its own header (`raw-video.md`), and `pixel_format` is in `live.json`'s cameras.
 
 **Full** keeps every image. **Condensed** keeps both eyes' first and last 2 minutes, and 0.5 s to both sides of every pulse at which
-either eye had a live mark that is not good or no sample was sent. `video` in `live.json` has the numbers. The rest is written too,
+either eye had a live mark that is not good or no sample was sent. And two kinds of image **that nothing the tracker sees has a part in**,
+so that what it did not lose can be checked as well as what it did (the PI, 2026-12-13), both for both eyes alike:
+
+- **One image every `condensed_every_ms`** (100 if the settings' file leaves it out): the image of each pulse that is a whole multiple of
+  `every_pulses` from the recording's first, `every_pulses` the rate times `condensed_every_ms`, rounded, at least 1. Arithmetic, on the
+  pulse alone. One that nothing else keeps is written to files of its own, `left-every-0001.ximg` and the same beside it, with `kept` "yes"
+  and `rule` "every", numbered like the others, and none is ever let go; one that is kept anyway stays where it is. Read them with
+  `video(eye, every=True)`. An image that came with no pulse of its own (`no_row`) is never one of them.
+- **An audit stretch** of `condensed_audit_s` (2) out of every `condensed_audit_every_s` (60): by the lab's clock, the first row whose
+  `lab_ns` lies in the first `condensed_audit_s` of a span of `condensed_audit_every_s` counted from 1970 begins one, once in each span, and
+  it holds as many pulses from there as `condensed_audit_s` at the rate, for both eyes. A row with no lab time begins none. Each has its
+  line in the events, `audit`, with the `run`, `restarts` and `pulse` it begins at and `pulses`, how many; its images are in the ordinary
+  files, kept for good. **An image is an audit image if its pulse lies in a stretch an `audit` line names, and a loss image otherwise**;
+  `Session.condensed_keeps()` reads it so, and `Session.audits()` gives the stretches.
+
+All of them are settings of the settings' file. `condensed_audit_s` 0 has no stretches; `condensed_audit_s` longer than
+`condensed_audit_every_s` is refused. `video` in `live.json` has the numbers, `video.condensed` with `every_ms`, `every_pulses`,
+`audit_s`, `audit_every_s` and `audit_pulses` among them. The rest is written too,
 in files of up to 10 s, and removed 2 minutes later: until a session ends, nobody knows which 2 minutes are its last. Numbers
 missing from the files are those. Full may become condensed during a session; what is already written stays. Back is refused.
 **Only the video is condensed.** Rows and patches are kept for every image.
@@ -338,14 +364,18 @@ holds one block. `zstd -d` gives the blocks, not yet the video. A block, little-
 | Offset | Type | What |
 |---|---|---|
 | 0 | u8 × 4 | `XIMZ` |
-| 4 | u16 | version, 0 |
+| 4 | u16 | version: 0 for records of `raw-video.md`'s version 1, 1 for those of its version 2 |
 | 6 | u16 | `n`, how many images, at most 32; **0: what follows is bytes as they were**, for whatever is not whole images of one size, such as a killed program's last, cut one |
 | 8 | u16, u16 | the first one's width and height in pixels, and the others have as many pixels; 0, 0 with `n` 0 |
 | 12 | u32 | `size`, the bytes of the `.ximg` file that the block holds, at most 128 MiB |
 | 16 | u8 × `size` | with `n` 0: those bytes. The block ends here |
-| 16 | u8 × 48 × `n` | the images' headers, as they are in `docs/contracts/raw-video.md` |
-| | u8 × width × height | the picture they have in common: the mean of the `n` images, rounded |
-| | u8 × width × height × `n` | each image less that picture, modulo 256 |
+| 16 | u8 × 48 × `n` | the images' headers, as they are in `docs/contracts/raw-video.md`; 72 bytes each in version 1 |
+| | u8 × `p` | the picture they have in common: the mean of the `n` images, byte by byte, rounded |
+| | u8 × `p` × `n` | each image less that picture, byte by byte, modulo 256 |
+
+`p` is an image's bytes of pixels: width × height in version 0, and in version 1 `size` / `n` less 72, whatever the pixels' depth and
+layout, since a deeper image's bytes are taken one by one like any other's. Every image of a block has the same header size and as many
+bytes. A version 1 block with `n` 0 is refused: bytes as they were are always version 0.
 
 **To unpack:** for each image its header, then its differences plus the common picture, modulo 256. Why this way and why zstd:
 `docs/measurements/dev-mac/2026-12-12-compress.md`, on simulated images; real ones may pack better or worse.
@@ -369,7 +399,8 @@ that was taken while it was recorded, before it got its name.
 - `storage.json`'s **`copied`**: `whole`, true once every file of the recording is there and was checked, and `lab_ns`, when that was; `patches.bin`
   with its `bytes`, `crc32` and `sum_taken`; `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
   `copied`.
-- A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing, `checked_lab_ns`, `program`.
+- A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing, `checked_lab_ns`, `program`, and
+  `blake3`, the packed file's sum as it was read back from the lab's storage. `copied`'s `patches.bin` has its `blake3` too. `DONE` takes them.
 - **`sum_taken`: "when it was copied"** stands where a killed program left a file without a sum: its last video files, which have a description
   without `images`, `first` and `last`, and its `patches.bin`. Their copies were compared with two readings of the original. Whether the
   original was whole, nobody knows. `closed` stays null there too.
@@ -440,14 +471,61 @@ and CRC-32 (zlib's) of every file beside them. A video file's are in its own des
   waits for a disk: what does not fit in memory while the disk stands still is dropped and counted, and writing goes on when it can.
 - The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xeyes/`.
 
-**`session_over`** is wl-xcon's word that the session is over; the recording that has it is its last. A `DONE` marker for wl-xpreproc is written by
-the copy tool once that recording and every one before it are whole on the lab's storage (Task 12b), never by the recorder: until then, a session may
-still be going on, or its files may still be on their way. Where the session's folder is (`folder` is on the tracker PC) and how it reaches the
-folder wl-xpreproc reads are the copy tool's too.
+**`session_over`** is wl-xcon's word that the session is over; the recording that has it is its last. `DONE` (below) is written by the copy
+tool once that recording and every one before it are whole on the lab's storage, never by the recorder: until then, a session may still be going
+on, or its files may still be on their way.
+
+## `DONE`
+
+`<session>/xeyes/DONE`, JSON: **the session is over and every file of it is on the lab's storage, checked**, with a BLAKE3 sum of each, so
+that a reader can tell what it has is what was recorded. `xeyes-copy --session <session>/xeyes` writes it (the PI, 2026-12-13), at the end of a
+run that copied every recording of the session it found and kept nothing back, and only if:
+
+- **wl-xcon has said the session is over**: the highest-numbered recording that began, the one with a `live.json`, has a `session_over` line in its
+  `events.jsonl`. Without one a session may yet go on, under the next number. The copy says why it wrote none, and ends with 1.
+- **every recording that began is whole on the lab's storage**: it was among those this run copied, by its `recording` id, and its `storage.json`
+  there has `copied.whole` true. None is being recorded, and no file of it stayed on the recording PC.
+- **there is no `DONE` yet.** It is written once and never again, nor changed: under a name of its own first, `DONE.<random>.part`, made to disk,
+  then given the name `DONE` by a second link that fails if the name is had, and the first taken away. A reader that sees `DONE` sees all of it.
+  A `.part` left by a stopped program is no `DONE`. **A `DONE` that is there, whoever wrote it, is left as it is**: one written in error is taken
+  away by a person, never by a program.
+
+What it holds:
+
+| Field | What |
+|---|---|
+| `format`, `version` | `"xeyes-done"`, 0 |
+| `session` | the session's id, as the recordings' `live.json` say it; null if they name none |
+| `lab_ns`, `program` | when it was written, by which program |
+| `sums` | in words: BLAKE3 (the 32 bytes of its standard output, in lowercase hex) of each file's bytes as they lie |
+| `session_folder` | where the session's `xeyes/` folder was, on the PC that wrote it |
+| `storage` | `root` and `id` of the lab's storage, as its `xeyes-lab-storage.json` says |
+| `recordings` | **one for every number from 1 to the highest folder**, in order, also those that hold nothing |
+
+A recording's entry has `number` and `state`, and `why` in words where it is not `"whole"`:
+
+- `"whole"`: `recording`, its id; `closed`, false for one whose program was killed; `session_files`, each file of `<session>/xeyes/<n>/` and of the
+  folders in it by its path from there, with its `bytes` and `blake3`; and `stored`, with `path`, the recording's folder under the storage root, and
+  `files`: `patches.bin` and each `video/*.ximz`, **the packed file as it is stored, not the video it unpacks to**, with `bytes` and `blake3`.
+- `"missing"`: there is no folder of that number. None was begun under it, or it was taken away; the next recording took the number after it all the same.
+- `"empty"`: its folder holds no `live.json`. Its program stopped before the recording began, and nothing of it is on the lab's storage.
+
+**A killed recording** is whole like any other once it is copied: its `closed` is false, and its sums are of what its files held when `DONE` was
+written, which is what was copied. Whether its last bytes are all that the program meant to write, nobody can tell, `DONE` or not.
+
+**What is summed, and what not.** Every file in the session's folders, as it is. On the lab's storage only `patches.bin` and the packed video, the
+files a recording's measurements are in. The descriptions there (`video/*.json`) and `storage.json` are not: a later run of `xeyes-copy --keep` writes
+them again (XY-055). A link, or anything else that is no file, in a session's folder stops `DONE`, and it is said. The sums on the lab's storage are
+those taken as each file was read back after it was copied, when its size has not changed since; a file this run did not copy is read again.
+`files.check_done(session, storage)` sums every file again in Python and says what differs.
+
+**Where it is.** `<session>/xeyes/` is on the tracker PC, where the recorder wrote it, when `DONE` is written there. How that folder reaches the place
+wl-xpreproc reads, and whether `DONE` goes with it, is not decided: `docs/asks/wl-xpreproc.md`.
 
 ## Size
 
-Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits, not packed.
+Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits, not packed. A camera of more bits doubles `patches.bin`, to
+8.4 and 16.7 GB, and its video's pixels by what `raw-video.md` says of its layout: 10 bits packed is 1.25 times, 16 bits twice.
 
 | One hour | at 500/s | at 1000/s |
 |---|---|---|
@@ -457,4 +535,7 @@ Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits,
 | Full video, both eyes | 1.79 TB | 3.57 TB |
 
 Condensed video depends on the animal: 4 minutes of every session, and 1 s and more for each blink or loss. At 1000/s a minute of
-both eyes is 59.5 GB.
+both eyes is 59.5 GB. On top of what an animal costs, the images that nothing the tracker sees chooses: with the settings' defaults
+one image in 100 at 1000/s (1 in 50 at 500/s) and 2 s of every 60, 0.043 of full video (0.053), 155 GB an hour at 1000/s, 95 at 500/s.
+Beside the 0.21 the design reckons for losses (XY-030), that is 21% more at 1000/s and 25% at 500/s, a little less where a stretch falls
+on a loss. The recorder counts both in the hours it says are left.

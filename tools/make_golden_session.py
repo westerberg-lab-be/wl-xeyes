@@ -1,5 +1,6 @@
 """Writes `tests/golden/files-v1/`: the same 2 simulated seconds as a session at 1000 images a second and at 500, and a session
-whose program was killed and started again.
+whose program was killed and started again. And `tests/golden/deeper-v1/`: a session of one condensed recording from cameras of 10 bits,
+copied to the lab's storage by `xeyes-copy --session`, with the `DONE` it wrote.
 
     python tools/make_golden_session.py
 
@@ -29,6 +30,7 @@ from pictures import program  # noqa: E402
 from wl_xeyes.rawvideo import Eye  # noqa: E402
 
 GOLDEN = ROOT / "tests" / "golden" / "files-v1"
+DEEPER = ROOT / "tests" / "golden" / "deeper-v1"
 SECONDS, PATCHES_MS, FIRST_PULSE = 2, 500, 5000
 #: Of each eye, as many as fit a repository; one more where the second eye's image was on its way when the video was stopped.
 VIDEO_IMAGES = {"1000": 2, "500": 1, "killed": 1}
@@ -109,6 +111,42 @@ def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig
         raise SystemExit(f"{name}: the recorder ended with {run.returncode}")
 
 
+#: The second golden session: pictures of 16 x 12 pixels, 10 bits each packed as the contract says, at 1000 a second, condensed with every
+#: span shortened so that a second and a half shows each kind of image kept: the start and the end, one each 100 ms, an audit stretch of
+#: 0.1 s in every 0.5 s by the lab's clock (fixed, so the stretches fall where they fell here), and a blink of the left eye. Patches stop
+#: after 50 pulses and wl-xcon says the session is over as it ends. Then copied, packed, to the lab's storage, which writes DONE.
+DEEP = {"rate_hz": 1000, "pulses": 1500, "size": [16, 12], "pixel_format": "mono10p", "bits": 10,
+        "limits": {"start_s": 0.2, "end_s": 0.2, "around_s": 0.02, "for_now_s": 0.3},
+        "condensed": {"every_ms": 100, "audit_s": 0.1, "audit_every_s": 0.5},
+        "lab_s": 1_800_000_000.3305, "left_blink": [700, 710], "patches_until": 50}
+
+
+def deeper() -> None:
+    shutil.rmtree(DEEPER, ignore_errors=True)
+    with tempfile.TemporaryDirectory() as made:
+        at = Path(made)
+        settings = [f"{name}={value}" for name, value in {**DEEP["limits"], **DEEP["condensed"], "pixel_format": DEEP["pixel_format"],
+                                                           "bits": DEEP["bits"], "lab_s": DEEP["lab_s"]}.items()]
+        lines = [f"{p} {'b' if DEEP['left_blink'][0] <= p < DEEP['left_blink'][1] else 'g'} g" for p in range(DEEP["pulses"])]
+        lines.insert(DEEP["patches_until"], "stop_patches")
+        lines.append("over console")
+        (at / "pc").mkdir()
+        run = subprocess.run([program("xeyes_record_tool"), "feed", at / "session" / "xeyes", "example-deeper", at / "pc", "one", "condensed",
+                              str(DEEP["rate_hz"]), *map(str, DEEP["size"]), "60", *settings], input="\n".join(lines), text=True, capture_output=True)
+        if run.returncode != 0:
+            raise SystemExit(f"deeper: the recorder ended with {run.returncode}: {run.stderr}")
+        (at / "lab").mkdir()
+        for args in (["--mark", at / "lab"], ["--from", at / "pc" / "one", "--to", at / "lab" / "one", "--session", at / "session" / "xeyes"]):
+            run = subprocess.run([program("xeyes-copy"), *args], text=True, capture_output=True)
+            if run.returncode != 0:
+                raise SystemExit(f"deeper: xeyes-copy ended with {run.returncode}: {run.stdout} {run.stderr}")
+        DEEPER.mkdir(parents=True)
+        shutil.move(at / "session", DEEPER / "session")
+        shutil.move(at / "lab", DEEPER / "storage")
+    what = {**DEEP, "hardware": HARDWARE, "storage": "storage/ is the lab's storage root; the recording PC's leftovers are not kept"}
+    (DEEPER / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     shutil.rmtree(GOLDEN, ignore_errors=True)
     (GOLDEN / "storage").mkdir(parents=True)
@@ -136,6 +174,7 @@ def main() -> None:
     what = {"seconds": SECONDS, "first_pulse": FIRST_PULSE, "video_images": VIDEO_IMAGES, "patches_ms": PATCHES_MS,
             "eyes": EYES, "barcodes": BARCODES, "rig": RIG, "lab_clock": LAB_CLOCK, "killed": KILLED, "hardware": HARDWARE}
     (GOLDEN / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
+    deeper()
 
 
 if __name__ == "__main__":

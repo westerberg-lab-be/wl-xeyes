@@ -100,7 +100,7 @@ class Table {
  public:
   Table() = default;
   Table(const fs::path& path, const Json& described, const std::optional<Sum>& said)
-      : name_(path.filename().string()), bytes_(described.at("bytes").get<std::size_t>()), columns_(described.at("columns")) {
+      : name_(path.filename().string()), bytes_(described.at("bytes").get<std::size_t>()), columns_(described.at("columns")), about_(described) {
     const Descriptor file = open_to_read(path);
     sum_ = plain_sum(file.get(), nullptr);
     compare(name_, sum_, said);
@@ -120,6 +120,15 @@ class Table {
   std::size_t rows() const noexcept { return rows_; }
   std::size_t row_bytes() const noexcept { return bytes_; }
   const Json& columns() const noexcept { return columns_; }
+  /// What the recording said of the file.
+  const Json& about() const noexcept { return about_; }
+  /// A column's type as the file says it: "u8", "f32"...
+  std::string type(const std::string& name) const {
+    for (const Json& one : columns_) {
+      if (one.at("name") == name) return one.at("type").get<std::string>();
+    }
+    no(name_ + ": no column " + name);
+  }
   const Sum& sum() const noexcept { return sum_; }
   std::size_t cut() const noexcept { return sum_.bytes % bytes_; }
   std::span<const std::byte> row(std::size_t n) const noexcept { return data_.subspan(n * bytes_, bytes_); }
@@ -142,7 +151,7 @@ class Table {
  private:
   std::string name_;
   std::size_t bytes_ = 1, rows_ = 0;
-  Json columns_;
+  Json columns_, about_;
   Sum sum_;
   std::span<const std::byte> data_;
 };
@@ -184,13 +193,42 @@ struct LiveEye {
   In<float> p1_x, p1_y, p4_x, p4_y, pupil_x, pupil_y, wide, narrow, angle, noise, upper, lower;
 };
 
+/// One eye's patches, **as the finder sees them: the highest 8 bits** of a camera's deeper pixels, as it saw them live. A file keeps
+/// them as `u8`, or as `u16` with each eye's bits in its description (`bits`; left out, 8).
 struct LivePatches {
+  using Eight = std::array<std::uint8_t, kPatch * kPatch>;
+  using Deep = std::array<std::uint16_t, kPatch * kPatch>;
   LivePatches(const Table& t, const std::string& eye)
-      : row(t, "row"), p1_at(t, eye + "_p1_at"), p4_at(t, eye + "_p4_at"), p1(t, eye + "_p1"), p4(t, eye + "_p4") {}
-  Patches operator()(std::size_t record) const { return {{p1_at(record), p1(record)}, {p4_at(record), p4(record)}}; }
+      : row(t, "row"), p1_at(t, eye + "_p1_at"), p4_at(t, eye + "_p4_at"), deep(t.type(eye + "_p1") == "u16") {
+    if (deep) {
+      deep_p1.emplace(t, eye + "_p1"), deep_p4.emplace(t, eye + "_p4");
+      const Json& bits = t.about().contains("bits") ? t.about().at("bits") : Json(nullptr);
+      const auto of = bits.is_object() && bits.contains(eye) ? bits.at(eye).get<int>() : 16;
+      if (of < 8 || of > 16) no("patches.bin: " + std::to_string(of) + " bits a pixel");
+      shift = static_cast<unsigned>(of - 8);
+    } else {
+      p1.emplace(t, eye + "_p1"), p4.emplace(t, eye + "_p4");
+    }
+  }
+  Patches operator()(std::size_t record) const {
+    Patches out{{p1_at(record), {}}, {p4_at(record), {}}};
+    if (deep) {
+      seen((*deep_p1)(record), out.p1.pixels), seen((*deep_p4)(record), out.p4.pixels);
+    } else {
+      const Eight one = (*p1)(record), four = (*p4)(record);
+      std::copy(one.begin(), one.end(), out.p1.pixels.begin()), std::copy(four.begin(), four.end(), out.p4.pixels.begin());
+    }
+    return out;
+  }
+  void seen(const Deep& kept, std::array<std::uint16_t, kPatch * kPatch>& out) const {
+    std::transform(kept.begin(), kept.end(), out.begin(), [&](std::uint16_t value) { return static_cast<std::uint16_t>(value >> shift); });
+  }
   In<std::uint64_t> row;
   In<std::array<std::int16_t, 2>> p1_at, p4_at;
-  In<std::array<std::uint8_t, kPatch * kPatch>> p1, p4;
+  bool deep;
+  unsigned shift = 0;
+  std::optional<In<Eight>> p1, p4;
+  std::optional<In<Deep>> deep_p1, deep_p4;
 };
 
 // Settings -----------------------------------------------------------------------------------------------------------------
@@ -310,7 +348,7 @@ class StandIn {
       if (patch->at[1] < 0 || patch->at[0] + kPatch > wide_ || patch->at[1] + kPatch > high_) return false;
       for (int k = 0; k < kPatch * kPatch; ++k) {
         const double off = disc->outside(patch->at[0] + k % kPatch, patch->at[1] + k / kPatch);
-        if (std::abs(off) > 2) (off < 0 ? in : out).push_back(patch->pixels[static_cast<std::size_t>(k)]);
+        if (std::abs(off) > 2) (off < 0 ? in : out).push_back(static_cast<std::uint8_t>(patch->pixels[static_cast<std::size_t>(k)]));
       }
     }
     const auto ranked = [](std::vector<std::uint8_t>& of, std::size_t part) {
@@ -327,9 +365,9 @@ class StandIn {
     }
     for (const Patches::One* patch : {&patches.p1, &patches.p4}) {
       if (patch->at[0] < 0) continue;
-      for (int y = 0; y < kPatch; ++y) {
-        std::memcpy(image_.data() + static_cast<std::size_t>(patch->at[1] + y) * static_cast<std::size_t>(wide_) + patch->at[0],
-                    patch->pixels.data() + y * kPatch, kPatch);
+      for (int y = 0; y < kPatch; ++y) {  // 8 bits a pixel by now: `LivePatches`
+        std::uint8_t* const to = image_.data() + static_cast<std::size_t>(patch->at[1] + y) * static_cast<std::size_t>(wide_) + patch->at[0];
+        for (int x = 0; x < kPatch; ++x) to[x] = static_cast<std::uint8_t>(patch->pixels[static_cast<std::size_t>(y * kPatch + x)]);
       }
     }
     return true;
@@ -434,17 +472,33 @@ class EyeReader {
     Sum sum;
     std::uint64_t images = 0;
     const std::uint64_t without = counts.no_row;
+    std::size_t last_record = kImageHeaderBytes + static_cast<std::size_t>(camera_.width * camera_.height);
     const auto take = [&](std::span<const std::byte> bytes) {
       crc.add(bytes);
       sum.bytes += bytes.size();
       held.insert(held.end(), bytes.begin(), bytes.end());
-      const std::size_t record = kImageHeaderBytes + static_cast<std::size_t>(camera_.width * camera_.height);
+      // Each record by its own header: version 1 or 2, of 8 bits a pixel or more.
+      // What is not a header is a cut while it is shorter than the record before it: a killed program's last, unfinished one.
       std::size_t at = 0;
-      for (; held.size() - at >= record; at += record, ++images) {
-        const std::span one = std::span(held).subspan(at, record);
-        const auto header = unpack_image_header(one);
+      for (; held.size() - at >= kImageHeaderLeast; ++images) {
+        const std::span rest = std::span(held).subspan(at);
+        const std::size_t head = image_header_bytes(rest);
+        if (head == 0 && rest.size() < last_record) break;
+        if (head == 0) no(name + ": damaged, or no video");
+        if (rest.size() < head) break;
+        const auto header = unpack_image_header(rest);
         if (!header || header->width != camera_.width || header->height != camera_.height) no(name + ": damaged, or images of another size");
-        image(*header, file.restarts, {reinterpret_cast<const std::uint8_t*>(one.data()) + kImageHeaderBytes, record - kImageHeaderBytes});
+        const std::size_t record = head + pixel_bytes(*header);
+        if (rest.size() < record) break;
+        const std::span pixels(reinterpret_cast<const std::uint8_t*>(rest.data()) + head, record - head);
+        if (header->format == PixelFormat::mono8) {
+          image(*header, file.restarts, pixels);
+        } else {
+          eight_.resize(static_cast<std::size_t>(camera_.width * camera_.height));
+          to_eight(pixels, header->format, header->bits, eight_);  // as the finder saw it live
+          image(*header, file.restarts, eight_);
+        }
+        at += record, last_record = record;
       }
       held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(at));
     };
@@ -612,6 +666,7 @@ class EyeReader {
   const CameraFacts camera_;
   const LiveEye live_;
   std::optional<LivePatches> patches_;
+  std::vector<std::uint8_t> eight_;  // a deeper image as 8 bits a pixel
   Settings find_;
   Finder finder_;
   Judge judge_;
