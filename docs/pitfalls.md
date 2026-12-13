@@ -92,6 +92,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P46. A simulated image that comes before its light is in.** The simulated cameras said their images were there as each exposure began, a
   negative delay after its end, so every golden middle was 0.475 ms after its image's arrival, and no test asked. *We:* an image comes the moment its
   exposure ends, a negative `image_delay` is refused, and `files.check()` names a row whose middle is after its arrival.
+- **P49. An arrival and a middle are two clocks.** An image comes half an exposure and the camera's delay after its exposure's middle, 1.7 ms
+  at 1000/s with a delay of 1.2 ms, so a sample with its middle after one with its arrival seemed earlier, and its time stood still: joining
+  refuses it. The tests ran at 200/s with no delay, where a period is longer than the gap, and could not see it (whole-build review,
+  2026-12-13). *We:* the time between two samples of different kinds is counted by their arrivals, every time moves on by at least 1 ns, and
+  `TrackerTime` runs at 1000/s with a 1.2 ms delay too.
 
 ## In the console
 - **P31. A test of suggested settings that needs no suggestion.** The starting settings already measured most simulated eyes, so the first ten passed with

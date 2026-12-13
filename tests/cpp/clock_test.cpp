@@ -636,8 +636,41 @@ TEST(Onward, another_time_is_said_to_be_one) {
   }
   Onward onward;
   onward.next(kStart, 5 * kSecond);
-  EXPECT_EQ(onward.next(kStart, 5 * kSecond - kSecond / 2).ahead_ns, kSecond / 2);
-  EXPECT_EQ(onward.next(kStart - kMs, 4 * kSecond + kSecond / 2).ns, 5 * kSecond) << "our times out of order";
+  EXPECT_EQ(onward.next(kStart, 5 * kSecond - kSecond / 2).ahead_ns, kSecond / 2 + 1) << "and 1 ns on";
+  EXPECT_EQ(onward.next(kStart - kMs, 4 * kSecond + 6 * kSecond / 10).ns, 5 * kSecond + 2) << "our times out of order";
+}
+
+/// No two of a run's times are one: joining refuses the second (`joining.md`).
+TEST(Onward, a_time_that_would_stand_still_goes_on_by_1_ns) {
+  Onward onward;
+  std::int64_t last = onward.next(kStart, 9 * kSecond).ns;
+  for (int k = 0; k < 5; ++k) {
+    const Onward::Given given = onward.next(kStart, 9 * kSecond);
+    EXPECT_EQ(given.ns, last + 1) << k;
+    EXPECT_EQ(given.ahead_ns, k + 1);
+    last = given.ns;
+  }
+}
+
+/// At 1000/s, an image 1.2 ms on its way and 0.95 ms of exposure: arrivals, then middles 1.675 ms before them, then an arrival
+/// again where a middle is missing. Counted on one kind only, the time would stand still at each change.
+TEST(Onward, middles_after_arrivals_are_counted_by_the_arrivals) {
+  constexpr std::int64_t kGap = 1'675'000;
+  Onward onward;
+  std::int64_t last = 0;
+  for (std::int64_t k = 0; k < 40; ++k) {
+    const std::int64_t arrived = kStart + k * kMs, middle = arrived - kGap;
+    const bool exposed = k >= 10 && k != 25;
+    const Onward::Given given = onward.next(exposed ? middle : arrived, 9 * kSecond + (exposed ? middle : arrived) - kStart, arrived, exposed);
+    EXPECT_FALSE(given.another);
+    if (k > 0) {
+      EXPECT_GE(given.ns - last, kMs / 2) << k;
+    }
+    if (k == 20 || k >= 36) {
+      EXPECT_EQ(given.ahead_ns, 0) << k << ": caught up at half speed";
+    }
+    last = given.ns;
+  }
 }
 
 }  // namespace

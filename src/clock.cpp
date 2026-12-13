@@ -371,21 +371,28 @@ std::optional<CameraClock::Middle> CameraClock::middle(std::int64_t camera_ns, s
 
 // What goes on the cable -----------------------------------------------------------------------------
 
-Onward::Given Onward::next(std::int64_t ours, std::int64_t wanted) noexcept {
+Onward::Given Onward::next(std::int64_t ours, std::int64_t wanted, std::int64_t arrived, bool exposed) noexcept {
   if (!ours_) {
     ours_ = ours;
+    arrived_ = arrived;
+    exposed_ = exposed;
     given_ = wanted;
     return {wanted, 0, false};
   }
-  const std::int64_t since = std::max<std::int64_t>(ours - *ours_, 0);
+  const bool alike = exposed == exposed_;
+  const std::int64_t since = std::max<std::int64_t>(alike ? ours - *ours_ : arrived - arrived_, 0);
   const std::int64_t off = wanted - (given_ + since);
-  ours_ = std::max(*ours_, ours);
+  ours_ = alike ? std::max(*ours_, ours) : ours;
+  arrived_ = std::max(arrived_, arrived);
+  exposed_ = exposed;
   if (off > kAnotherNs || off < -kAnotherNs) {
     given_ = wanted;
     ours_ = ours;
+    arrived_ = arrived;
     return {wanted, 0, true};
   }
-  given_ = std::max(wanted, given_ + since / 2);
+  // Half speed, and never less than 1 ns: a time that stood still would be refused by joining (`joining.md`).
+  given_ = std::max(wanted, given_ + std::max<std::int64_t>(since / 2, 1));
   return {given_, given_ - wanted, false};
 }
 

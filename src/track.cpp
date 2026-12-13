@@ -370,6 +370,9 @@ void Tracker::Path::pair() noexcept {
       to_settings &= GoneOver::is(side.receiver_at.settings, settings) && GoneOver::is(side.finder_at.settings, settings);
       to_recording &= GoneOver::is(side.receiver_at.recording, recording) && GoneOver::is(side.finder_at.recording, recording);
     }
+    // In real time, now is read before the queues are: a measurement put there after they were looked at is then never judged late
+    // by a now that is later than it was ready, which `Pair` forbids ("by the two times, not by when this is asked").
+    const std::int64_t looked_ns = in_step() ? 0 : options.clock.now();
     // Looked at from the last to happen to the first, so whatever came before what is seen is seen too.
     const std::array<bool, 2> over{sides[0].found_all.load(std::memory_order_acquire),
                                    sides[1].found_all.load(std::memory_order_acquire)};
@@ -393,7 +396,7 @@ void Tracker::Path::pair() noexcept {
     for (std::size_t eye = 0; eye < 2; ++eye) {
       if (over[eye]) pairs.gone(sides[eye].eye);
     }
-    now_ns = in_step() ? std::max({now_ns, quiet[0], quiet[1]}) : options.clock.now();
+    now_ns = in_step() ? std::max({now_ns, quiet[0], quiet[1]}) : looked_ns;
     send(pairs.tick(now_ns));
     if (in_step()) {
       for (Side& side : sides) {
@@ -412,7 +415,7 @@ void Tracker::Path::pair() noexcept {
       if (to_recording) pairing_at.recording.store(recording, std::memory_order_release);
     }
     if (due && !in_step()) {
-      for_pair.wait(*due - now_ns);
+      for_pair.wait(*due - options.clock.now());  // now_ns was read before the queues, and the work since is not waited again
     } else {
       for_pair.wait();
     }
@@ -514,11 +517,11 @@ void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   const RigTime rig = map.at(exposed ? exposed->ns : arrived);
   const std::int64_t rig_now = map.at(now).ns;
 
-  Onward::Given mid = middles.next(exposed ? exposed->ns : arrived, rig.ns), sent = sendings.next(now, rig_now);
+  Onward::Given mid = middles.next(exposed ? exposed->ns : arrived, rig.ns, arrived, exposed.has_value()), sent = sendings.next(now, rig_now);
   if (mid.another || sent.another) {
     new_run();
     new_times.fetch_add(1, std::memory_order_relaxed);
-    mid = middles.next(exposed ? exposed->ns : arrived, rig.ns);
+    mid = middles.next(exposed ? exposed->ns : arrived, rig.ns, arrived, exposed.has_value());
     sent = sendings.next(now, rig_now);
   }
   sample->mid_ns = mid.ns;

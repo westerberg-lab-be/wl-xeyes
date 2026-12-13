@@ -74,8 +74,12 @@ The middle of the exposure is its start plus half its length.
 
 `sent_ns` is on the same clock as `mid_ns`, and never before it.
 
-**Times never run backward within a run.** If the rig's clock turns out to be behind what was sent, the samples' times go on at half speed
-until it has caught up, and the error has their lead added. If it turns out to be another by more than half a second, either way, the
+**Times only go forward within a run, and never repeat:** each is at least 1 ns after the one before (joining refuses a time that repeats,
+`joining.md`). If the rig's clock turns out to be behind what was sent, the samples' times go on at half speed until it has caught up, and
+the error has their lead added. The same holds where a sample with its exposure's middle follows one with its arrival, which came half an
+exposure and the camera's delay later (1.7 ms at 1000/s with a delay of 1.2 ms): the time from one to the next is then counted by their
+arrivals. That happens about half a second into every run whose rig answers before the cameras' clocks are known, and after any pulse
+that has no middle. If it turns out to be another by more than half a second, either way, the
 samples go over to it at once **with a new run number**. So there is nearly always one new run when the rig first answers, and one when
 its PC has been started again.
 

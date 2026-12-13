@@ -28,8 +28,9 @@ struct Got {
   std::uint32_t run;
   std::int64_t sent_ns;
   live::Sample sample;
+  std::int64_t period = kPeriod, exposure = kExposure;
   // Of the exposure, ours: a simulated image is here as its exposure ends, the first one as the camera is armed.
-  std::int64_t start() const { return kStart + static_cast<std::int64_t>(pulse) * kPeriod - kExposure; }
+  std::int64_t start() const { return kStart + static_cast<std::int64_t>(pulse) * period - exposure; }
   bool trusted() const { return sample.flags & live::kClockTrusted; }
   bool arrival() const { return sample.flags & live::kArrivalTime; }
 };
@@ -41,17 +42,24 @@ struct Asked {
   std::array<std::optional<ImageDelay>, 2> delays{ImageDelay{0, 0}, ImageDelay{0, 0}};
   double seconds = 3;
   std::uint64_t left_drops_every = 0;
+  std::uint64_t rate = 200;            // images a second
+  std::int64_t exposure = kExposure;
+  double late_ms = 0;                  // every image comes so long after its exposure ends: the camera's delay
 };
 
-/// Every sample of a run of the tracker at 200 images a second, the rig answering every 0.1 s.
+/// Every sample of a run of the tracker, at 200 images a second unless asked, the rig answering every 0.1 s.
 std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
   SteppedClock clock(kStart);
   SocketPair cable;
-  const auto images = static_cast<std::uint64_t>(asked.seconds * 200);
+  const auto images = static_cast<std::uint64_t>(asked.seconds * static_cast<double>(asked.rate));
+  const std::int64_t period = kSecond / static_cast<std::int64_t>(asked.rate);
   const auto tracked = [&](std::size_t eye) {
-    const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 200, 4, 8, 4.7, 19557, 0.1, 0.2, 35, 25, asked.delays[eye]};
-    return TrackedEye{std::make_unique<SimCamera>(facts, std::vector<Picture>{Picture(kWide * kHigh, 20)}, 200,
-                                                  Faults{.drop_every = eye == 0 ? asked.left_drops_every : 0, .die_at = images}, clock),
+    const CameraFacts facts{"test", kWide, kHigh, 9, kUm, static_cast<double>(asked.rate), static_cast<double>(asked.exposure) / kMs,
+                            8, 4.7, 19557, 0.1, 0.2, 35, 25, asked.delays[eye]};
+    const Faults faults{.drop_every = eye == 0 ? asked.left_drops_every : 0, .late_every = asked.late_ms > 0 ? 1U : 0U,
+                        .late_ms = asked.late_ms, .die_at = images};
+    return TrackedEye{std::make_unique<SimCamera>(facts, std::vector<Picture>{Picture(kWide * kHigh, 20)}, static_cast<double>(asked.rate),
+                                                  faults, clock),
                       {}, {}};
   };
   NewestMap map;
@@ -60,8 +68,8 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
   Tracker tracker(tracked(0), tracked(1), std::make_unique<Sender>(cable.give(), live::Message{}), 7,
                   {.in_step = true, .clock = clock, .rig_time = &map, .before_finding = [&](Eye eye, std::uint64_t pulse) {
                      while (pulse > read + 2) std::this_thread::sleep_for(10us);  // a socket here holds five
-                     const std::int64_t now = kStart + static_cast<std::int64_t>(pulse) * kPeriod;
-                     if (eye != Eye::left || pulse % 20 != 0 || !asked.answers(now)) return;
+                     const std::int64_t now = kStart + static_cast<std::int64_t>(pulse) * period;
+                     if (eye != Eye::left || pulse % (asked.rate / 10) != 0 || !asked.answers(now)) return;
                      clocks.offer(now - 200'000, asked.rig(now - 100'000), asked.rig(now - 90'000), now);
                      map.give(clocks.map());
                    }});
@@ -70,7 +78,7 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
   while (got.size() < images) {
     const auto message = cable.take(10);
     if (!message) break;
-    got.push_back({message->samples[0].pulse, message->run, message->sent_ns, message->samples[0]});
+    got.push_back({message->samples[0].pulse, message->run, message->sent_ns, message->samples[0], period, asked.exposure});
     read = got.back().pulse;
   }
   while (!tracker.wait(10s)) {
@@ -246,6 +254,32 @@ TEST(TrackerTime, a_pulse_the_sure_camera_missed_has_its_arrival) {
     arrivals += one.arrival();
   }
   EXPECT_EQ(arrivals, 20U);
+}
+
+/// At 1000/s with a camera that takes 1.2 ms to bring an image, the rig answering from the start: for the half second the cameras'
+/// clocks are learned the samples carry their arrivals, and then their exposures' middles, 1.675 ms earlier each, in the same run.
+/// The times still go forward, never by less than half a period, and none is refused; also where a pulse the left camera missed
+/// has only an arrival (the right camera's delay not stated), and where the right camera's middle stands in for it.
+TEST(TrackerTime, at_1000_a_second_middles_after_arrivals_never_repeat_a_time) {
+  const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
+  const ImageDelay delay{1'200'000, 1'200'000};
+  for (const auto& delays : std::vector<std::array<std::optional<ImageDelay>, 2>>{{delay, delay}, {delay, std::nullopt}}) {
+    const auto [got, counts] = played({.rig = rig, .delays = delays, .seconds = 2, .left_drops_every = 97, .rate = 1000,
+                                       .exposure = 950'000, .late_ms = 1.2});
+    expect_onward(got);
+    std::uint64_t switches = 0, dropped = 0;
+    for (std::size_t k = 1; k < got.size(); ++k) {
+      dropped += got[k].pulse % 97 == 96;
+      if (got[k].run != got[k - 1].run) continue;
+      switches += got[k - 1].arrival() && !got[k].arrival();
+      EXPECT_GE(got[k].sample.mid_ns - got[k - 1].sample.mid_ns, 500'000) << k << ": never bunched up, a speed would look infinite";
+    }
+    EXPECT_GE(switches, delays[1] ? 1U : 10U) << "arrivals gave way to middles within a run";
+    EXPECT_GE(dropped, 15U);
+    EXPECT_TRUE(got.back().trusted());
+    EXPECT_LE(std::abs(got.back().sample.mid_ns - rig(got.back().start() + got.back().exposure / 2)), got.back().sample.error_ns);
+    EXPECT_EQ(counts.send.refused, 0U);
+  }
 }
 
 /// One exposure cannot be at two times: what is stated of one camera is wrong, and no one can say which.

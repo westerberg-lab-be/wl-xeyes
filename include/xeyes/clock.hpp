@@ -259,9 +259,9 @@ class CameraClock {
 
 // What goes on the cable -----------------------------------------------------------------------------
 
-/// **Keeps the times sent from running backward.** A map that is corrected back is followed by going at half speed
-/// until the true time has caught up, with the lead added to the error. A change of more than half a second either way
-/// is another time altogether, and starts a new run.
+/// **Keeps the times sent going forward, each at least 1 ns after the one before** (joining refuses a time that repeats). A map
+/// that is corrected back is followed by going at half speed until the true time has caught up, with the lead added to the
+/// error. A change of more than half a second either way is another time altogether, and starts a new run.
 class Onward {
  public:
   /// Where joining's rules take a clock for set anew, too (`wl_xeyes/join.py`, `CLOCK_SET_S`).
@@ -271,12 +271,18 @@ class Onward {
     std::int64_t ahead_ns;  ///< of the time that was asked for
     bool another;           ///< nothing before it is on this time
   };
-  /// `wanted` at our time `ours`. Both streams' `ours` only rise.
-  Given next(std::int64_t ours, std::int64_t wanted) noexcept;
+  /// `wanted` at our time `ours`, on one clock of ours only.
+  Given next(std::int64_t ours, std::int64_t wanted) noexcept { return next(ours, wanted, ours, false); }
+  /// `wanted` for a pulse at `ours`: its exposure's middle where that is known (`exposed`), or else the moment it `arrived`, which
+  /// is given always. **A middle and an arrival are not comparable**: an image comes half its exposure and the camera's delay after
+  /// its middle, 1.7 ms at 1000/s with a delay of 1.2 ms. So the time from one pulse to the next is counted on `ours` while two
+  /// pulses are of one kind, and on their arrivals where the kind changes.
+  Given next(std::int64_t ours, std::int64_t wanted, std::int64_t arrived, bool exposed) noexcept;
 
  private:
   std::optional<std::int64_t> ours_;
-  std::int64_t given_ = 0;
+  std::int64_t arrived_ = 0, given_ = 0;
+  bool exposed_ = false;
 };
 
 }  // namespace xeyes
