@@ -2,7 +2,7 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
-## Where the build is (2026-12-12)
+## Where the build is (2026-12-13)
 
 **Building what needs no hardware**, by the plan `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`,
 13 tasks. Branch `build-1`, each task on a branch of its own. **No camera is chosen, nothing is ordered,
@@ -55,6 +55,11 @@ nothing has been measured.**
   better settings with their reasons, and a person accepts them. **Two small welfare files, not yet reviewed:** the lamp's levels
   (`include/xeyes/lamp.hpp`, `src/lamp.cpp`: 88 W/m² is the highest there is; no real lamp is driven) and the motors' confirmation
   (`motors.hpp`, `motors.cpp`: no motors yet). The build now fetches ZeroMQ, a shared library of its own.
+- **Task 12 is built: reading a recording again, and the report against OpenIris.** `xeyes-retrack SESSION STORAGE [--settings FILE]` takes one recording's two
+  folders and writes `improved/<n>/` beside the video: from the video where there is one, from the kept pixels elsewhere, and each row says which
+  (`docs/contracts/improved.md`, read by `wl_xeyes/improved.py`). Nothing recorded is touched. `python -m wl_xeyes.compare` is the design's §8: four tests, each pass, fail
+  or not enough, as a page and as JSON. What each does, what the two labelers do and what OpenIris's operator hands over: `docs/contracts/comparing.md`. **It has seen
+  simulated pairs only.** Whoever works on it keeps the strictest clean-room limits: they judge the two programs.
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -79,7 +84,7 @@ nothing has been measured.**
 
 ## What is next
 
-**Phase B: Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027), **and Task 12.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and builds none of Tasks 2, 3 and 12.
+**Task 11 (faults and restarts)**, which also numbers a session's recordings (XY-027), **then Task 13.** The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and changes nothing of Tasks 2, 3 and 12.
 
 Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURNS`), or the full check fails.
 
@@ -96,5 +101,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    default for it, so it holds up the first real session and nothing before.
 4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
 5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected.
-6. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+6. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's; "no more noise" read as at most
+   1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink" read as the pupil's middle covered.
+7. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

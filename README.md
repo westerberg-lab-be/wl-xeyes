@@ -16,7 +16,9 @@ rig's answers to its time messages (`docs/contracts/time-messages.md`), it puts 
 held on simulated clocks. It can record what it measures, with the video
 (`docs/contracts/xeyes-files.md`), says how many hours still fit and keeps less as the drive fills. After a session `xeyes-copy` packs the
 video without loss, copies it to the lab's storage, checks the copy there, and only then removes the original. A console can run the program
-and watch small pictures of both eyes (`docs/contracts/control.md`; mock-ups of its pages are in `docs/mockups/`). How the two gaze signals join, and a quick rule for a saccade's
+and watch small pictures of both eyes (`docs/contracts/control.md`; mock-ups of its pages are in `docs/mockups/`). `xeyes-retrack` reads a recording again, with the same
+finder and perhaps better settings (`docs/contracts/improved.md`), and `python -m wl_xeyes.compare` sets the results against OpenIris's in the four tests
+that decide whether our data may be analyzed (`docs/contracts/comparing.md`). How the two gaze signals join, and a quick rule for a saccade's
 start, are fixed in `docs/contracts/joining.md`. **No camera is chosen, and the finder has seen no real eye:**
 every speed and precision in the design is a target. Where the build is lives in `docs/CHECKPOINT.md`. The design is
 `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md` and the plan for the work that needs no hardware

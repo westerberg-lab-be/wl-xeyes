@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -29,6 +30,19 @@ struct FoundRow {
   float angle_rad = kNone, noise_dn = kNone, lid_upper_mm = kNone, lid_lower_mm = kNone;
   std::uint16_t rays = 0;
 };
+
+inline FoundRow as_row(const Found& f) {
+  const auto f32 = [](double value) { return static_cast<float>(value); };
+  const auto both = [](const std::array<double, 2>& at) { return std::array{static_cast<float>(at[0]), static_cast<float>(at[1])}; };
+  FoundRow out;
+  out.p1 = both(f.p1), out.p4 = both(f.p4), out.pupil = both(f.pupil), out.axes_px = both(f.axes_px);
+  out.p1_height = f32(f.p1_height), out.p1_sigma_px = f32(f.p1_sigma_px), out.p1_misfit = f32(f.p1_misfit);
+  out.p4_height = f32(f.p4_height), out.p4_sigma_px = f32(f.p4_sigma_px), out.p4_misfit = f32(f.p4_misfit);
+  out.angle_rad = f32(f.angle_rad), out.noise_dn = f32(f.noise_dn);
+  out.lid_upper_mm = f32(f.lid_upper_mm), out.lid_lower_mm = f32(f.lid_lower_mm);
+  out.rays = static_cast<std::uint16_t>(std::clamp(f.rays_used, 0, 0xFFFF));
+  return out;
+}
 
 struct EyeRow {
   bool came = false;

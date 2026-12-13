@@ -84,3 +84,12 @@ ms (XY-014); and plan on barcode and lab time to place the file, since the volta
    program was killed keeps `closed: null`, and is copied and checked like the others.
 5. **Checksums are of the unpacked bytes**, as they were taken while recording: `bytes` and `crc32` in each description, `closed` for `patches.bin`. Where a
    killed program left none, `sum_taken` says "when it was copied".
+
+## Built since, by the plan's Task 12: a recording read again, not yet sent
+
+1. **`improved/<n>/` is there**, on the storage side beside `video/`, as proposed above: `improved.json` and `rows.bin`, by `docs/contracts/improved.md`,
+   version 0 until you agree. Nothing that was recorded is changed, so DONE is not touched.
+2. **Its rows have the columns of `live.bin`, row for row**, and two more bytes: whether each eye was read from the video, from patches, or not at all. A reader of
+   `live.bin` reads them, if it takes the row's size from the file.
+3. **One more mark, 8: not read again, because the images that were kept do not say.** Take a number only where its mark is 0, as before.
+4. **To agree:** which one you use when there are several. We suggest none by itself: the person who starts the analysis names the number.
