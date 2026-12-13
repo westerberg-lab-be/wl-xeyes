@@ -4,8 +4,9 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 
 ## Where the build is (2026-12-13)
 
-**Building what needs no hardware**, by the plan `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`,
-13 tasks. Branch `build-1`, each task on a branch of its own. **No camera is chosen, nothing is ordered,
+**What needs no hardware is built**, by the plan `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`:
+**Tasks 1 to 13, with 12a, 12b and 12c, are merged on branch `build-1`**, and the fixes of the whole-build review are on
+`build-1-final-fixes`, to be merged into it. `build-1` is not merged into `main`. **No camera is chosen, nothing is ordered,
 nothing has been measured.**
 
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
@@ -86,6 +87,15 @@ nothing has been measured.**
   a listed file that is gone and a file `DONE` does not list. **Real sessions record condensed video; full is for short bursts in testing and development,
   chosen on the console (PI, 2026-12-13):** `open` without `video` and `xeyes-track` without `--video` are condensed now, and the design's storage numbers for
   full video are for bursts only (the drives are 4 TB per eye).
+- **Task 13 is built: the stage 0 gate**, `tools/stage0.py`, whose record is `docs/measurements/simulation/2026-12-13-stage-0.md`:
+  **4 lines pass and 2 wait.** Line 1, a whole session through images (20 trials at 500 and at 1000 a second), ran against an export of
+  wl-xcon `main` at 293a66e1; lines 2, 3 and 5 pass; lines 4 (8 hours on a lab Linux PC) and 6 (two PCs joined by a cable) wait for the PCs
+  the PI chooses. The script now records which wl-xcon line 1 ran against (`--xcon-commit` for an export).
+- **The whole-build review's fixes** (2026-12-13), on `build-1-final-fixes`: sample times never repeat when arrivals give way to exposure
+  middles (pitfall P49); wl-xcon's `close` with `over` is never lost, written as `session_over.json` beside the recordings when no recording
+  can take it (no tracker running, or the session not recorded again after a restart); the lamp, the speed and the slides wait for a session
+  that is open but not recorded since a restart (**welfare items 2 and 4, stricter only; the PI's review of them is still to come**); the
+  drive is judged by condensed video before a session; `DONE` never lists a copy's unfinished file. What they left: XY-061 to XY-063.
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -109,16 +119,16 @@ nothing has been measured.**
   own would import that one.
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
-- **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Tasks 6, 8, 11, 12, 12a and 12b built (the last five parts of its file; DONE is answered, item 12); wl-xcon's six parts and wl-stack's
-  have not been sent yet.
+- **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have answered. **wl-xpreproc was told on
+  2026-12-13** what was added before version 1 (its file's items 8 to 12); the parts marked "not yet sent" there, among them items 13 to 15 of
+  the whole-build review (`session_over.json`, no unfinished file in `DONE`, `packed.version`), are still to go. wl-xcon's six parts and
+  wl-stack's have not been sent yet.
 
 ## What is next
 
-**Task 13, the stage 0 gate** (`tools/stage0.py`), the full check, the whole-build review and the merge ask. Tasks 1 to 12 are merged into
-`build-1`; 12a and 12b are on their branches, `build-1-task-12a` and `build-1-task-12b` (12b built on 12a). **After 12b the file format may become
-version 1**, once wl-xpreproc has read items 8 to 12 of its asks; the version is still 0. Before the gate, the camera requirements study of 2026-12-13 goes into the backlog and the design (from XY-036): the lens's
-wobble after a saccade against fine gaze at a saccade's start and landing, P1's fit when it is saturated, and the camera's new musts.
+**The full check on `build-1` with the review's fixes merged, and then the PI's merge ask** (`build-1` into `main`). The file format is
+still version 0; it may become version 1 once wl-xpreproc has read what it was told. After the merge, the backlog's lines that wait on
+nothing.
 The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and changes
 nothing of Tasks 2, 3 and 12.
 
@@ -137,7 +147,8 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    default for it, so it holds up the first real session and nothing before.
 4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
 5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. New in it since Task 11: after a
-   restart the program itself asks the lamp for the level a person had set, or for 0.
+   restart the program itself asks the lamp for the level a person had set, or for 0; and since the whole-build review, a session open but not
+   recorded since a restart holds the lamp's level, the speed and the slides as a recorded one does (`src/control.cpp`; `lamp.cpp` and `motors.cpp` unchanged).
 6. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xeyes_run.cpp`,
    `docs/contracts/faults.md`); wl-xcon's is asked for (`docs/asks/wl-xcon.md`, part 5), with one question in it: does a session that has waited for long end by itself?
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
