@@ -76,5 +76,11 @@
     "seconds": 0.8
    }
   ]
+ },
+ "hardware": {
+  "cameras": "the simulation's model of a camera: what it says of itself, and its sensor's warmth from 30 C toward 40 C after power-on",
+  "eye_box": "the simulation's: its pulse count is the images', and both exposures start together",
+  "pc": "says nothing of its warmth, so the files have no pc_temperature line",
+  "optics": "made up, in the settings' file"
  }
 }

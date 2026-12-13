@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "xeyes/camera.hpp"
+#include "xeyes/version.hpp"
 
 namespace xeyes {
 namespace {
@@ -30,7 +31,7 @@ bool Faults::delays(std::uint64_t frame) const noexcept { return falls_on(frame,
 
 SimCamera::SimCamera(CameraFacts facts, std::vector<std::vector<std::uint8_t>> images, double rate_hz,
                      Faults faults, Clock& clock)
-    : Camera(std::move(facts)), images_(std::move(images)), faults_(faults), clock_(clock) {
+    : Camera(std::move(facts)), images_(std::move(images)), faults_(faults), clock_(clock), made_ns_(clock.now()) {
   if (images_.empty()) throw CameraError(facts_.name + ": no images to go round");
   for (std::size_t n = 0; n < images_.size(); ++n) {
     if (images_[n].size() != image_bytes()) {
@@ -62,7 +63,9 @@ bool SimCamera::do_set(std::string_view name, double value) noexcept {
 }
 
 void SimCamera::do_arm() {
-  start_ = last_ready_ = clock_.now();
+  last_ready_ = clock_.now();
+  // The first exposure began one exposure before: its image is there as the camera is armed, and each after it a period later.
+  start_ = last_ready_ - std::llround(facts_.exposure_ms * 1e6);
   frame_ = 0;
 }
 
@@ -81,7 +84,8 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     }
     const std::int64_t camera_ns = std::llround(static_cast<double>(frame_) * 1e9 / facts_.rate_hz);
     const std::int64_t late = !dies && faults_.delays(frame_) ? std::llround(faults_.late_ms * 1e6) : 0;
-    const std::int64_t ready = std::max(last_ready_, start_ + camera_ns + late);
+    // In memory the moment its exposure ends, never before: no image comes before its light is in (pitfall P46).
+    const std::int64_t ready = std::max(last_ready_, start_ + camera_ns + std::llround(facts_.exposure_ms * 1e6) + late);
     if (ready > until) return waited();
     clock_.wait_until(ready);
     if (dies) return Lost{"died, as asked"};
@@ -96,5 +100,28 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     return Image{images_[frame_++ % images_.size()], header};
   }
 }
+
+CameraReport simulated_report(const CameraFacts& facts) {
+  CameraReport out{.read = "from the simulation's model"};
+  out.maker = "wl-xeyes", out.model = "simulated", out.serial = "none: simulated", out.firmware = std::string(version());
+  out.gain_mode = "none: the simulation's pictures as drawn", out.gain_db = 0.0, out.black_level = 0.0;
+  out.pixel_format = "Mono8", out.bits = 8;
+  out.roi = std::array<std::int64_t, 4>{0, 0, facts.width, facts.height};  // the model draws the whole sensor
+  out.binning = std::array<std::int64_t, 2>{1, 1};
+  out.flip_x = out.flip_y = false;
+  out.trigger_source = "the eye box's pulse", out.trigger_edge = "rising", out.trigger_delay_ns = 0;
+  out.exposure_mode = "timed";
+  out.pixel_repair = false, out.repaired_pixels = std::vector<std::array<std::int64_t, 2>>{}, out.corrections = "none";
+  out.time_stamp_marks = "the start of the exposure", out.time_stamp_error_ns = 0;
+  return out;
+}
+
+CameraHeat simulated_heat(double powered_s) noexcept {
+  return {.sensor_c = 30 + 10 * (1 - std::pow(0.9, powered_s / 60)), .board_c = std::nullopt, .powered_s = powered_s};
+}
+
+CameraReport SimCamera::report() const { return simulated_report(facts_); }
+
+std::optional<CameraHeat> SimCamera::heat() const noexcept { return simulated_heat(static_cast<double>(clock_.now() - made_ns_) / 1e9); }
 
 }  // namespace xeyes

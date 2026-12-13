@@ -76,6 +76,7 @@ struct Message {
   std::uint32_t run = 0;
   std::uint16_t rate_hz = 0;
   std::array<float, 2> um_per_px{kNaN, kNaN};  ///< left, right
+  std::uint32_t optical_setup = 0;             ///< the optical setup's id; 0 not stated
   std::int64_t sent_ns = 0;
   std::uint8_t count = 0;                    ///< samples in use, 1 to 5
   std::array<Sample, kMaxSamples> samples{};  ///< newest first

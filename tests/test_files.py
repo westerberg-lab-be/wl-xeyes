@@ -29,7 +29,7 @@ from wl_xeyes.live import Barcode, Flag, Mark
 from wl_xeyes.rawvideo import Eye, Record
 
 IMAGES = 240
-ROW, PATCH = 432, 2344  #: bytes
+ROW, PATCH = 440, 2344  #: bytes
 CONTRACT = ROOT / "docs" / "contracts" / "xeyes-files.md"
 #: The clock C++ has; on a Mac, Python's own is another.
 OURS = getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC) if sys.platform == "darwin" else time.CLOCK_MONOTONIC
@@ -118,7 +118,7 @@ def test_every_image_has_its_row(tmp_path):
     # Not where the left eye's image is missing within half a second of the right camera's return: its clock is not known yet.
     unknown = [k for k in dropped[Eye.LEFT] if 8000 <= k < 8600]
     on_time = np.setdiff1d(np.arange(1000, 10_000), [*nothing, *unknown, *late[Eye.LEFT], *late[Eye.RIGHT]])
-    off = np.abs(rows.mid_pc_ns[on_time] - (1_000_000_000 + on_time * MS + 475_000))
+    off = np.abs(rows.mid_pc_ns[on_time] - (1_000_000_000 + on_time * MS - 475_000))  # each image came as its exposure ended
     assert (off <= rows.mid_pc_error_ns[on_time]).all() and rows.mid_pc_error_ns[on_time].max() < MS
     assert (rows.sample_flags[on_time] & Flag.ARRIVAL_TIME).all()
     assert (rows.sent[nothing] == 0).all() and (rows.mid_ns[nothing] == 0).all()
@@ -294,7 +294,7 @@ def timed(tmp_path_factory):
     settings = sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(RATE)))
     (folder / "storage").mkdir()
     run = subprocess.run([program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
-                          folder / "one" / "xeyes", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "0", "0", "100", "300",
+                          folder / "one" / "xeyes", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "0", "0", "0", "100", "300",
                           *(str(x) for pair in SET.items() for x in pair)], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
     raw, messages = (folder / "messages").read_bytes(), []
@@ -324,7 +324,7 @@ def test_this_pcs_own_times_are_beside_and_make_the_rigs_again(timed):
     """With the exchanges and nothing else of ours: what a wrong clock is repaired with."""
     session, _ = timed
     rows, met = session.rows, session.exchanges
-    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000  # true, by how the video was made
+    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS - 475_000  # true, by how the video was made: each image came as its exposure ended
     known = rows.mid_pc_ns != 0
     assert known[110:].sum() == len(rows) - 110 - 1 and not known[:90].any()  # half a second of images; and one pulse nobody saw
     assert (np.abs(rows.mid_pc_ns - middle)[known] <= rows.mid_pc_error_ns[known]).all() and rows.mid_pc_error_ns[known].max() < MS
@@ -357,7 +357,7 @@ def test_the_first_half_second_is_worked_back(timed):
     assert (middle[known] == rows.mid_pc_ns[known]).all() and (error[known] == rows.mid_pc_error_ns[known]).all()
     early = np.arange(len(rows)) < int(known.argmax())
     assert 90 < early.sum() < 110 and (middle[early] != 0).all()
-    truth = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000
+    truth = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS - 475_000
     assert (np.abs(middle - truth)[early] <= error[early]).all() and error[early].max() < MS
     # Never less than the contract's third step: the known row's own, 0.02 ms, and 0.52 us for each ms between.
     anchor = int(known.argmax())
@@ -386,7 +386,7 @@ def test_what_cannot_be_worked_back_is_not(timed):
 
     middle, error = middles(some_gone)
     assert np.flatnonzero(middle[:first] == 0).tolist() == [4, *range(20, 30)] and error[4] == error[20] == 0xFFFFFFFF
-    truth = sessions.START_NS + np.arange(first) * 5 * MS + 475_000
+    truth = sessions.START_NS + np.arange(first) * 5 * MS - 475_000
     assert (np.abs(middle[:first] - truth)[middle[:first] != 0] <= error[:first][middle[:first] != 0]).all()
 
     def a_count_of_its_own(rows):
@@ -415,7 +415,7 @@ def test_what_may_be_trusted_is_found_from_the_file_alone(timed):
     """As time-messages.md tells an analysis: not the second before the trust ended or the run changed."""
     session, _ = timed
     rows, off = session.rows, np.zeros(TIMED)
-    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS + 475_000
+    middle = sessions.START_NS + (rows.pulse.astype(np.int64) - 50) * 5 * MS - 475_000
     off = np.abs(rows.mid_ns - rigs(middle))
     trusted, promised = session.trusted, session.promised
     assert (trusted == ((rows.sample_flags & 2) != 0)).all()
@@ -461,8 +461,38 @@ def test_the_whole_program_records_the_rigs_time(tmp_path):
     assert len(met) >= 15 and (met.received_ns <= met.answered_ns).all() and (met.asked_ns < met.came_ns).all()
     assert np.abs((met.received_ns - met.asked_ns + met.answered_ns - met.came_ns) // 2 - 3_700_000_000).max() < 50 * MS
     assert f"time exchanges {len(met)}, lost 0" in said
-    assert session.about["eyes"]["left"]["camera"]["image_delay_ms"] == [-0.95, -0.95]  # what was used, not the file's
+    # What was used, not the file's: a video's images are taken as there the moment their exposure ended (pitfall P46).
+    assert session.about["eyes"]["left"]["camera"]["image_delay_ms"] == [0.0, 0.0]
     assert session.trusted.any() and session.check() == []
+
+
+OPTICS = """[left.optics]
+lens = "a lens"
+focal_mm = 50
+[right.optics]
+lens = "a lens"
+focal_mm = 55
+[lamp]
+led = "an LED"
+"""
+
+
+def test_the_whole_program_says_its_optics_which_eyes_see_and_what_the_cameras_said(tmp_path):
+    """`xeyes-track`: the optical setup's id in every sample and in `live.json`; the eyes that see the screen; and that a video file
+    says nothing of the camera that made it."""
+    sessions.two_eyes(tmp_path, 60)
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), OPTICS)
+    messages, _ = record(tmp_path, "one", "--viewing", "right")
+    about = opened(tmp_path).about
+    assert about["optical_setup"] != 0 and {m.optical_setup for m in messages} == {about["optical_setup"]}
+    assert about["viewing"] == "right"
+    assert about["eyes"]["left"]["camera_read"]["read"] == "a video file: it does not say which camera made it, or how that was set"
+    assert about["eye_box"]["read"] == "none is built yet (XY-003)", "nothing simulates one for a video file"
+    assert (opened(tmp_path).rows.box_pulse == 0xFFFFFFFF).all()
+    record(tmp_path, "two", "--viewing", "both eyes", says=1)
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), OPTICS.split("[lamp]")[0])
+    messages, _ = record(tmp_path, "three")
+    assert opened(tmp_path, "three").about["optical_setup"] == 0 and {m.optical_setup for m in messages} == {0}, "no lamp stated"
 
 
 # The JSON, the rows and the contract ------------------------------------------------------------------------
@@ -513,7 +543,7 @@ def test_the_json_describes_every_byte(ran):
                   for n in range(IMAGES)]
         assert np.concatenate(values).tobytes() == np.asarray(session.rows[column["name"]]).tobytes(), column["name"]
     assert (about["format"], about["version"], about["rate_hz"], about["setup"]) == ("xeyes-files", 0, 1000, 3)
-    assert about["barcode"] == {"line_bit": 2, "inverted": True, "read_at": {"ns": 250, "error_ns": 40}}
+    assert about["barcode"] == {"line_bit": 2, "inverted": True, "protocol": None, "read_at": {"ns": 250, "error_ns": 40}}
     left = about["eyes"]["left"]
     assert (left["camera"]["width_px"], left["camera"]["height_px"]) == (WIDE, HIGH)
     assert left["settings"]["p4_min_snr"] == 8 and len(left["settings"]["p4_model"]) == 6
@@ -850,6 +880,11 @@ def test_damage_is_found(copied):
     said = "live.bin: left fine: a mark and its number disagree, first in row 172"
     assert said in wrong_rows(lambda rows: rows["left_fine_x"].__setitem__(172, 1.5))
     assert said in wrong_rows(lambda rows: rows["left_fine_mark"].__setitem__(172, Mark.GOOD))
+    late = "live.bin: the middle of the exposure after its images came, in 1 rows, first in row 30"
+    last = lambda rows: max(rows["left_arrived_ns"][30], rows["right_arrived_ns"][30])  # noqa: E731
+    assert late in wrong_rows(lambda rows: rows["mid_pc_ns"].__setitem__(30, last(rows) + 1))
+    assert not any("after its images came" in one for one in wrong_rows(
+        lambda rows: rows["mid_pc_ns"].__setitem__(30, last(rows)))), "at the arrival itself is not after it"
     beside = "live.bin: right coarse: a refused number beside a good mark, first in row 9"
     assert beside in wrong_rows(lambda rows: rows["right_refused_coarse_x"].__setitem__(9, 1.5))
     path = storage / "patches.bin"
@@ -1164,6 +1199,78 @@ def test_the_golden_killed_session_is_what_it_is_said_to_be():
     assert first.events[-1]["event"] != "closed"
     for one in (first, second):
         assert (one.rows.left_fine_mark == Mark.GOOD).all() and (one.rows.right_fine_mark == Mark.GOOD).all()
+
+
+def golden_recordings() -> list[files.Session]:
+    return [files.open(GOLDEN / name / "xeyes" / str(n), GOLDEN / "storage") for name, n in (("1000", 1), ("500", 1), ("killed", 1), ("killed", 2))]
+
+
+def test_no_golden_exposure_ends_after_its_image_came():
+    """Their middles were once 0.95 ms after the arrival, in every timed row: the simulation said its images came as the exposure began."""
+    looked = 0
+    for one in golden_recordings():  # the killed one's first recording ends before its half second is over, and has none
+        rows = one.rows
+        for eye, _ in EYES:
+            timed = (rows[f"{eye}_came"] == 1) & (rows.mid_pc_ns != 0)
+            exposure = rows[f"{eye}_exposure_ns"][timed].astype(np.int64)
+            assert (rows[f"{eye}_arrived_ns"][timed] - rows.mid_pc_ns[timed] >= exposure // 2).all(), (one.folder, eye)
+            looked += timed.sum()
+    assert looked > 2 * (1500 + 750)
+
+
+def test_the_golden_sessions_say_what_the_hardware_said():
+    """What only the session itself could have written down (the completeness review of 2026-12-13): the same in each."""
+    what = json.loads((GOLDEN / "what.json").read_text())
+    assert set(what["hardware"]) == {"cameras", "eye_box", "pc", "optics"}
+    for one in golden_recordings():
+        about, rows, events = one.about, one.rows, one.events
+        program = about["program"]
+        assert program["name"] == "wl-xeyes" and re.fullmatch(r"\d+\.\d+\.\d+", program["version"])
+        assert set(program["libraries"]) == {"zstd", "libzmq", "cppzmq", "nlohmann_json", "tomlplusplus"}
+        assert program["commit"] is None or re.fullmatch("[0-9a-f]{40}", program["commit"])
+        assert about["viewing"] == "both" and about["barcode"]["protocol"]
+        # The id anyone can work out again from the file, without our code.
+        text = json.dumps({"setup": about["setup"], "left": about["eyes"]["left"]["optics"], "right": about["eyes"]["right"]["optics"],
+                           "lamp": about["lamp"]}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        assert about["optical_setup"] == zlib.crc32(text.encode()) != 0
+        stated = live.unpack((ROOT / "tests" / "golden" / "live-v1" / "optical_setup_stated.bin").read_bytes())
+        assert stated.optical_setup == about["optical_setup"], "the live sample's example is these sessions' id"
+        assert about["eye_box"]["model"] == "simulated" and about["motors"]["positions"] is None
+        for eye, _ in EYES:
+            told = about["eyes"][eye]
+            assert told["camera_read"]["model"] == "simulated" and told["camera_read"]["roi"]["width"] == told["camera"]["width_px"]
+            assert told["side"] == "the animal's own"
+            # By the scale the tracker used, the camera file's: the person's measured one is recorded beside it, not used (XY-0xx).
+            assert told["patch_mm"] == pytest.approx(24 * told["camera"]["um_per_px"] / 1000)
+            warm = [e for e in events if e["event"] == "camera_temperature" and e["eye"] == eye]
+            assert warm and warm[0]["sensor_c"] == 30.0 and warm[0]["board_c"] is None
+        assert not [e for e in events if e["event"] == "pc_temperature"], what["hardware"]["pc"]
+        assert (rows.box_pulse == rows.pulse % 0xFFFFFFFF).all() and (rows.box_apart_100ns == 0).all()
+        counts = [e for e in events if e["event"] == "eye_box"]
+        assert counts and all(e["left_exposures"] == e["right_exposures"] == e["pulses"] and e["mismatches"] == 0 for e in counts)
+        assert [e["pulses"] for e in counts] == sorted(e["pulses"] for e in counts)
+
+
+def test_the_golden_rows_have_the_lab_clocks_error():
+    """While the lab's clock is synchronized, its largest error, and the middle's on this PC's clock where the time is not an arrival."""
+    for one in golden_recordings():
+        rows, clock = one.rows, [e for e in one.events if e["event"] == "lab_clock"]
+        synchronized = clock[0]["state"] == "synchronized"
+        if not synchronized:
+            assert (rows.lab_error_ns == live.ERROR_UNKNOWN).all()
+            continue
+        first = rows[: 100]  # the clock is looked at once a second, and it is synchronized at first
+        arrival = (first.sample_flags & Flag.ARRIVAL_TIME) != 0
+        assert (first.lab_error_ns[arrival] == clock[0]["most_ns"]).all()
+        known = ~arrival & (first.mid_pc_error_ns != live.ERROR_UNKNOWN)
+        assert (first.lab_error_ns[known] == clock[0]["most_ns"] + first.mid_pc_error_ns[known]).all()
+
+
+def test_the_golden_killed_session_says_it_was_started_again():
+    first, second = (files.open(GOLDEN / "killed" / "xeyes" / str(n), GOLDEN / "storage") for n in (1, 2))
+    assert not [e for e in first.events if e["event"] == "restarted"]
+    (again,) = [e for e in second.events if e["event"] == "restarted"]
+    assert again["value"] == 1 and "killed" in again["why"]
 
 
 def test_the_golden_session_has_todays_columns(ran):

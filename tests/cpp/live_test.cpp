@@ -88,6 +88,7 @@ std::vector<Field> fields() {
       field("rate_hz", 24, std::uint16_t{0x090A}, [](Message& m) -> auto& { return m.rate_hz; }),
       field("um_per_px left", 28, 30.25F, [](Message& m) -> auto& { return m.um_per_px[0]; }),
       field("um_per_px right", 32, 31.25F, [](Message& m) -> auto& { return m.um_per_px[1]; }),
+      field("optical_setup", 36, std::uint32_t{0x0A0B0C0D}, [](Message& m) -> auto& { return m.optical_setup; }),
       field("sent_ns", 40, std::int64_t{-0x0102030405060708}, [](Message& m) -> auto& { return m.sent_ns; }),
       field("pulse", 48, std::uint64_t{0x0102030405060708}, [](Message& m) -> auto& { return m.samples[0].pulse; }),
       field("mid_ns", 56, std::int64_t{-0x1112131415161718}, [](Message& m) -> auto& { return m.samples[0].mid_ns; }),
@@ -287,7 +288,7 @@ TEST(Live, AnyNanIsWrittenAsTheOneNan) {
 
 TEST(Live, UnpackIgnoresReservedBytesAndBits) {
   const auto data = packed(good());
-  for (const std::size_t at : {26, 27, 36, 37, 38, 39, 124, 125, 126, 127, 180, 181, 182, 183}) {
+  for (const std::size_t at : {26, 27, 124, 125, 126, 127, 180, 181, 182, 183}) {
     auto touched = data;
     touched[at] = std::byte{0xA5};
     const auto read = unpack(touched);

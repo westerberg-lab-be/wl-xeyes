@@ -565,8 +565,56 @@ Json eye_of(const Setup::OneEye& eye) {
   return {{"camera", camera_of(eye.camera)}, {"settings", settings}};
 }
 
+/// How wide a patch is, in mm at the eye: the same pixels cover less on a finer camera.
+double patch_mm(const CameraFacts& camera) { return kPatch * camera.um_per_px / 1000; }
+
 Json or_null(const auto& value) { return value ? Json(*value) : Json(nullptr); }
 Json text_or_null(const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); }
+
+Json program_of(const Program& p) {
+  Json libraries = Json::object();
+  for (const auto& [name, version] : p.libraries) libraries[name] = version;
+  return {{"name", p.name}, {"version", p.version}, {"commit", or_null(p.commit)}, {"dirty", or_null(p.dirty)},
+          {"build", {{"type", p.build_type}, {"compiler", p.compiler}, {"sanitizers", text_or_null(p.sanitizers)}}},
+          {"libraries", libraries}, {"system", text_or_null(p.system)}};
+}
+
+/// What a camera said of itself, as `docs/contracts/xeyes-files.md` lists it.
+Json camera_read(const CameraReport& r) {
+  Json repaired = nullptr;
+  if (r.repaired_pixels) {
+    repaired = Json::array();
+    for (const auto& at : *r.repaired_pixels) repaired.push_back(at);
+  }
+  Json features = Json::object();
+  for (const auto& [name, value] : r.features) features[name] = value;
+  return {{"read", r.read},
+          {"maker", or_null(r.maker)}, {"model", or_null(r.model)}, {"serial", or_null(r.serial)}, {"firmware", or_null(r.firmware)},
+          {"gain_mode", or_null(r.gain_mode)}, {"gain_db", or_null(r.gain_db)}, {"black_level", or_null(r.black_level)},
+          {"pixel_format", or_null(r.pixel_format)}, {"bits", or_null(r.bits)},
+          {"roi", r.roi ? Json{{"x", (*r.roi)[0]}, {"y", (*r.roi)[1]}, {"width", (*r.roi)[2]}, {"height", (*r.roi)[3]}} : Json(nullptr)},
+          {"binning", or_null(r.binning)}, {"flip_x", or_null(r.flip_x)}, {"flip_y", or_null(r.flip_y)},
+          {"trigger", {{"source", or_null(r.trigger_source)}, {"edge", or_null(r.trigger_edge)}, {"delay_ns", or_null(r.trigger_delay_ns)}}},
+          {"exposure_mode", or_null(r.exposure_mode)},
+          {"pixel_repair", or_null(r.pixel_repair)}, {"repaired_pixels", repaired}, {"corrections", or_null(r.corrections)},
+          {"lines", {{"barcode_bit", or_null(r.barcode_bit)}, {"exposure_out", or_null(r.exposure_out)}, {"feeds_sync_box", or_null(r.feeds_sync_box)}}},
+          {"time_stamp", {{"marks", or_null(r.time_stamp_marks)}, {"error_ns", or_null(r.time_stamp_error_ns)}}},
+          {"features", features}};
+}
+
+Json facts_of(const std::optional<Facts>& facts) {
+  if (!facts) return nullptr;
+  Json out = Json::object();
+  for (const auto& [name, fact] : *facts) std::visit([&, &name = name](const auto& value) { out[name] = value; }, fact);
+  return out;
+}
+
+/// The kernel's own word on which boot this is, so that this PC's times of two recordings around a restart of it are not compared.
+Json boot_id() {
+  std::ifstream in("/proc/sys/kernel/random/boot_id");
+  std::string id;
+  return std::getline(in, id) && !id.empty() ? Json(id) : Json(nullptr);
+}
 
 std::string drawn_at_random() {
   std::random_device random;
@@ -710,8 +758,9 @@ Space::Needs needs_of(const Setup& setup, const RecordLimits& limits) {
 // The recorder ----------------------------------------------------------------------------------------------
 
 struct Recorder::Work final : RowsTell {
-  Work(const Places& places, const Setup& setup, Keep keep, RecordLimits given, Clock& its_clock, LabClock its_lab)
+  Work(const Places& places, const Setup& setup, Keep keep, RecordLimits given, Clock& its_clock, LabClock its_lab, Hardware its_hardware)
       : limits(std::move(given)),
+        hardware(std::move(its_hardware)),
         clock(its_clock),
         lab(its_lab ? std::move(its_lab) : lab_time(its_clock)),
         rate_hz(setup.eyes[0].camera.rate_hz),
@@ -731,6 +780,7 @@ struct Recorder::Work final : RowsTell {
         space_limits(setup.space),
         needs(needed(setup)),
         lab_clock_every_ns(std::llround(setup.lab_clock_every_s * 1e9)),
+        temperature_every_ns(std::llround(setup.temperature_every_s * 1e9)),
         condensed_ns(keep == Keep::condensed ? clock.now() : kNotYet),
         drives({folder.storage.string(), folder.session.string()}, limits, setup.space.look_s) {
     try {
@@ -788,7 +838,7 @@ struct Recorder::Work final : RowsTell {
   void describe(const Places& places, const Setup& setup, Keep keep) {
     const LabTime now = lab(clock.now());
     const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
-    const Json program{{"name", "wl-xeyes"}, {"version", version()}};
+    const Json program = program_of(xeyes::program());
     about = {
         {"format", "xeyes-files"},
         {"version", 0},
@@ -800,19 +850,23 @@ struct Recorder::Work final : RowsTell {
         {"opened_lab_ns", now.ns},
         {"rate_hz", rate_hz},
         {"setup", setup.setup},
+        {"optical_setup", optical_setup(setup)},
         {"settings_number", setup.number},
+        {"viewing", text_or_null(places.viewing)},
         {"byte_order", "little"},
         {"rows", described<Row>("live.bin")},
         {"exchanges", described<ExchangeRow>("exchanges.bin")},
         {"marks", {"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"}},
         {"clocks",
          {{"rig", "the clock of the PC that runs the task, as the samples carry it; until that PC first answers, this PC's own. sample_flags says when it may be trusted"},
-          {"pc", "this PC's, which only counts up: for differences"},
+          {"pc", "this PC's, which only counts up: for differences. CLOCK_MONOTONIC on Linux, which the time service slews; never across a restart of the PC (pc_boot)"},
           {"lab", "ns since 1970-01-01 UTC"},
           {"camera", "each camera's own: only differences within one eye mean anything"}}},
+        {"pc_boot", boot_id()},
         {"barcode",
          {{"line_bit", or_null(setup.barcode.line_bit)},
           {"inverted", or_null(setup.barcode.inverted)},
+          {"protocol", or_null(setup.barcode.protocol)},
           {"read_at", setup.barcode.read_at ? Json{{"ns", setup.barcode.read_at->ns}, {"error_ns", setup.barcode.read_at->error_ns}} : Json(nullptr)}}},
         {"blink_pad", {{"before_ms", limits.pad_before_ms}, {"after_ms", limits.pad_after_ms}}},
         {"longest_filled_s", limits.fill_s},
@@ -828,8 +882,21 @@ struct Recorder::Work final : RowsTell {
           {"rows_hours", space_limits.rows_hours},
           {"condensed_part", space_limits.condensed_part}}},
         {"eyes", {{"left", eye_of(setup.eyes[0])}, {"right", eye_of(setup.eyes[1])}}},
+        {"lamp", facts_of(setup.lamp)},
+        {"motors", {{"positions", nullptr}, {"why", "no slide reports where it is (XY-004)"}}},
+        {"eye_box", nullptr},
         {"closed", nullptr},
     };
+    for (std::size_t k = 0; k < 2; ++k) {
+      Json& eye = about["eyes"][k == 0 ? "left" : "right"];
+      eye["side"] = "the animal's own";
+      eye["camera_read"] = camera_read(hardware.cameras[k]);
+      eye["optics"] = facts_of(setup.eyes[k].optics);
+      eye["patch_mm"] = patch_mm(setup.eyes[k].camera);
+    }
+    const BoxReport box = hardware.box ? hardware.box->report() : NoEyeBox().report();
+    about["eye_box"] = {{"read", box.read}, {"maker", or_null(box.maker)}, {"model", or_null(box.model)}, {"serial", or_null(box.serial)},
+                        {"firmware", or_null(box.firmware)}};
     stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
@@ -860,6 +927,12 @@ struct Recorder::Work final : RowsTell {
     tell_event({{"event", "opened"}, {"video", keeper.condensed() ? "condensed" : "full"},
                 {"hours_left", {{"full", room.hours_left(Keep::full)}, {"condensed", room.hours_left(Keep::condensed)}}}});
     mind_the_lab_clock();
+    for (const Hardware::Moved& one : hardware.moved) {
+      Json line{{"event", "motors"}, {"slide", one.slide}, {"um", one.um}, {"who", one.who}, {"moved_lab_ns", one.lab_ns}};
+      tell_event(line);
+    }
+    mind_the_heat();
+    mind_the_box();
     for (;;) {
       const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
       bool busy = take_words();
@@ -870,6 +943,8 @@ struct Recorder::Work final : RowsTell {
       tell_errors();
       if (now - told_ns >= kTellNs) told_ns = now, tell_losses();
       if (const std::int64_t its = clock.now(); its - lab_clock_looked_ns >= kTellNs) mind_the_lab_clock();
+      if (const std::int64_t its = clock.now(); its - heat_said_ns >= std::max(temperature_every_ns, kTellNs)) mind_the_heat();
+      if (const std::int64_t its = clock.now(); its - box_said_ns >= kTellNs) mind_the_box();
       if (last && !busy) break;
       if (!busy) std::this_thread::sleep_for(kNap);
     }
@@ -883,11 +958,37 @@ struct Recorder::Work final : RowsTell {
   void mind_the_lab_clock() {
     const std::int64_t now = lab_clock_looked_ns = clock.now();
     const LabClockState is = limits.lab_clock ? limits.lab_clock() : lab_clock_state();
+    lab_most_ns = is.is == LabClockState::Is::synchronized ? is.most_ns : std::nullopt;  // for each row's lab_error_ns
     if (lab_clock_said_ns && is.is == lab_clock_was && now - *lab_clock_said_ns < lab_clock_every_ns) return;
     lab_clock_said_ns = now, lab_clock_was = is.is;
     constexpr std::array kWords{"unknown", "synchronized", "not synchronized"};
     tell_event({{"event", "lab_clock"}, {"state", kWords[static_cast<std::size_t>(is.is)]}, {"offset_ns", or_null(is.offset_ns)},
                 {"error_ns", or_null(is.error_ns)}, {"most_ns", or_null(is.most_ns)}}, now);
+  }
+
+  /// How warm each camera and this PC are: at first, then every `temperature_every_s`. A camera, or a PC, that says nothing has no line.
+  void mind_the_heat() {
+    heat_said_ns = clock.now();
+    for (const Eye eye : {Eye::left, Eye::right}) {
+      const std::optional<CameraHeat> heat = hardware.heat ? hardware.heat(eye) : std::nullopt;
+      if (!heat) continue;
+      tell_event({{"event", "camera_temperature"}, {"eye", name_of(eye)}, {"sensor_c", or_null(heat->sensor_c)},
+                  {"board_c", or_null(heat->board_c)}, {"powered_s", or_null(heat->powered_s)}}, heat_said_ns);
+    }
+    const PcHeat pc = hardware.pc ? hardware.pc() : pc_heat();
+    if (!pc.cpu_c && !pc.mhz_least && !pc.mhz_most) return;
+    tell_event({{"event", "pc_temperature"}, {"cpu_c", or_null(pc.cpu_c)}, {"cpu_mhz_least", or_null(pc.mhz_least)},
+                {"cpu_mhz_most", or_null(pc.mhz_most)}}, heat_said_ns);
+  }
+
+  /// The eye box's counts, once a second; nothing from a box that has none.
+  void mind_the_box() {
+    box_said_ns = clock.now();
+    if (!hardware.box) return;
+    const std::optional<BoxCounts> counts = hardware.box->counts();
+    if (!counts) return;
+    tell_event({{"event", "eye_box"}, {"pulses", counts->pulses}, {"left_exposures", counts->exposures[0]},
+                {"right_exposures", counts->exposures[1]}, {"mismatches", counts->mismatches}}, box_said_ns);
   }
 
   /// What the room that is left calls for, one step after the other, though they come due together.
@@ -1092,6 +1193,12 @@ struct Recorder::Work final : RowsTell {
 
   // What the rows tell.
   void write(Open& open) override {
+    Row& row = open.row;
+    if (hardware.box) {
+      const BoxPulse box = hardware.box->at(row.pulse);
+      row.box_pulse = box.pulse, row.box_apart_100ns = box.apart_100ns;
+    }
+    row.lab.error_ns = lab_error(row);
     row_bytes.resize(bytes_of_row<Row>());
     pack_row(open.row, row_bytes);
     if (!live_bin.put(row_bytes)) return;
@@ -1101,6 +1208,15 @@ struct Recorder::Work final : RowsTell {
     patch_bytes.resize(bytes_of_row<PatchRow>());
     pack_row(PatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
     patches.put(patch_bytes);
+  }
+  /// How far `lab_ns` may be off: the kernel's largest error of the calendar clock as last looked at, while it is synchronized, and
+  /// the error of the moment on this PC's clock. Unknown otherwise.
+  std::uint32_t lab_error(const Row& row) const noexcept {
+    if (row.lab.ns == 0 || !lab_most_ns || *lab_most_ns < 0) return live::kErrorUnknown;
+    const bool at_arrival = row.sent == Sent::none || (row.flags & live::kArrivalTime) != 0;  // an arrival is this PC's own moment
+    if (!at_arrival && row.mid_pc_error_ns == live::kErrorUnknown) return live::kErrorUnknown;
+    const std::int64_t error = *lab_most_ns + (at_arrival ? 0 : row.mid_pc_error_ns);
+    return error >= live::kErrorUnknown ? live::kErrorUnknown : static_cast<std::uint32_t>(error);
   }
   void lost(std::int64_t at) override { keeper.lost(at); }
   void upto(std::int64_t at) override { keeper.upto(at); }
@@ -1188,6 +1304,7 @@ struct Recorder::Work final : RowsTell {
   };
 
   const RecordLimits limits;
+  const Hardware hardware;
   Clock& clock;
   const LabClock lab;
   const double rate_hz;
@@ -1208,6 +1325,9 @@ struct Recorder::Work final : RowsTell {
   const SpaceLimits space_limits;
   const Space::Needs needs;
   const std::int64_t lab_clock_every_ns;
+  const std::int64_t temperature_every_ns;
+  std::int64_t heat_said_ns = 0, box_said_ns = 0;
+  std::optional<std::int64_t> lab_most_ns;
   std::int64_t lab_clock_looked_ns = 0;
   std::optional<std::int64_t> lab_clock_said_ns;
   LabClockState::Is lab_clock_was = LabClockState::Is::unknown;
@@ -1236,8 +1356,8 @@ struct Recorder::Work final : RowsTell {
   std::thread thread;
 };
 
-Recorder::Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits, Clock& clock, LabClock lab)
-    : work_(std::make_unique<Work>(places, setup, keep, std::move(limits), clock, std::move(lab))) {}
+Recorder::Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits, Clock& clock, LabClock lab, Hardware hardware)
+    : work_(std::make_unique<Work>(places, setup, keep, std::move(limits), clock, std::move(lab), std::move(hardware))) {}
 
 Recorder::~Recorder() = default;
 

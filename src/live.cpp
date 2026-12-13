@@ -106,7 +106,7 @@ std::size_t pack(const Message& message, std::span<std::byte> out) noexcept {
   to.put(message.rate_hz);
   to.put(std::uint16_t{0});
   to.put(message.um_per_px);
-  to.put(std::uint32_t{0});
+  to.put(message.optical_setup);
   to.put(message.sent_ns);
   for (std::size_t n = 0; n < message.count; ++n) {
     const Sample& s = message.samples[n];
@@ -144,7 +144,7 @@ std::optional<Message> unpack(std::span<const std::byte> data) noexcept {
   from.get(message.rate_hz);
   from.skip(2);
   from.get(message.um_per_px);
-  from.skip(4);
+  from.get(message.optical_setup);
   from.get(message.sent_ns);
   for (std::size_t n = 0; n < message.count; ++n) {
     Sample& s = message.samples[n];

@@ -1,12 +1,27 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "4b23895974aa2c13",
+ "recording": "8ea2c2fbf8a582b6",
  "session": "example-killed",
  "number": 1,
  "program": {
   "name": "wl-xeyes",
-  "version": "0.0.1"
+  "version": "0.0.1",
+  "commit": "73308d1dd4bba2f5b9b8b29d364b29d13c606aaa",
+  "dirty": true,
+  "build": {
+   "type": "RelWithDebInfo",
+   "compiler": "AppleClang 21.0.0.21000401",
+   "sanitizers": null
+  },
+  "libraries": {
+   "zstd": "1.5.7",
+   "libzmq": "4.3.5",
+   "cppzmq": "4.11.0",
+   "nlohmann_json": "3.12.0",
+   "tomlplusplus": "3.5.1"
+  },
+  "system": "Darwin 27.3.0"
  },
  "opened_lab_ns": 1797000000000000000,
  "byte_order": "little",

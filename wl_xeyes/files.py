@@ -494,6 +494,13 @@ class Session:
                 wrong.append(f"live.bin: row {at + 1} goes back from pulse {before} to {after}")
             elif (int(run[at]), before + 1, after - 1) not in told:
                 wrong.append(f"live.bin: no rows for pulses {before + 1} to {after - 1} of run {run[at]}")
+        # No exposure ends after its image is here: a middle after every image of its row came is a clock placed wrong
+        # (pitfall P46). After the last of them, since two exposures need not begin together and the row's middle is either's.
+        came = [(rows[f"{eye}_came"] == 1, rows[f"{eye}_arrived_ns"].astype(np.int64)) for eye in ("left", "right")]
+        last = np.maximum(*(np.where(here, arrived, -1) for here, arrived in came))
+        late = (came[0][0] | came[1][0]) & (rows["mid_pc_ns"] != 0) & (rows["mid_pc_ns"].astype(np.int64) > last)
+        if late.any():
+            wrong.append(f"live.bin: the middle of the exposure after its images came, in {int(late.sum())} rows, first in row {int(late.argmax())}")
         for eye in ("left", "right"):
             for signal in ("fine", "coarse"):
                 good = rows[f"{eye}_{signal}_mark"] == Mark.GOOD

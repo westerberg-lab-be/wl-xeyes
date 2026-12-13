@@ -155,3 +155,29 @@ The rule: **no trial starts without an eye signal, the session waits by itself a
    that you missed.
 
 **To decide with the PI:** whether a session that has waited for long ends by itself, and after how long.
+
+## 6. What only wl-xcon can write down, and one id for the optics (the completeness review of 2026-12-13)
+
+Rests on [the live sample](../contracts/live-sample.md), [the files](../contracts/xeyes-files.md) and [the commands](../contracts/control.md).
+
+1. **Keep your calibration maps under our `optical_setup`.** Every live sample now carries it, a u32 at byte 36 of the header (it was reserved, and
+   0 there means "not stated", so a reader that ignored it is still right). It is the same number while the setup, both eyes' optics and the lamp stay
+   as the settings' file states them, and another as soon as any of them changes: a lens, a focus ring, a filter, the lamp's LED or its ND filter.
+   `eye_maps.jsonl`'s `optical_setup` would take it as it comes, and **a map is used only for samples of its own id**. A sample with 0 has no id:
+   whether a map may be used for it is yours to say (a setup whose file does not state its optics yet, and OpenIris's adapter, which sends 0).
+   Example: `tests/golden/live-v1/optical_setup_stated.bin`, the same number as the golden sessions' `live.json`. If your key is text, write the number
+   in decimal.
+2. **Write down what you received, and when.** UDP loses samples and the repeat in each message fills some of them, so what wl-xcon saw is not
+   what our files hold. To replay the joiner, the fast rule and each gaze decision afterward, keep in the session's own record, for each sample that
+   reached you: its `pulse`, its `run` and `received_at` on the rig's clock (the one `poll(at)` uses); and for each refresh, the newest pulse read. About
+   58 MB an hour at 1000 a second. Only wl-xcon can write this.
+3. **Give each hold in `eye_maps.jsonl` its first and last pulse**, with its `run`, or its span on the rig's clock, beside the raw reading it keeps today.
+   A recording read again later (`docs/contracts/improved.md`) may place P1 a little otherwise, and the map then no longer fits its `fine`; with the
+   spans the holds can be read again from `rows.bin` and the map fitted again. And please confirm that its `at` is on the `poll(at)` clock, the one
+   `mid_ns` is on.
+4. **Say when the session is over.** `close` takes `over`: true on the last `close` of a session. The recording gets a `session_over` line, and the tool
+   that copies to the lab's storage may then write the session's DONE once all of it is there. Without it, nothing tells that tool that no recording
+   will follow.
+5. **Say which eyes see the screen.** `open` takes `viewing`: "both", "left" or "right", where a filter put by hand covers the other eye. It goes into
+   the files; left out, they say nobody said.
+

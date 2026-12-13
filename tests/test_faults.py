@@ -90,7 +90,7 @@ def killed(folder: Path) -> None:
     """Nothing is sent until another is there; it has the settings, the lamp's level and the session, in files of its own."""
     with Console(folder, "--lamp", "simulated", run=()) as console:
         console.do("lamp", who=WHO, level_w_m2=30)
-        console.opened("killed")
+        console.opened("killed", viewing="left")
         console.do("set", who=WHO, eye="left", settings={"p4_min_snr": 9})
         console.do("apply")
         console.do("set", who="b", eye="right", settings={"p4_min_snr": 10})
@@ -117,6 +117,7 @@ def killed(folder: Path) -> None:
     again = [e for e in session.recordings[1].events if e["event"] == "restarted"]
     assert [(e["why"], e["value"]) for e in again] == [("it was killed (signal 9)", 1)]
     assert [e["value"] for e in session.recordings[1].events if e["event"] == "lamp_level"] == [30]
+    assert [one.about["viewing"] for one in session.recordings] == ["left", "left"], "the eyes that see go on with the session"
     assert len({m.run for m in messages}) == 2
     first = next(m for m in messages if m.run == state["run"])
     assert first.samples[0].gap == 0 and first.settings == 15, "a new run, and no word on the time between"

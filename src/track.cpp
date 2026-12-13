@@ -91,6 +91,7 @@ struct Tracker::Path {
 
     const Eye eye;
     const std::unique_ptr<Camera> camera;
+    CameraReport report = camera->report();  // what it says of itself: again once open, before any thread starts
     const double um_per_px;
     Finder finder;
     Judge judge;
@@ -560,8 +561,22 @@ bool Tracker::Path::recording_settled() const noexcept {
   return GoneOver::is(pairing_at.recording, recording_change.changes());  // it goes last
 }
 
+namespace {
+
+/// An image cannot come before its exposure is over: a way here that says so puts every middle after its arrival (pitfall P46).
+TrackedEye with_a_possible_delay(TrackedEye eye) {
+  const auto& delay = eye.camera->facts().image_delay;
+  if (delay && (delay->least_ns < 0 || delay->most_ns < delay->least_ns)) {
+    throw std::invalid_argument(eye.camera->facts().name + ": image_delay is not two times from 0 on, at least and at most");
+  }
+  return eye;
+}
+
+}  // namespace
+
 Tracker::Tracker(TrackedEye left, TrackedEye right, std::unique_ptr<Sender> sender, std::uint32_t run, Options options)
-    : path_(std::make_unique<Path>(std::move(left), std::move(right), std::move(sender), run, std::move(options))) {}
+    : path_(std::make_unique<Path>(with_a_possible_delay(std::move(left)), with_a_possible_delay(std::move(right)), std::move(sender), run,
+                                   std::move(options))) {}
 
 Tracker::~Tracker() {
   stop();
@@ -578,10 +593,12 @@ void Tracker::start() {
   for (Path::Side& side : path.sides) {
     try {
       side.camera->open();
+      side.report = side.camera->report();
       ++open;
     } catch (const CameraError& e) {
       if (!path.options.one_camera_will_do) throw;
       side.not_opened = std::string("it could not be opened: ") + e.what();
+      side.report = {.read = side.not_opened};
       if (open == 0 && side.eye == Eye::right) throw CameraError("neither camera could be opened: " + path.sides[0].not_opened + "; " + e.what());
     }
   }
@@ -666,6 +683,15 @@ std::optional<std::string> Tracker::over(Eye eye) const {
 bool Tracker::lost(Eye eye) const noexcept {
   const Path::Side& side = path_->side(eye);
   return side.received_all.load(std::memory_order_acquire) && side.lost;
+}
+
+CameraReport Tracker::report(Eye eye) const { return path_->side(eye).report; }
+
+void Tracker::record_from_start(Recorder* to) noexcept { path_->recorders[0].store(to, std::memory_order_release); }
+
+std::optional<CameraHeat> Tracker::heat(Eye eye) const noexcept {
+  const Path::Side& side = path_->side(eye);
+  return side.not_opened.empty() ? side.camera->heat() : std::nullopt;
 }
 
 }  // namespace xeyes

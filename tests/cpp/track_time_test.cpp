@@ -28,7 +28,8 @@ struct Got {
   std::uint32_t run;
   std::int64_t sent_ns;
   live::Sample sample;
-  std::int64_t start() const { return kStart + static_cast<std::int64_t>(pulse) * kPeriod; }  // of the exposure, ours
+  // Of the exposure, ours: a simulated image is here as its exposure ends, the first one as the camera is armed.
+  std::int64_t start() const { return kStart + static_cast<std::int64_t>(pulse) * kPeriod - kExposure; }
   bool trusted() const { return sample.flags & live::kClockTrusted; }
   bool arrival() const { return sample.flags & live::kArrivalTime; }
 };
@@ -36,8 +37,8 @@ struct Got {
 struct Asked {
   std::function<std::int64_t(std::int64_t ours)> rig;  // the rig's clock
   std::function<bool(std::int64_t ours)> answers = [](std::int64_t) { return true; };
-  // A simulated camera's image is here as its exposure starts, so its delay after the end is less than none.
-  std::array<std::optional<ImageDelay>, 2> delays{ImageDelay{-kExposure, -kExposure}, ImageDelay{-kExposure, -kExposure}};
+  // A simulated camera's image is here the moment its exposure ends: no delay after the end.
+  std::array<std::optional<ImageDelay>, 2> delays{ImageDelay{0, 0}, ImageDelay{0, 0}};
   double seconds = 3;
   std::uint64_t left_drops_every = 0;
 };
@@ -109,7 +110,7 @@ TEST(TrackerTime, is_the_rigs_once_the_rig_has_answered) {
     if (one.start() < kStart + 795 * kMs) {
       EXPECT_TRUE(one.arrival());
       EXPECT_FALSE(one.trusted());
-      EXPECT_EQ(one.sample.mid_ns, one.start()) << "this PC's, as it came";
+      EXPECT_EQ(one.sample.mid_ns, one.start() + kExposure) << "this PC's, as it came";
       EXPECT_EQ(one.run, 7U);
     } else if (one.start() > kStart + 805 * kMs) {
       EXPECT_FALSE(one.arrival()) << one.pulse;
@@ -117,7 +118,7 @@ TEST(TrackerTime, is_the_rigs_once_the_rig_has_answered) {
       EXPECT_LE(off, one.sample.error_ns) << one.pulse;
       EXPECT_LT(one.sample.error_ns, one.start() > kStart + 2 * kSecond ? 300'000U : kMs) << "the rates are not known yet";
       EXPECT_GE(one.sample.error_ns, 95'000U) << "half the round trip";
-      EXPECT_LE(std::abs(one.sent_ns - rig(one.start())), 2 * kMs + 300'000);
+      EXPECT_LE(std::abs(one.sent_ns - rig(one.start() + kExposure)), 2 * kMs + 300'000);
       EXPECT_NE(one.run, 7U);
       if (one.trusted() && first == 0) first = one.start();
       EXPECT_EQ(one.trusted(), first != 0) << "and then for good";
@@ -195,7 +196,7 @@ TEST(TrackerTime, with_a_camera_whose_way_here_is_not_stated_it_is_the_arrival) 
     EXPECT_TRUE(one.arrival());
     EXPECT_FALSE(one.trusted());
     if (one.pulse > 5) {
-      EXPECT_NEAR(static_cast<double>(one.sample.mid_ns), static_cast<double>(rig(one.start())), 200'000) << "on the rig's clock all the same";
+      EXPECT_NEAR(static_cast<double>(one.sample.mid_ns), static_cast<double>(rig(one.start() + kExposure)), 200'000) << "on the rig's clock all the same";
     }
   }
   EXPECT_EQ(counts.untrusted, got.size());
@@ -203,7 +204,7 @@ TEST(TrackerTime, with_a_camera_whose_way_here_is_not_stated_it_is_the_arrival) 
 
 TEST(TrackerTime, of_two_cameras_the_surer_one_is_believed) {
   const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
-  const ImageDelay sure{-kExposure, -kExposure}, vague{-kExposure - 500'000, -kExposure + kMs};
+  const ImageDelay sure{0, 0}, vague{0, kMs + 500'000};
   for (const auto& delays : std::vector<std::array<std::optional<ImageDelay>, 2>>{{sure, vague}, {vague, sure}, {std::nullopt, sure}, {sure, std::nullopt}}) {
     const auto [got, counts] = played({.rig = rig, .delays = delays});
     expect_onward(got);
@@ -213,10 +214,10 @@ TEST(TrackerTime, of_two_cameras_the_surer_one_is_believed) {
   }
 }
 
-/// The truth here is at the very end of what the camera's file allows: the guess is in the middle, half a ms off.
+/// The truth here is at the very start of what the camera's file allows: the guess is in the middle, half a ms off.
 TEST(TrackerTime, what_the_cameras_file_leaves_open_is_in_the_error) {
   const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
-  const ImageDelay vague{-kExposure - kMs, -kExposure};
+  const ImageDelay vague{0, kMs};
   const auto [got, counts] = played({.rig = rig, .delays = {vague, vague}});
   expect_onward(got);
   EXPECT_TRUE(got.back().trusted());
@@ -232,7 +233,7 @@ TEST(TrackerTime, what_the_cameras_file_leaves_open_is_in_the_error) {
 /// all not the one of the pulse that had its place before.
 TEST(TrackerTime, a_pulse_the_sure_camera_missed_has_its_arrival) {
   const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
-  const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{-kExposure, -kExposure}, std::nullopt}, .left_drops_every = 10});
+  const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{0, 0}, std::nullopt}, .left_drops_every = 10});
   expect_onward(got);
   std::uint64_t arrivals = 0;
   for (const Got& one : got) {
@@ -240,7 +241,7 @@ TEST(TrackerTime, a_pulse_the_sure_camera_missed_has_its_arrival) {
     EXPECT_EQ(one.arrival(), one.pulse % 10 == 9) << one.pulse;
     EXPECT_EQ(one.trusted(), !one.arrival()) << one.pulse;
     if (one.arrival()) {
-      EXPECT_NEAR(static_cast<double>(one.sample.mid_ns), static_cast<double>(rig(one.start())), 2'000'000) << one.pulse;
+      EXPECT_NEAR(static_cast<double>(one.sample.mid_ns), static_cast<double>(rig(one.start() + kExposure)), 2'000'000) << one.pulse;
     }
     arrivals += one.arrival();
   }
@@ -250,7 +251,7 @@ TEST(TrackerTime, a_pulse_the_sure_camera_missed_has_its_arrival) {
 /// One exposure cannot be at two times: what is stated of one camera is wrong, and no one can say which.
 TEST(TrackerTime, two_cameras_that_disagree_are_neither_believed) {
   const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
-  const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{-kExposure, -kExposure}, ImageDelay{-kExposure + kMs, -kExposure + kMs}}});
+  const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{0, 0}, ImageDelay{kMs, kMs}}});
   expect_onward(got);
   std::uint64_t alone = 0;
   for (const Got& one : got) {

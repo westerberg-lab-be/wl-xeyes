@@ -80,7 +80,7 @@ TEST(NoAlloc, NorWhileRecording) {
 /// The same with the rig asked the time and every sample put on its clock: the asking thread is one of the path's.
 void with_the_rigs_clock(Recorder* recorder, SteppedClock& clock) {
   constexpr std::uint64_t kImages = 2'000;
-  const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25, ImageDelay{-950'000, -950'000}};
+  const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25, ImageDelay{0, 0}};
   const std::vector<Picture> pictures{eye(), eye(203, 168)};
   UdpEnd listener;
 

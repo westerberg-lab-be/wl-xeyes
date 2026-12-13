@@ -291,7 +291,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   const Space::Needs needs = recorder.space().needs;
   EXPECT_EQ(needs.video, 2'144'000.0);
   EXPECT_EQ(needs.patches, 2'344'000.0);
-  EXPECT_EQ(needs.rows, 432'000.0);
+  EXPECT_EQ(needs.rows, 440'000.0);
   EXPECT_TRUE(needs.one_drive);
   const double rows = needs.rows * 8 * 3600, patches = needs.patches * 4 * 3600, all = needs.video + needs.patches + needs.rows;
   std::uint64_t pulse = 0;

@@ -2,8 +2,12 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <variant>
 
 #include "xeyes/camera.hpp"
 #include "xeyes/finder.hpp"
@@ -25,13 +29,57 @@ namespace xeyes {
 ///     lab_clock_every_s = 60     # how often the recording says how this PC's calendar clock stands
 ///     lamp_dim_part = 0.7        # with P1 less bright than this part of what it was, the lamp is taken to be dim, and that is said
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
+///     barcode_protocol = "wl-sync's barcode frame, version 1"   # what the line carries; left out, not stated
+///     temperature_every_s = 60   # how often the recording says how warm each camera and this PC are
 ///     [left]
 ///     p4_model = [0.467, -0.618, 0.0, 0.105, 0.0, -0.618]   # an eye's own word goes before the shared one
+///     [left.optics]              # what a person set up and no program can read: `kOpticsFacts`
+///     lens = "…"
+///     f_number = 8
+///     [lamp]                     # likewise: `kLampFacts`
+///     cap_ma = 1000
+///
+/// `optics` and `lamp` are written into every recording as they are, and together name the optical setup (`optical_setup`).
+using Fact = std::variant<std::string, double, bool>;
+using Facts = std::map<std::string, Fact, std::less<>>;
+/// A person's word, of one kind, under a name the file must spell so.
+struct FactName {
+  std::string_view name;
+  enum class Kind : std::uint8_t { text, number, yes_no } kind;
+  std::string_view means;
+};
+inline constexpr std::array kOpticsFacts{
+    FactName{"camera", FactName::Kind::text, "the camera mounted for this eye, by its serial number"},
+    FactName{"lens", FactName::Kind::text, "the lens, maker and model"},
+    FactName{"focal_mm", FactName::Kind::number, "its focal length, mm"},
+    FactName{"f_number", FactName::Kind::number, "its aperture, set by hand"},
+    FactName{"rings", FactName::Kind::text, "spacers or extension rings between lens and camera"},
+    FactName{"filter", FactName::Kind::text, "the filter in front of the lens"},
+    FactName{"um_per_px", FactName::Kind::number, "um at the eye per pixel, as measured on this setup"},
+    FactName{"um_per_px_measured", FactName::Kind::text, "when and how that was measured, and where it is recorded"},
+    FactName{"camera_below_deg", FactName::Kind::number, "the camera's angle below straight ahead, as installed"},
+    FactName{"camera_side_deg", FactName::Kind::number, "its angle to the side, toward the animal's own left positive"},
+    FactName{"camera_distance_mm", FactName::Kind::number, "from the cornea to the lens's front"},
+    FactName{"mirrored", FactName::Kind::yes_no, "whether a mirror lies between the eye and the camera"},
+};
+inline constexpr std::array kLampFacts{
+    FactName{"led", FactName::Kind::text, "the LED, maker and model"},
+    FactName{"diffuser", FactName::Kind::text, "what spreads its light, if anything"},
+    FactName{"nd_od", FactName::Kind::number, "the fixed neutral-density filter's optical density"},
+    FactName{"cap_ma", FactName::Kind::number, "the sealed current limits, mA"},
+    FactName{"meter_w_m2", FactName::Kind::number, "the last reading of the meter at the eye, W/m2, at the cap"},
+    FactName{"meter_read", FactName::Kind::text, "when, with which meter, and where it is recorded"},
+    FactName{"below_deg", FactName::Kind::number, "the lamp's angle below straight ahead"},
+    FactName{"side_deg", FactName::Kind::number, "its angle to the side, toward the animal's own left positive"},
+    FactName{"distance_mm", FactName::Kind::number, "from the eyes' middle to the lamp's face"},
+};
+
 struct Setup {
   struct OneEye {
     CameraFacts camera;
     Settings find;
     Limits judge;
+    std::optional<Facts> optics = std::nullopt;  ///< nothing: the file has no `[left.optics]`
   };
   /// How the cameras read the sync box's line, for whoever reads the files. Nothing here uses it.
   struct BarcodeLine {
@@ -41,14 +89,17 @@ struct Setup {
       std::int64_t ns = 0, error_ns = 0;
     };
     std::optional<At> read_at;             ///< when it is read, from the start of the exposure
+    std::optional<std::string> protocol;   ///< what it carries, and which version of it
   };
   std::uint16_t setup = 0;
   std::uint32_t number = 0;
   BarcodeLine barcode;
   SpaceLimits space;
   double lab_clock_every_s = 60;
+  double temperature_every_s = 60;
   double lamp_dim_part = 0.7;
   std::array<OneEye, 2> eyes;  ///< left, right
+  std::optional<Facts> lamp = std::nullopt;  ///< nothing: the file has no `[lamp]`
 };
 
 /// Throws `CameraError`, naming the file and the value, for one that is missing, unknown, mistyped or not a

@@ -221,7 +221,7 @@ int path(const std::string& rig, double seconds, const std::string& settings, co
   std::array<xeyes::TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
     xeyes::CameraFacts facts = setup.eyes[k].camera;
-    facts.image_delay = {-exposure, -exposure};  // simulated: there as its exposure starts
+    facts.image_delay = xeyes::ImageDelay{0, 0};  // simulated: there the moment its exposure ends
     eyes[k] = {std::make_unique<xeyes::SimCamera>(facts, all_images(videos[k], facts), rate_hz, xeyes::Faults{.die_at = images}), setup.eyes[k].find,
                setup.eyes[k].judge};
   }
@@ -264,7 +264,7 @@ int path(const std::string& rig, double seconds, const std::string& settings, co
         ++no_promise;
         continue;
       }
-      const std::int64_t in_memory = mid - exposure / 2;  // the rig's clock
+      const std::int64_t in_memory = mid + exposure / 2;  // the rig's clock: a simulated image is there as its exposure ends
       rows.push_back({pulse, received - in_memory, received - in_memory - (times[pulse].ready - times[pulse].arrived), error});
     }
   });
@@ -353,11 +353,10 @@ int write(double seconds, const std::string& settings, const std::array<std::str
   const xeyes::Setup setup = xeyes::load_setup(settings);
   const double rate_hz = setup.eyes[0].camera.rate_hz;
   const auto images = static_cast<std::uint64_t>(std::llround(seconds * rate_hz));
-  const std::int64_t exposure = std::llround(setup.eyes[0].camera.exposure_ms * 1e6);
   std::array<xeyes::TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
     xeyes::CameraFacts facts = setup.eyes[k].camera;
-    facts.image_delay = {-exposure, -exposure};
+    facts.image_delay = xeyes::ImageDelay{0, 0};
     eyes[k] = {std::make_unique<xeyes::SimCamera>(facts, all_images(videos[k], facts), rate_hz, xeyes::Faults{.die_at = images}), setup.eyes[k].find,
                setup.eyes[k].judge};
   }

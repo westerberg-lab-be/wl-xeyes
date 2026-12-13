@@ -89,6 +89,10 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   early, and P1 beside a small pupil's side was taken for a glint on a lid and lost (a 3 mm pupil, looking 10° aside: 143 of 1080 simulated images, 23 since). *We:* what counts as
   "a lid cut the pupil short" grows toward the side, in both finders.
 
+- **P46. A simulated image that comes before its light is in.** The simulated cameras said their images were there as each exposure began, a
+  negative delay after its end, so every golden middle was 0.475 ms after its image's arrival, and no test asked. *We:* an image comes the moment its
+  exposure ends, a negative `image_delay` is refused, and `files.check()` names a row whose middle is after its arrival.
+
 ## In the console
 - **P31. A test of suggested settings that needs no suggestion.** The starting settings already measured most simulated eyes, so the first ten passed with
   nothing suggested. *We:* each of the ten has its P4 where the starting settings do not look, and the test prints how many were measured before.
@@ -103,6 +107,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   numpy's own, without an error.
 - **P29. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
   says how many bytes are left over. After a full disk the same row is finished, not begun again, or every later one would be shifted.
+
+- **P47. Whatever the session alone could see is gone by the next day.** Which camera, set how, how warm, which lens and focus, which eye
+  had the filter: a file of settings says what should have been, and nobody can say afterward what was. *We:* the recording asks the
+  hardware itself and writes its answer, null where it says nothing, never a copy of the settings; and an id for the optics that
+  changes with any of them, in every sample.
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the

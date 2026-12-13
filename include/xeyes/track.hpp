@@ -143,6 +143,13 @@ class Tracker {
   std::optional<std::string> over(Eye eye) const;
   /// Whether that eye's camera was lost, rather than at its end.
   bool lost(Eye eye) const noexcept;
+  /// Before `start` only: records there from the first image on, as `Options::recorder` does. For a recording begun with the program,
+  /// which is told what the cameras are before they are opened.
+  void record_from_start(Recorder* to) noexcept;
+  /// What that eye's camera says of itself, for the files: as it was made, and once `start` has returned, as it was opened.
+  CameraReport report(Eye eye) const;
+  /// How warm it is now, if it says (`Camera::heat`). Never from the path's threads.
+  std::optional<CameraHeat> heat(Eye eye) const noexcept;
 
  private:
   struct Path;

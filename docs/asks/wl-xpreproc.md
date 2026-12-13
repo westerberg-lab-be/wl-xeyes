@@ -108,8 +108,9 @@ ms (XY-014); and plan on barcode and lab time to place the file, since the volta
    have today's layout; the 1000/s one has a lab clock that stops being synchronized, the 500/s one's is unknown.
 8. **The session's id** is the one wl-xcon gave, the same in each of its recordings. The recorder refuses to put a recording beside another session's.
 
-**Still to agree: who writes DONE, and when.** With several recordings a session is over only when wl-xcon says so, not when a recording closes. Your proposal, that
-the tool which copies to the lab's storage writes it, with BLAKE3 sums, is open with the PI. After that the version becomes 1.
+**Who writes DONE, and when: settled with the PI (2026-12-13).** With several recordings a session is over only when wl-xcon says so, not when a recording
+closes. The tool which copies to the lab's storage writes it, with BLAKE3 sums, as you proposed (Task 12b); wl-xcon's word is the `session_over` line below.
+After that the version becomes 1.
 
 ## Built since, by the plan's Task 12: a recording read again, not yet sent
 
@@ -119,3 +120,39 @@ the tool which copies to the lab's storage writes it, with BLAKE3 sums, is open 
    `live.bin` reads them, if it takes the row's size from the file.
 3. **One more mark, 8: not read again, because the images that were kept do not say.** Take a number only where its mark is 0, as before.
 4. **To agree:** which one you use when there are several. We suggest none by itself: the person who starts the analysis names the number.
+
+## Added before version 1, not yet sent
+
+The completeness review of 2026-12-13 listed what only a running session could ever write down. The PI decided that every one of those goes into the
+format before version 1. Task 12a added them; the files are still version 0, and the golden sessions in `tests/golden/files-v1/` were made again with
+them. The examples below are from `1000/xeyes/1/` there, where all of the hardware is the simulation's or made up (`what.json`, `hardware`).
+
+1. **A row is 440 bytes, not 432.** Two columns, both from the eye box, and the eyes move by 8 bytes (left from 88, right from 264). A reader that takes
+   the columns from `live.json` needs nothing new.
+   - `box_pulse`, u32 at 72: the eye box's own count of this pulse; 4294967295 not known. Golden: the row's `pulse`, as the simulated box counts the cameras'
+     pulses (5000 at the first row).
+   - `box_apart_100ns`, i16 at 78: how long after the left camera's exposure the right one's began, in 0.1 µs; −32768 not known. Golden: 0 in every row.
+   No eye box is built yet (XY-003): until one is, a recording outside the simulation has "not known" in both.
+2. **`lab_error_ns` is filled** wherever the lab's clock is synchronized: its largest error, plus `mid_pc_error_ns` where `lab_ns` is not an arrival. Golden:
+   900000 in the rows that carry an arrival, 1160101 and the like after it (900000 + 260101); 4294967295 in all of `500`, whose lab clock is never synchronized.
+3. **`live.json` says, beside what it said:**
+   - `program`: `commit`, `dirty`, `build` (`type`, `compiler`, `sanitizers`), `libraries` with their versions, `system`. Golden: `"libraries": {"zstd": "1.5.7",
+     "libzmq": "4.3.5", "cppzmq": "4.11.0", "nlohmann_json": "3.12.0", "tomlplusplus": "3.5.1"}`.
+   - per eye, `camera_read`: what the camera said of itself, read back from it (model, serial, firmware, gain, ROI, flips, trigger, lines, pixel repair, and
+     `time_stamp.marks`: what moment its stamp is). Golden: `"model": "simulated"`, `"roi": {"x": 0, "y": 0, "width": 420, "height": 420}`,
+     `"time_stamp": {"marks": "the start of the exposure", "error_ns": 0}`. A video file says nothing of the camera: there `read` says so and the rest is null.
+   - per eye, `side` ("the animal's own"), `optics` and `patch_mm`; and `lamp`, `optical_setup`, `viewing`, `motors`, `eye_box`, `pc_boot`, and
+     `barcode.protocol`. Golden: `"optical_setup": 2733336773`, `"viewing": "both"`, `"patch_mm": 0.72`.
+   - **`optical_setup`** is the CRC-32 of the optics and the lamp as canonical JSON, never 0 once they are stated; you can work it out again from the file
+     (`xeyes-files.md` says how). The same number is in every live sample, so wl-xcon's calibration maps carry it.
+4. **New events:** `camera_temperature` and `pc_temperature` (at the opening, then once a minute), `eye_box` (its counts, once a second), `motors` (a slide moved
+   since the recording before) and **`session_over`** (wl-xcon said the session is over). Golden: `{"event":"camera_temperature","eye":"left","sensor_c":30.0,
+   "board_c":null,"powered_s":0.0}` at the opening; `{"event":"eye_box","pulses":695,"left_exposures":695,"right_exposures":695,"mismatches":0}` a second later.
+   The golden sessions have no `pc_temperature` (the simulated PC says nothing), no `motors` and no `session_over`.
+5. **`killed/2` now begins with `restarted`** (`"why": "it was killed (signal 9)"`, `value` 1), as the program writes it.
+6. **The golden middles were wrong, and are right now.** The simulation said its images came as their exposure began, so in all 1500 timed rows of `1000` the
+   exposure's middle was 0.475 ms *after* the image arrived. Now an image comes the moment its exposure ends; `image_delay_ms` is `[0.0, 0.0]`, and every
+   `mid_pc_ns` is 0.475 ms before its `arrived_ns`. `files.open(…).check()` names a row whose middle is after its arrival.
+7. **Words settled** in `xeyes-files.md`, "Words that sound alike": the four things called trusted or good, what the confidences are, the pixel frame under
+   an ROI, where `pulse` comes from, an image twice, and `kept` ("yes" or "for now"); and when `lab_ns` is an arrival.
+

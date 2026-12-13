@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-039.**
+**Next free ID: XY-052.**
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -31,16 +31,29 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-017** Trace the lamp's reach through a macaque's own four-surface eye, Lapuerta and Schein 1995. — 2026-12-12, [the record](measurements/simulation/2026-12-12-lamp-reach.md#how-much-that-hangs-on-the-cornea) — waits on: the paper's full text, which could not be read here
 - **XY-033** Make a page on which a person labels a stretch of eye video, open, moving, closed or unclear, without seeing what any program made of it, and that picks the stretches by the clock. — 2026-12-12, [what the labelers are given](contracts/comparing.md#what-the-two-people-who-label-are-given-and-hand-back) — waits on: nothing, and wanted before the first comparison
 - **XY-034** Let `xeyes-copy` take a re-read made on the recording PC along to the lab's storage; today it stays where it was made, and the copier says so. — 2026-12-12, [the re-read's contract](contracts/improved.md#where-it-lies-and-what-is-a-result) — waits on: nothing
+- **XY-039** Keep the runner-up P1 in each row, its place, height and width, and how many candidates there were, so a believed glint can be found afterward (review G11, 32 B a row). — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: nothing; a format change, before version 1 if wanted
+- **XY-040** Cut a P4 patch where the per-animal model expected P4 and none was found, with a flag, so a better finder can look there (review G12). — 2026-12-13, [improved.md, mark 8](contracts/improved.md) — waits on: somebody at work on the patches
+- **XY-041** Measure each lid's crossing in image pixels at the last known pupil column whatever the pupil does, so blinks keep their lids (review G13, 16 B a row). — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: somebody at work on the finder
+- **XY-042** Write `check` and `suggestion` lines, with their numbers and `who`, into the events, so the daily check has a history to compare against (review G14). — 2026-12-13, [control.md](contracts/control.md) — waits on: the daily check's history being built
+- **XY-043** Record each image's camera-side extras: every input line, the camera's trigger counter, gain as applied (review G15). — 2026-12-13, [raw-video.md](contracts/raw-video.md) — waits on: Task 12b's XIMG v2 header, and the first real camera back end (XY-002)
+- **XY-044** Give each mark its reason as bits in the eye's last reserved byte: too dim, too wide, misfit, near the pupil's edge, near P1 (review G16). — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: XY-021's tuning, which wants them
+- **XY-045** Sum `live.bin` and each video file by blocks, so damage in a killed recording, which has no sums, is found where it is (review M2). — 2026-12-13, [how it ends](contracts/xeyes-files.md#how-it-ends-and-how-it-may-not) — waits on: nothing; a format change, before version 1 if wanted
+- **XY-046** Read the lamp driver's current back and write it beside `lamp_level` (review M5). — 2026-12-13, [lamp_level](contracts/xeyes-files.md#eventsjsonl-and-settingsjsonl) — waits on: a lamp driver that can say it (XY-009)
+- **XY-047** Write the voltage copy's scaling and delay into `live.json` (review M7). — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: the voltage copy (XY-006)
+- **XY-048** Write the pupil ellipse's misfit beside `found_rays` (review M8, 4 B an eye). — 2026-12-13, [the rows](contracts/xeyes-files.md#livebin-440-bytes-a-row) — waits on: nothing; a format change, before version 1 if wanted
+- **XY-050** Count a camera's frame number on across its wrap in the back end, 16 or 32 bits on some cameras, into the files' u64 `frame` (review M6). — 2026-12-13, [words that sound alike](contracts/xeyes-files.md#words-that-sound-alike) — waits on: the first real camera back end (XY-002)
 - **XY-037** Locate a saturated P1 without the error a round-spot fit makes on a square lamp image about 2 pixels wide, 0.1 to 1.1 arcmin by where it falls in a pixel in simulation; a round soft lamp spot or a finer pixel also cures it. — 2026-12-13, [design §3.2](superpowers/specs/2026-12-12-wl-xeyes-design.md#32-the-lamp) — waits on: a clean-room builder
 
 ## Deferred defects
 
+- **XY-049** Use the measured µm per pixel (`optics.um_per_px`) for every mm the tracker gives, or say why not: today it is recorded and the camera file's nominal scale is used. — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: a measured scale on the rig
+- **XY-051** `Tracker.one_wrong_count_does_not_cost_the_other_eye_for_good` fails under load, its 100th message not in 10 s: 2 of 5 full ctest runs on `build-1` while another build ran. — 2026-12-13, [the test](../tests/cpp/track_test.cpp) — waits on: nothing
 - **XY-019** Tell the lid from the edge of the iris: where the two are near, looking far up above all, the lid's height can be off by 0.5 mm. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: real images, since the simulated white of the eye is drawn as skin
 - **XY-020** Let a lid that rests over the top of the pupil be no blink: past a quarter of the edge it is marked one for as long as it stays. — 2026-12-12, [design §4.4](superpowers/specs/2026-12-12-wl-xeyes-design.md#44-good-not-good-and-blinks) — waits on: the first hour of an animal's video, for how low its lids rest
 
 ## Debt
 
-- **XY-035** Give the finder a way to fit one spot in a small piece of a picture, for the re-read of patches, which now draws a picture around them for the whole finder to find. — 2026-12-12, [how patches are read](contracts/improved.md#rowsbin-440-bytes-a-row) — waits on: somebody at work on the finder
+- **XY-035** Give the finder a way to fit one spot in a small piece of a picture, for the re-read of patches, which now draws a picture around them for the whole finder to find. — 2026-12-12, [how patches are read](contracts/improved.md#rowsbin-448-bytes-a-row) — waits on: somebody at work on the finder
 - **XY-025** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
 
 ## Needs the rig

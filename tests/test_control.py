@@ -98,8 +98,8 @@ WRONG = [None, True, False, 0, -1, 1 << 63, -(1 << 63), (1 << 64) - 1, 0.5, math
 def test_wrong_values_are_refused_and_change_nothing(running):
     """Every field of every command, with every kind of wrong value in it. The right ones would do something."""
     right = {
-        "open": {"who": WHO, "session": "s", "animal": "a", "folder": "/not/there/xeyes", "under": "s", "video": "full"},
-        "close": {"who": WHO}, "speed": {"who": WHO, "rate_hz": 500}, "lamp": {"who": WHO, "level_w_m2": 40},
+        "open": {"who": WHO, "session": "s", "animal": "a", "folder": "/not/there/xeyes", "under": "s", "video": "full", "viewing": "both"},
+        "close": {"who": WHO, "over": True}, "speed": {"who": WHO, "rate_hz": 500}, "lamp": {"who": WHO, "level_w_m2": 40},
         "video": {"who": WHO, "video": "condensed"}, "accept": {"who": WHO, "suggestion": 1},
         "set": {"who": WHO, "eye": "left", "settings": {"shrink": 4}}, "automatic": {"who": WHO, "on": False}, "apply": {"pulse": 1},
         "check": {"what": "model eye", "again": False, "seconds": 1}, "move": {"who": WHO, "slide": "sideways", "um": 1, "person_at_rig": True},
@@ -107,7 +107,7 @@ def test_wrong_values_are_refused_and_change_nothing(running):
     }
     assert set(right) == set(COMMANDS)
     before = running.state()
-    optional = {("open", "under"), ("open", "video"), ("apply", "pulse"), ("check", "again"), ("check", "seconds"), ("suggest", "seconds"), ("suggest", "again")}
+    optional = {("open", "under"), ("open", "video"), ("open", "viewing"), ("close", "over"), ("apply", "pulse"), ("check", "again"), ("check", "seconds"), ("suggest", "seconds"), ("suggest", "again")}
     tried = 0
     for command, values in right.items():
         for name in values:

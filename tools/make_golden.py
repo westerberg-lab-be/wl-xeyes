@@ -48,7 +48,7 @@ NEWEST = Sample(
 )
 ONE = Message(
     tracker=Tracker.WL_XEYES, version=(0, 1, 2), setup=3, settings=41, run=0x1A2B3C4D, rate_hz=1000,
-    um_per_px=(30.0, 30.5), sent_ns=987_656_789_012, samples=(NEWEST,),
+    um_per_px=(30.0, 30.5), optical_setup=0, sent_ns=987_656_789_012, samples=(NEWEST,),
 )
 
 
@@ -86,6 +86,8 @@ def messages() -> dict[str, Message]:
             tracker=Tracker.OPENIRIS, version=(0, 0, 0), setup=0, settings=0, rate_hz=0, um_per_px=NOWHERE,
         ),
         "gap_saturated": _one(gap=live.GAP_MAX),
+        # Its optics and lamp stated in the settings: the id of the golden sessions' (tests/golden/files-v1/, `optical_setup`).
+        "optical_setup_stated": replace(ONE, optical_setup=0xA2EB68C5),
     }
 
 

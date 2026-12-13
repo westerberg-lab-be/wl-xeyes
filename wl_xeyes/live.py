@@ -91,12 +91,13 @@ class Message:
     run: int
     rate_hz: int
     um_per_px: tuple[float, float]
+    optical_setup: int  #: the optical setup's id (docs/contracts/xeyes-files.md); 0 not stated
     sent_ns: int
     samples: tuple[Sample, ...]
 
 
 # One letter a field, in the contract's order; `x` is a reserved byte. "<" adds no padding of its own.
-_HEADER = struct.Struct("<4sHBB3HHIIH2x2f4xq")
+_HEADER = struct.Struct("<4sHBB3HHIIH2x2fIq")
 _SAMPLE = struct.Struct("<QqIHBB")
 _EYE = struct.Struct("<4B2f2f2f3ff2f4x")
 _MAGIC = b"XEYE"
@@ -111,7 +112,7 @@ def pack(message: Message) -> bytes:
     try:
         parts = [_HEADER.pack(
             _MAGIC, FORMAT_VERSION, len(m.samples), m.tracker, *m.version, m.setup, m.settings, m.run, m.rate_hz,
-            *_floats(*m.um_per_px), m.sent_ns,
+            *_floats(*m.um_per_px), m.optical_setup, m.sent_ns,
         )]
         for s in m.samples:
             if s.flags & ~_FLAGS:
@@ -143,7 +144,7 @@ def unpack(data: bytes) -> Message:
     """The message in `data`. Raises `FormatError`, and nothing else, if it is not exactly one."""
     if len(data) < _HEADER.size:
         raise FormatError(f"{len(data)} bytes: shorter than a header")
-    magic, form, count, tracker, *version, setup, settings, run, rate, left, right, sent = _HEADER.unpack_from(data)
+    magic, form, count, tracker, *version, setup, settings, run, rate, left, right, optical, sent = _HEADER.unpack_from(data)
     if magic != _MAGIC:
         raise FormatError(f"starts with {magic!r}, not {_MAGIC!r}")
     if form != FORMAT_VERSION:
@@ -159,7 +160,7 @@ def unpack(data: bytes) -> Message:
     for scale in (left, right):
         if not (math.isnan(scale) or 0 < scale < math.inf):
             raise FormatError(f"{scale} µm per pixel")
-    return Message(_one_of(Tracker, tracker), tuple(version), setup, settings, run, rate, (left, right), sent, samples)
+    return Message(_one_of(Tracker, tracker), tuple(version), setup, settings, run, rate, (left, right), optical, sent, samples)
 
 
 def _unpack_sample(data: bytes, at: int) -> Sample:

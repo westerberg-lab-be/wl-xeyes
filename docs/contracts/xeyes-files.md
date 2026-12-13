@@ -19,7 +19,7 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
 
 ```
 <session>/xeyes/<n>/              in the session's own folder: recording 1, 2, ...
-    live.json                     what the columns are, the cameras, the settings, how it ended
+    live.json                     what the columns are, the program, the cameras as they said, the optics, the settings, how it ended
     live.bin                      one row a pulse
     events.jsonl                  what happened, one line each
     settings.jsonl                every change of a setting, one line each
@@ -71,7 +71,79 @@ the subject's right moves everything to the image's left. `docs/contracts/live-s
 a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
 starts down, earlier than the loss of the pupil that those two numbers were measured from.
 
-## `live.bin`, 432 bytes a row
+## What `live.json` says of the program and the rig
+
+What only the session itself could have written down: by the next day a lens has been swapped or a camera's firmware updated, and
+nobody can say any more how it was (the completeness review of 2026-12-13). **Each is what the thing itself said, or null; never a copy of
+the settings' file.** Examples: `tests/golden/files-v1/*/xeyes/*/live.json`, where all of it is the simulation's or made up (`what.json`, `hardware`).
+
+- **`program`**: `name`, `version`, `commit` (git's, of the tree it was built from), `dirty` (that tree had changes no commit holds), `build`
+  (`type`, `compiler`, `sanitizers`), `libraries` (each one's version as it says itself when the program runs, or as its headers say where it
+  does not: `zstd`, `libzmq`, `cppzmq`, `nlohmann_json`, `tomlplusplus`) and `system` (the kernel's name and release). `commit` and `dirty` are null for
+  a program built outside git. `storage.json` has the same.
+- **Each eye's `camera_read`**: what the camera said of itself once it was open, read back from it. `read` says how it was asked, or why
+  nothing is known: a video file and images pushed by another program say nothing of the camera that made them, and every other field is then
+  null. The rest: `maker`, `model`, `serial`, `firmware`; `gain_mode`, `gain_db`, `black_level`; `pixel_format`, `bits`; `roi` (`x`, `y`,
+  `width`, `height` on the sensor); `binning`; `flip_x`, `flip_y`; `trigger` (`source`, `edge`, `delay_ns`); `exposure_mode`; `pixel_repair` and
+  `repaired_pixels` (column, row of each); `corrections` (in words: what the camera does to a picture before it is sent); `lines` (`barcode_bit`,
+  `exposure_out`, `feeds_sync_box`: which of its lines does what); **`time_stamp`** (`marks`: what moment of the exposure the camera's stamp is,
+  and `error_ns`); and `features`, anything else its maker's interface names, as text. The simulated camera's come from its model.
+- **Each eye's `side`**: "the animal's own". `left` is always the animal's left eye, whatever side of the image or the rig it is on. Whether its
+  image is mirrored is in `optics` (`mirrored`) and `camera_read` (`flip_x`, `flip_y`).
+- **Each eye's `optics`** and **`lamp`**: as a person wrote them in the settings' file (`[left.optics]`, `[right.optics]`, `[lamp]`;
+  `include/xeyes/setup.hpp` names each), null where nobody did. Optics: `camera` (which one, by the lab's own name), `lens`, `focal_mm`,
+  `f_number`, `rings` (extension rings), `filter`, `um_per_px` and `um_per_px_measured` (how and when that scale was measured), `camera_below_deg`,
+  `camera_side_deg`, `camera_distance_mm`, `mirrored` (a mirror in the path). Lamp: `led`, `diffuser`, `nd_od`, `cap_ma` (the driver's current
+  limit), `meter_w_m2` and `meter_read` (the irradiance at the eye, and how it was read), `below_deg`, `side_deg`, `distance_mm`. **`um_per_px`
+  here is recorded, not used**: the tracker's own scale is the camera file's (`camera.um_per_px`) (XY-049).
+- **Each eye's `patch_mm`**: how wide a patch (24 pixels) is at the eye, by that scale.
+- **`optical_setup`**: one number for all of the above that a person wrote. **The same while the setup, both eyes' optics and the lamp stay as
+  they were, another as soon as anything there changes**, so a calibration made under one is not taken for another. It is the CRC-32 (zlib's)
+  of `{"lamp": …, "left": …, "right": …, "setup": …}` as JSON with the keys sorted at every level and no spaces, `setup` the setup number and the
+  other three as in this file; and never 0, which is **not stated**: unless both eyes' optics and the lamp are written down, nobody could tell
+  a change. Anyone can work it out again from `live.json` (`tests/test_files.py` does, in Python). Every live sample carries it too
+  (`live-sample.md`), and wl-xcon keeps its calibration maps under it (`docs/asks/wl-xcon.md`).
+- **`viewing`**: "both", "left" or "right", the eyes that see the screen, where a filter put by hand covers the other; null where nobody said.
+  Said when the session is opened (`control.md`) or by `xeyes-track --viewing`.
+- **`motors`**: where each slide is. `positions` is null, and `why` says so: no slide reports where it is (XY-004). What each was asked to move
+  by is in the events, `motors`.
+- **`eye_box`**: `read`, `maker`, `model`, `serial`, `firmware`, as it said; none is built (XY-003), so outside the simulation `read` says so and
+  the rest is null.
+- **`clocks`** says in words what each clock is; **`pc_boot`** is the PC's boot id (Linux's, `/proc/sys/kernel/random/boot_id`), null where the
+  system has none. Times on this PC's clock from two recordings compare only where it is the same.
+
+Temperatures, the eye box's counts and the slides' moves change during a session: they are events (below).
+
+## Words that sound alike
+
+**Four things are called "trusted" or "good"; they are not one.** An analysis rests on the one it needs:
+- **The clock is trusted**: `sample_flags` bit 1. The sample's `mid_ns` was on the rig's clock within `mid_error_ns`, as far as anybody could tell
+  then. Live only.
+- **`promised`**: `files.open(…).promised`, offline. The same, less the last second before each loss of trust (above). **Use this one for timing.**
+- **A good mark**: mark 0. The signal was measured and believed; it says nothing of time.
+- **Measured**: `said_by` 1. The tracker measured it, against 2, inferred by another tracker. It says nothing of how good it is.
+
+**`fine_confidence` and `coarse_confidence` are not probabilities.** Fine's is 1 − `p4_min_snr` × the image's noise ÷ P4's height, so it depends
+on a setting and compares only within one `settings` number; coarse's is 1 − the share of the pupil's edge that was hidden. Both 0 to 1
+(`src/validity.cpp`).
+
+**Pixels are the image's, as it was sent**: column and row from the image's first pixel, a pixel's center at a whole number. With a sensor ROI
+the image starts at `camera_read.roi`'s `x`, `y` on the sensor. Positions (`p1_*`, `found_*`, a patch's corner) are in the image; differences
+(`fine_*`, `coarse_*`) are the same either way.
+
+**`pulse` is the count of the tracker's camera back end**: what it says an image's pulse is. For the simulated cameras and a video file it is
+the image's frame number. A count that sees a pulse with no image is the eye box's, `box_pulse`; until one is built (XY-003) a pulse that no
+camera saw has no row.
+
+**`camera_ns` is always the start of the exposure.** A camera whose stamp marks another moment has it moved there by its back end, by what
+`camera_read.time_stamp` says it marks. `frame` is the camera's frame number as its back end gives it; one that wraps (16 or 32 bits on some
+cameras) must be counted on by the back end across the wrap, which no real one does yet (XY-050).
+
+**An image twice**: an image of one eye whose pulse is the one before it's (a counter that stands still) is kept in the video, is not
+measured, and has no row of its own; the row is the first image's. The tracker counts them (`repeated` in `Tracker::Counts`), and the files do
+not: two video records with one pulse show them. An image of a pulse whose row has gone by is `no_row`'s (below).
+
+## `live.bin`, 440 bytes a row
 
 Pulses rise by 1 from row to row, so a pulse with no image has its row all the same (`came` 0, marks 7). Two things only break
 the rise, and each has its line in `events.jsonl`: the pulse count started over (`restarts` rises by 1), and `absent`, when
@@ -91,22 +163,24 @@ pulses go on then, no row is missing or double, and the event `run` says which o
 | 40 | i64 | `lab_ns` | ns | lab | the moment of mid_ns on the lab's clock; 0 not known |
 | 48 | u32 | `mid_error_ns` | ns |  | error of mid_ns, plus or minus; 4294967295 unknown |
 | 52 | u32 | `mid_pc_error_ns` | ns |  | error of mid_pc_ns, plus or minus; 4294967295 unknown |
-| 56 | u32 | `lab_error_ns` | ns |  | error of lab_ns, plus or minus; 4294967295 unknown |
+| 56 | u32 | `lab_error_ns` | ns |  | error of lab_ns, plus or minus: the lab clock's largest, and mid_pc_error_ns unless lab_ns is an arrival; 4294967295 unknown |
 | 60 | u32 | `run` |  |  | the run number the samples carried. A new one: the pulse count started over, or the rig's clock was another |
 | 64 | u32 | `restarts` |  |  | how many times the pulse count had started over: with pulse, it names a row |
 | 68 | u32 | `settings` |  |  | the settings number in use; 0 not stated |
-| 72 | u16 | `gap` |  |  | pulses before this one with no sample, as sent |
-| 74 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
-| 75 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
-| 76 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
-| 77 | u8 × 3 | `reserved` |  |  | 0 |
+| 72 | u32 | `box_pulse` |  |  | the eye box's own count of this pulse; 4294967295 not known |
+| 76 | u16 | `gap` |  |  | pulses before this one with no sample, as sent |
+| 78 | i16 | `box_apart_100ns` | 100 ns | box | how long after the left camera's exposure the right one's began, as the eye box saw it; -32768 not known |
+| 80 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
+| 81 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
+| 82 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
+| 83 | u8 × 5 | `reserved` |  |  | 0 |
 
-Then each eye, 176 bytes, the left from byte 80 and the right from byte 256. The names below carry `left_` or `right_` in the file:
+Then each eye, 176 bytes, the left from byte 88 and the right from byte 264. The names below carry `left_` or `right_` in the file:
 
 | Offset | Type | Column | Unit | Clock | Meaning |
 |---|---|---|---|---|---|
-| 0 | u64 | `frame` |  |  | the camera's frame number, if an image came |
-| 8 | i64 | `camera_ns` | ns | camera | start of the exposure |
+| 0 | u64 | `frame` |  |  | the camera's frame number as its back end gives it, if an image came |
+| 8 | i64 | `camera_ns` | ns | camera | start of the exposure, whatever the camera's stamp marks (camera_read.time_stamp) |
 | 16 | i64 | `arrived_ns` | ns | pc | when the image arrived; 0 not known |
 | 24 | u32 | `exposure_ns` | ns |  | how long the exposure was |
 | 28 | f32 | `fine_x` | px |  | P1 - P4 as sent: a number only where fine_mark is good |
@@ -185,12 +259,17 @@ keeps what was known at the time. **Afterward it can be worked back**, and `file
 
 In a row with no sample (`sent` 0) all these are 0, the errors are unknown, and `lab_ns` is the first image's arrival, if one came.
 
-**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`, and `lab_error_ns` says that nobody knows its error. How that clock
-stood is told in the events, `lab_clock`: at the opening, when it became synchronized or no longer was, and once a minute (`lab_clock_every_s` in the
-settings file). To place a session among
+**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`. **Where `sample_flags` has bit 2, or `sent` is 0, that
+moment is the image's arrival, not the exposure's middle**: about half an exposure and the camera's delay later. A count's first half second is so,
+and so is every row of a camera whose `image_delay_ms` nobody measured (above, and `time-messages.md`). `lab_error_ns` is the lab clock's largest
+error (`most_ns` of the last `lab_clock` line) while it is synchronized, plus `mid_pc_error_ns` where `lab_ns` is not an arrival, for that
+moment's place on this PC's clock; an arrival is this PC's own moment. Unknown while the clock is not synchronized or nobody knows how it stands,
+and on a Mac. How that clock stood is told in the events, `lab_clock`: at the opening, when it became synchronized or no longer was, and once a
+minute (`lab_clock_every_s` in the settings file). To place a session among
 other recordings there are two ways: the barcode line, `barcode` in every row, and `lab_ns`. `live.json`'s `barcode` says which of
 the camera's bits the line is (`line_bit`), whether it is `inverted`, and when the camera reads it, `read_at`: `ns` from the start of the exposure and `error_ns`,
-plus or minus. Each is null where nobody has said; `read_at` is whole or null, since a time without its error is not known.
+plus or minus. Each is null where nobody has said; `read_at` is whole or null, since a time without its error is not known. `protocol` names
+the frame the line carries (`barcode_protocol` in the settings' file), null where nobody has said; what wl-sync's frame is, is wl-sync's to say.
 
 ## `exchanges.bin`, 40 bytes a record
 
@@ -236,7 +315,7 @@ A P4 that was believed, fitted again from its patch, lands where the row says it
 One file for each minute and eye, as records of `docs/contracts/raw-video.md`, every image whole and as it came. A new file
 also begins when the pulse count starts over. Beside it, its description: `images`, `bytes`, `crc32`, `restarts`, and of the first
 and last image the frame number, pulse, the camera's time, the time of arrival on this PC and the lab's time with its error. `kept` is
-`"for now"` for a file that may still be let go (below).
+`"yes"` for a file that stays, and `"for now"` for one that may still be let go (below).
 
 **Full** keeps every image. **Condensed** keeps both eyes' first and last 2 minutes, and 0.5 s to both sides of every pulse at which
 either eye had a live mark that is not good or no sample was sent. `video` in `live.json` has the numbers. The rest is written too,
@@ -327,6 +406,11 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `camera_lost`, `images_dropped`, `lamp_dim` | `eye`, `why` in words | A camera gave no more images; more than 1% of them did not come, over 10 s; P1 is less bright than 0.7 of what it was (`lamp_dim_part` in the settings' file). `lamp_dim` without an eye: neither shows P1 at all |
 | `cameras_apart` | `why` | The two cameras put one exposure at two times. Those rows have flag bit 0 off |
 | `fault_over` | `why`: which of the four above; `eye` | It is so no more. A fault that is there when the recording begins has its line then, and one that lasts to the end has no `fault_over` |
+| `camera_temperature` | `eye`, `sensor_c`, `board_c`, `powered_s` (since the camera was powered), each null where the camera does not say | At the opening, then every `temperature_every_s` of the settings' file (60 if left out, at least 1). A camera that says nothing has no line |
+| `pc_temperature` | `cpu_c`, the warmest of the processor's sensors; `cpu_mhz_least`, `cpu_mhz_most`, of its cores now | The same. A PC whose system says neither has no line (a Mac) |
+| `eye_box` | `pulses`, `left_exposures`, `right_exposures`, `mismatches`: its counts since it was started | At the opening and once a second, from a box that counts. As last read, so the rows' pulses may be ahead of it |
+| `motors` | `slide`, `um`, `who`, `moved_lab_ns` | A slide was moved since the recording before: the first lines of the next one. Where it is now, nobody can read (XY-004) |
+| `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by` |
 
 **`lab_clock`** is what the system itself says, on Linux the kernel's own count (`adjtimex`, read and never set; [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html),
 2026-12-13): `offset_ns` is what the clock still has to be moved by, `error_ns` the estimated error (`esterror`) and `most_ns` the largest (`maxerror`). It is looked
@@ -356,7 +440,10 @@ and CRC-32 (zlib's) of every file beside them. A video file's are in its own des
   waits for a disk: what does not fit in memory while the disk stands still is dropped and counted, and writing goes on when it can.
 - The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xeyes/`.
 
-We write no `DONE` marker: wl-xpreproc's is not ready for `xeyes` yet.
+**`session_over`** is wl-xcon's word that the session is over; the recording that has it is its last. A `DONE` marker for wl-xpreproc is written by
+the copy tool once that recording and every one before it are whole on the lab's storage (Task 12b), never by the recorder: until then, a session may
+still be going on, or its files may still be on their way. Where the session's folder is (`folder` is on the tracker PC) and how it reaches the
+folder wl-xpreproc reads are the copy tool's too.
 
 ## Size
 
@@ -364,7 +451,7 @@ Sums, not measurements; video for the example camera, 800 × 620 pixels, 8 bits,
 
 | One hour | at 500/s | at 1000/s |
 |---|---|---|
-| `live.bin` | 0.78 GB | 1.56 GB |
+| `live.bin` | 0.79 GB | 1.58 GB |
 | `exchanges.bin` | 1.4 MB | 1.4 MB |
 | `patches.bin`, something found in every image | 4.2 GB | 8.4 GB |
 | Full video, both eyes | 1.79 TB | 3.57 TB |

@@ -18,6 +18,7 @@
 #include "xeyes/finder.hpp"
 #include "xeyes/lab_clock.hpp"
 #include "xeyes/live.hpp"
+#include "xeyes/hardware.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/space.hpp"
 
@@ -41,6 +42,8 @@ struct Places {
   std::string storage_path;  ///< this session's own folder under that root, which holds them too
   std::string session_id = {};  ///< as whoever runs the session calls it: a folder copied to the wrong place then shows. Empty: not stated
   std::string animal = {};      ///< likewise
+  /// Which eyes see the screen: "both", or "left" or "right" when a filter a person placed covers the other. Empty: not stated.
+  std::string viewing = {};
   std::uint32_t number = 0;     ///< which recording of the session this is. 0: the next one, `next_recording`
 };
 /// The number after the highest there is in either place; 1 in a new session. Throws `RecordError` where none can be: for one,
@@ -116,9 +119,10 @@ class Recorder {
   /// already, closed or not, is never opened to write again:** this one has another number. One that could not begin leaves
   /// nothing behind, and so uses up no number.
   /// `clock` is the program's, on which every `arrived_ns` is. `lab` left out is `lab_time(clock)`; it is called from
-  /// several threads.
+  /// several threads. `hardware` is what the cameras, the eye box and this PC say of themselves: left out, the files say that nothing is
+  /// known of them.
   Recorder(const Places& places, const Setup& setup, Keep keep, RecordLimits limits = {}, Clock& clock = real_clock(),
-           LabClock lab = nullptr);
+           LabClock lab = nullptr, Hardware hardware = {});
   /// Closes, and waits.
   ~Recorder();
   Recorder(const Recorder&) = delete;

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "xeyes/clock.hpp"
+#include "xeyes/eye_box.hpp"
 #include "xeyes/lamp.hpp"
 #include "xeyes/motors.hpp"
 #include "xeyes/record.hpp"
@@ -39,6 +40,7 @@ class Control {
     RigClock* rig = nullptr;  ///< started and stopped by the caller; must outlive this
     Lamp* lamp = nullptr;     ///< none: `NoLamp`
     Motors* motors = nullptr;
+    EyeBox* box = nullptr;    ///< none: nothing is known of it. Must outlive this, and every recording
     std::string storage_name = {}, storage_root = {};  ///< where video goes (`Places`); empty: no session can be opened
     /// Where it listens and publishes, "tcp://HOST:PORT"; port 0 takes one that is free. Empty: no port is opened, and
     /// requests come through `answer` alone.

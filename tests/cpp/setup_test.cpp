@@ -13,7 +13,9 @@ namespace {
 const std::string kCamera = std::string(XEYES_TESTS) + "/../cameras/example.toml";
 
 struct Setup loaded(const std::string& text) {
-  const std::filesystem::path path = std::filesystem::path(testing::TempDir()) / "xeyes_setup_test.toml";
+  // One file a test: ctest runs each in its own process, side by side, and a shared one is rewritten under another's feet.
+  const std::filesystem::path path =
+      std::filesystem::path(testing::TempDir()) / ("xeyes_setup_test_" + std::string(testing::UnitTest::GetInstance()->current_test_info()->name()) + ".toml");
   std::ofstream(path) << text;
   return load_setup(path.string());
 }
@@ -89,6 +91,29 @@ TEST(Setup, SaysHowOftenTheLabClockIsToldOf) {
   const std::string camera = "camera = \"" + kCamera + "\"\n";
   EXPECT_EQ(loaded(camera).lab_clock_every_s, 60);
   EXPECT_EQ(loaded(camera + "lab_clock_every_s = 5").lab_clock_every_s, 5);
+}
+
+TEST(Setup, SaysTheOpticsAndTheLampAsAPersonWroteThem) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  const struct Setup none = loaded(camera);
+  EXPECT_FALSE(none.lamp || none.eyes[0].optics || none.eyes[1].optics || none.barcode.protocol);
+  EXPECT_EQ(none.temperature_every_s, 60);
+  const struct Setup setup = loaded(camera + "barcode_protocol = \"a frame\"\ntemperature_every_s = 30\n"
+                                    "[left.optics]\nlens = \"a lens\"\nfocal_mm = 50\nmirrored = true\n"
+                                    "[right.optics]\nf_number = 8.5\n[lamp]\nled = \"an LED\"\nnd_od = 0.5\n");
+  EXPECT_EQ(setup.barcode.protocol, "a frame");
+  EXPECT_EQ(setup.temperature_every_s, 30);
+  EXPECT_EQ(*setup.eyes[0].optics, (Facts{{"focal_mm", 50.0}, {"lens", std::string("a lens")}, {"mirrored", true}}));
+  EXPECT_EQ(*setup.eyes[1].optics, (Facts{{"f_number", 8.5}}));
+  EXPECT_EQ(*setup.lamp, (Facts{{"led", std::string("an LED")}, {"nd_od", 0.5}}));
+  EXPECT_NE(why_not(camera + "[left.optics]\nzoom = 2").find("unknown: left.optics.zoom"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[left.optics]\nlens = 2").find("left.optics.lens is not text"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[lamp]\nnd_od = \"half\"").find("lamp.nd_od is not a number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[lamp]\nnd_od = nan").find("lamp.nd_od is not a number"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[right.optics]\nmirrored = 1").find("right.optics.mirrored is not true or false"), std::string::npos);
+  EXPECT_NE(why_not(camera + "lamp = 1").find("lamp is not a table"), std::string::npos);
+  EXPECT_NE(why_not(camera + "[left]\nlamp = 1").find("lamp"), std::string::npos) << "one lamp lights both eyes";
+  EXPECT_NE(why_not(camera + "barcode_protocol = 3").find("barcode_protocol is not text"), std::string::npos);
 }
 
 TEST(Setup, ACameraIsBesideTheFile) {

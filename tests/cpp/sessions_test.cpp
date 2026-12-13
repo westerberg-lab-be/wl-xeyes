@@ -48,7 +48,7 @@ struct Program {
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr) {
+  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr) {
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.setup.space.look_s = 0.001;
     parts.make = [this](const Setup&, Tracker::Options options) {
@@ -59,7 +59,7 @@ struct Program {
     };
     parts.storage_name = "eyes", parts.storage_root = (folder.at / "storage").string();
     parts.drive_s = 0.2;
-    parts.kept = kept, parts.lamp = lamp;
+    parts.kept = kept, parts.lamp = lamp, parts.motors = motors, parts.box = box;
     parts.limits.free_bytes = [this](const std::string&) -> std::optional<std::uint64_t> {
       while (still) std::this_thread::sleep_for(1ms);
       return gone ? std::nullopt : std::optional(free.load());
@@ -88,13 +88,17 @@ struct Program {
   Places places(const std::string& name) const {
     return {(folder.at / name / "xeyes").string(), "eyes", (folder.at / "storage").string(), name};
   }
-  Json open(const std::string& name) {
+  Json open(const std::string& name, Json more = Json::object()) {
     fs::create_directories(folder.at / name);
-    return ask("open", {{"who", "a tester"}, {"session", name}, {"animal", "simulated"}, {"folder", places(name).session}});
+    Json values{{"who", "a tester"}, {"session", name}, {"animal", "simulated"}, {"folder", places(name).session}};
+    values.update(more);
+    return ask("open", values);
   }
   /// Closes, and waits for the files.
-  Json close() {
-    const Json answer = ask("close", {{"who", "a tester"}});
+  Json close(Json more = Json::object()) {
+    Json values{{"who", "a tester"}};
+    values.update(more);
+    const Json answer = ask("close", values);
     EXPECT_TRUE(answer["ok"]) << answer;
     images(1);  // the first image after it, so that every thread has left
     Json last;
@@ -115,7 +119,9 @@ struct Program {
   /// Their names, sorted: whether a word of the console's or the first image's is written first is chance.
   std::vector<std::string> named(const std::string& name) const {
     std::vector<std::string> out;
-    for (const Json& one : events(name)) out.push_back(one["event"]);
+    for (const Json& one : events(name)) {
+      if (one["event"] != "pc_temperature") out.push_back(one["event"]);  // only where the machine says
+    }
     std::sort(out.begin(), out.end());
     return out;
   }
@@ -267,6 +273,58 @@ TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   program.images(5);
   EXPECT_TRUE(program.close()["whole"]);
   EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}));
+}
+
+struct AnyMotors final : Motors {
+  std::string move(const Move&) override { return {}; }
+};
+
+/// What the console says of a session that only it knows: which eyes see the screen, the slides it moved between recordings,
+/// and that the session is over. What the hardware says of itself is tests/cpp/hardware_test.cpp's.
+TEST(Sessions, the_eyes_that_see_the_slides_moved_and_the_end_are_written) {
+  AnyMotors motors;
+  SimEyeBox box;
+  Program program(nullptr, nullptr, &motors, &box);
+  program.images(3);
+  const Json refused = program.open("a", {{"viewing", "both eyes"}});
+  EXPECT_NE(refused["why"].get<std::string>().find("viewing is \"both\", \"left\" or \"right\""), std::string::npos) << refused;
+  ASSERT_TRUE(program.ask("move", {{"who", "a tester"}, {"slide", "focus left"}, {"um", 150}, {"person_at_rig", true}})["ok"]);
+  ASSERT_TRUE(program.open("a", {{"viewing", "left"}})["ok"]);
+  program.images(5);
+  const Json last = program.close({{"over", true}});
+  EXPECT_TRUE(last["whole"]) << last;
+  const Json live = Json::parse(text(program.places("a").session + "/1/live.json"));
+  EXPECT_EQ(live["viewing"], "left");
+  EXPECT_EQ(live["eye_box"]["model"], "simulated");
+  EXPECT_EQ(live["eyes"]["left"]["camera_read"]["read"], "this kind of camera says nothing of itself") << "the tracker's camera, asked";
+  std::vector<Json> moved, over, closed_by;
+  for (const Json& one : program.events("a")) {
+    if (one["event"] == "motors") moved.push_back(one);
+    if (one["event"] == "session_over") over.push_back(one);
+    if (one["event"] == "closed_by") closed_by.push_back(one);
+  }
+  ASSERT_EQ(moved.size(), 1U);
+  EXPECT_EQ(moved[0]["slide"], "focus left");
+  EXPECT_EQ(moved[0]["um"], 150);
+  EXPECT_EQ(moved[0]["who"], "a tester");
+  ASSERT_EQ(over.size(), 1U);
+  EXPECT_EQ(over[0]["who"], "a tester");
+  ASSERT_EQ(closed_by.size(), 1U);
+  EXPECT_GE(over[0]["lab_ns"], closed_by[0]["lab_ns"]);
+  // The next recording of the session is told of no move, and a close that does not say the session is over does not.
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(2);
+  ASSERT_TRUE(program.close({{"over", false}})["whole"]);
+  std::istringstream second(text(program.places("a").session + "/2/events.jsonl"));
+  for (std::string line; std::getline(second, line);) {
+    EXPECT_EQ(line.find("\"motors\""), std::string::npos) << line;
+    EXPECT_EQ(line.find("\"session_over\""), std::string::npos) << line;
+  }
+  EXPECT_TRUE(Json::parse(text(program.places("a").session + "/2/live.json"))["viewing"].is_null()) << "not stated";
+  ASSERT_TRUE(program.open("a")["ok"]);
+  const Json wrong = program.ask("close", {{"who", "a tester"}, {"over", 1}});
+  EXPECT_NE(wrong["why"].get<std::string>().find("over is not true or false"), std::string::npos) << wrong;
+  program.close();
 }
 
 bool says(const Json& answer, const std::string& words) {

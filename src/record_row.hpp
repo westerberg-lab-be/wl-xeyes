@@ -9,6 +9,7 @@
 
 #include "bytes.hpp"
 #include "xeyes/camera.hpp"
+#include "xeyes/eye_box.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/live.hpp"
 #include "xeyes/record.hpp"
@@ -61,7 +62,9 @@ struct Row {
   LabTime lab;
   std::uint32_t mid_error_ns = live::kErrorUnknown, mid_pc_error_ns = live::kErrorUnknown;
   std::uint32_t run = 0, restarts = 0, settings = 0;
+  std::uint32_t box_pulse = kBoxPulseUnknown;
   std::uint16_t gap = 0;
+  std::int16_t box_apart_100ns = kApartUnknown;
   Sent sent = Sent::none;
   std::uint8_t flags = 0;
   live::Barcode barcode = live::Barcode::unknown;
@@ -79,8 +82,8 @@ template <class Visit>
 void eye_columns(Visit&& visit, std::string_view eye, const EyeRow& e) {
   const auto one = [&](Column column, const auto& value) { visit(eye, column, value); };
   const auto flag = [](bool is) { return static_cast<std::uint8_t>(is); };
-  one({"frame", "", "", "the camera's frame number, if an image came"}, e.header.frame);
-  one({"camera_ns", "ns", "camera", "start of the exposure"}, e.header.camera_ns);
+  one({"frame", "", "", "the camera's frame number as its back end gives it, if an image came"}, e.header.frame);
+  one({"camera_ns", "ns", "camera", "start of the exposure, whatever the camera's stamp marks (camera_read.time_stamp)"}, e.header.camera_ns);
   one({"arrived_ns", "ns", "pc", "when the image arrived; 0 not known"}, e.header.arrived_ns);
   one({"exposure_ns", "ns", "", "how long the exposure was"}, e.header.exposure_ns);
   one({"fine_x", "px", "", "P1 - P4 as sent: a number only where fine_mark is good"}, e.sent.fine[0]);
@@ -146,18 +149,22 @@ void columns(Visit&& visit, const Row& row) {
   one({"lab_ns", "ns", "lab", "the moment of mid_ns on the lab's clock; 0 not known"}, row.lab.ns);
   one({"mid_error_ns", "ns", "", "error of mid_ns, plus or minus; 4294967295 unknown"}, row.mid_error_ns);
   one({"mid_pc_error_ns", "ns", "", "error of mid_pc_ns, plus or minus; 4294967295 unknown"}, row.mid_pc_error_ns);
-  one({"lab_error_ns", "ns", "", "error of lab_ns, plus or minus; 4294967295 unknown"}, row.lab.error_ns);
+  one({"lab_error_ns", "ns", "", "error of lab_ns, plus or minus: the lab clock's largest, and mid_pc_error_ns unless lab_ns is an arrival; 4294967295 unknown"}, row.lab.error_ns);
   one({"run", "", "", "the run number the samples carried. A new one: the pulse count started over, or the rig's clock was another"},
       row.run);
   one({"restarts", "", "", "how many times the pulse count had started over: with pulse, it names a row"}, row.restarts);
   one({"settings", "", "", "the settings number in use; 0 not stated"}, row.settings);
+  one({"box_pulse", "", "", "the eye box's own count of this pulse; 4294967295 not known"}, row.box_pulse);
   one({"gap", "", "", "pulses before this one with no sample, as sent"}, row.gap);
+  one({"box_apart_100ns", "100 ns", "box",
+       "how long after the left camera's exposure the right one's began, as the eye box saw it; -32768 not known"},
+      row.box_apart_100ns);
   one({"sent", "", "", "0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format"},
       row.sent);
   one({"sample_flags", "", "", "as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time"},
       row.flags);
   one({"barcode", "", "", "the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ"}, row.barcode);
-  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 3>{});
+  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 5>{});
   eye_columns(visit, "left_", row.eyes[0]);
   eye_columns(visit, "right_", row.eyes[1]);
 }

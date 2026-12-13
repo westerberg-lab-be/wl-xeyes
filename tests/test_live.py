@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "live-sample.md"
 GOLDEN = ROOT / "tests" / "golden" / "live-v1"
 NAMES = ["blink_both", "clock_unknown", "five_good", "from_openiris", "gap_saturated", "one_eye_no_image",
-         "one_good", "p4_lost_left"]
+         "one_good", "optical_setup_stated", "p4_lost_left"]
 CODES = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i64": "q", "f32": "f"}
 SIZES = {"Header": 48, "Sample": 136, "Eye": 56}
 NAN = math.nan
@@ -178,7 +178,7 @@ def test_the_tables_alone_read_the_golden_files(name):
             got = [struct.unpack_from("<" + CODES[kind], data, at)[0] for at in ats]
             assert len(got) == len(wanted) and all(map(same, got, wanted)), (number, field, got, wanted)
             read += 1
-    assert read == len(samples) * (8 + 6 + 2 * 13)
+    assert read == len(samples) * (9 + 6 + 2 * 13)
 
 
 #: A value each field may take beside `one_good`'s others. The rest of the fields take their own plus 1.
@@ -207,7 +207,7 @@ def test_each_field_sits_at_its_documented_offset():
             assert struct.unpack_from("<" + CODES[kind], after, at) == (new,), (name, place)
             assert value(live.unpack(after), name) == whole, (name, place)
             seen.add((name, place))
-    assert len(seen) == 11 + 6 + 2 * 14
+    assert len(seen) == 12 + 6 + 2 * 14
 
 
 @pytest.mark.parametrize("eye", ["left", "right"])

@@ -82,8 +82,8 @@ set_target_properties(xeyes_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 
 add_library(xeyes
   src/camera.cpp src/camera_file.cpp src/camera_push.cpp src/camera_sim.cpp src/clock.cpp src/control.cpp src/copy.cpp src/finder.cpp src/kept.cpp
-  src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_again.cpp
-  src/record_files.cpp src/restarter.cpp src/send.cpp
+  src/eye_box.cpp src/lab_clock.cpp src/lamp.cpp src/live.cpp src/motors.cpp src/packed.cpp src/pair.cpp src/preview.cpp src/record.cpp src/record_again.cpp
+  src/record_files.cpp src/restarter.cpp src/hardware.cpp src/send.cpp
   src/space.cpp src/storage_watch.cpp src/suggest.cpp src/toml_camera.cpp src/toml_setup.cpp src/track.cpp src/validity.cpp src/version.cpp)
 target_include_directories(xeyes PUBLIC include)
 find_package(Threads REQUIRED)
@@ -95,6 +95,18 @@ target_include_directories(xeyes SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/inclu
 target_compile_options(xeyes PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xeyes PRIVATE XEYES_VERSION="${PROJECT_VERSION}")
+# Which build this is, for the files (`program` in live.json): the commit at every build, and how it was built.
+add_custom_target(xeyes_commit COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/commit.inc
+                  -P ${CMAKE_SOURCE_DIR}/cmake/commit.cmake BYPRODUCTS ${CMAKE_BINARY_DIR}/commit.inc)
+add_dependencies(xeyes xeyes_commit)
+set(XEYES_SANITIZERS "")
+if(XEYES_SANITIZE)
+  set(XEYES_SANITIZERS "address,undefined")
+elseif(XEYES_SANITIZE_THREADS)
+  set(XEYES_SANITIZERS "thread")
+endif()
+set_source_files_properties(src/version.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR} COMPILE_DEFINITIONS
+  "XEYES_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\";XEYES_COMPILER=\"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\";XEYES_SANITIZERS=\"${XEYES_SANITIZERS}\"")
 
 add_executable(xeyes_find src/xeyes_find.cpp)
 set_target_properties(xeyes_find PROPERTIES OUTPUT_NAME xeyes-find)
@@ -145,7 +157,7 @@ if(BUILD_TESTING)
 
   add_executable(xeyes_tests
     tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
-    tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
+    tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp tests/cpp/hardware_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
     tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/recordings_test.cpp tests/cpp/restarter_test.cpp tests/cpp/send_test.cpp
     tests/cpp/sessions_test.cpp tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")

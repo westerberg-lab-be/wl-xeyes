@@ -30,17 +30,17 @@ its camera must have the recording's size, rate and µm per pixel.
 program leaves keeps that name, is no result, and may be removed by hand; its number is not used again. Each re-read makes a new
 folder, and none is ever changed. **Nothing that was recorded is opened for anything but reading.**
 
-## `rows.bin`, 440 bytes a row
+## `rows.bin`, 448 bytes a row
 
-Row *n* belongs to row *n* of `live.bin`. The first 432 bytes are a row of `live.bin` **with the same columns**, so whatever reads one reads the
+Row *n* belongs to row *n* of `live.bin`. The first 440 bytes are a row of `live.bin` **with the same columns**, so whatever reads one reads the
 other: what was read again stands in its place, and everything else (the pulse, every time, the barcode) is copied. In `improved.json`
 the meaning of a copied column begins with "as in live.bin". Then:
 
 | Offset | Type | Column | Meaning |
 |---|---|---|---|
-| 432 | u8 | `left_source` | what the left eye's numbers were read from |
-| 433 | u8 | `right_source` | the same for the right eye |
-| 434 | u8 × 6 | `more_reserved` | 0 |
+| 440 | u8 | `left_source` | what the left eye's numbers were read from |
+| 441 | u8 | `right_source` | the same for the right eye |
+| 442 | u8 × 6 | `more_reserved` | 0 |
 
 **Sources:** 0 nothing: no image came, or none was kept; 1 video: the whole image, as live; 2 patches.
 

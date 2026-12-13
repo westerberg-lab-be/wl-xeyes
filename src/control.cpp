@@ -77,18 +77,21 @@ struct Control::Work {
           StorageWatch::Options{parts.storage_root, setup.space.look_s, parts.limits.free_bytes, parts.limits.at_thread_start});
     }
     if (was) take_up_lamp();
-    if (parts.record && !was) {  // after a restart, what was open then
+    tracker = made(setup);
+    heat_gate->to(tracker.get());
+    if (parts.record && !was) {  // after a restart, what was open then. Told what the cameras are, and recorded from the first image
       Recording made = begin(*parts.record, parts.keep);
+      tracker->record_from_start(made.recorder.get());
       rig_to(made.recorder.get());
       recording = std::move(made);
     }
-    tracker = made(setup);
     tracker->start();
     snapshot();
     if (was) take_up_session();
     keep();
   }
   ~Work() {
+    heat_gate->to(nullptr);  // the recorder's thread may still ask, after the tracker is gone
     if (thinking.joinable()) thinking.join();
     if (preview) preview->collect_no_more();
   }
@@ -131,7 +134,7 @@ struct Control::Work {
       const Places& places = open ? recording->places : owed->places;
       const bool full = open ? std::string_view(recording->video()) == "full" : owed->keep == Keep::full;
       all["session"] = {{"folder", places.session}, {"under", places.storage_path}, {"session", places.session_id}, {"animal", places.animal},
-                        {"video", full ? "full" : "condensed"}};
+                        {"viewing", places.viewing}, {"video", full ? "full" : "condensed"}};
     } else {
       all["session"] = nullptr;
     }
@@ -190,7 +193,7 @@ struct Control::Work {
     if (!open.is_object()) return;
     Places places;
     places.session = open.value("folder", ""), places.storage_path = open.value("under", "");
-    places.session_id = open.value("session", ""), places.animal = open.value("animal", "");
+    places.session_id = open.value("session", ""), places.animal = open.value("animal", ""), places.viewing = open.value("viewing", "");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     owed = Owed{places, open.value("video", "") == "full" ? Keep::full : Keep::condensed, "the drive that video goes to does not answer", 0};
     if (drive && drive->answers(1s)) try_to_go_on();
@@ -397,11 +400,12 @@ struct Control::Work {
     made.places.number = next_recording(places);
     if (drive) drive->recording_to(places.storage_path + "/" + std::to_string(made.places.number));  // before it has files that could be counted
     try {
-      made.recorder = std::make_unique<Recorder>(made.places, setup, keep, parts.limits, clock);
+      made.recorder = std::make_unique<Recorder>(made.places, setup, keep, parts.limits, clock, nullptr, hardware_now());
     } catch (...) {
       if (drive) drive->recording_to("");
       throw;
     }
+    moved.clear();  // told in this recording's first lines
     ++begun;
     made.condensed = keep == Keep::condensed;
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
@@ -822,6 +826,16 @@ struct Control::Work {
     return out;
   }
 
+  /// What the cameras, the eye box and this PC say of themselves, for a recording that begins now.
+  Hardware hardware_now() const {
+    Hardware out;
+    for (std::size_t k = 0; k < 2; ++k) out.cameras[k] = tracker->report(k == 0 ? Eye::left : Eye::right);
+    out.heat = [gate = heat_gate](Eye eye) { return gate->heat(eye); };
+    out.box = parts.box;
+    out.moved = moved;
+    return out;
+  }
+
   Json do_open(Asked& asked) {
     Places places;
     const std::string who = asked.who();
@@ -832,6 +846,12 @@ struct Control::Work {
     places.session = asked.text("folder", 1000);
     if (const Json* const under = asked.maybe("under")) places.storage_path = Asked::text(*under, "under", 400);
     else places.storage_path = places.session_id;
+    if (const Json* const viewing = asked.maybe("viewing")) {
+      places.viewing = Asked::text(*viewing, "viewing", 10);
+      if (places.viewing != "both" && places.viewing != "left" && places.viewing != "right") {
+        throw No("viewing is \"both\", \"left\" or \"right\": the eyes that see the screen, not " + in_quotes(places.viewing));
+      }
+    }
     const Json* const video = asked.maybe("video");
     const Keep keep = video ? kept(*video) : Keep::full;
     asked.nothing_else();
@@ -851,6 +871,9 @@ struct Control::Work {
 
   Json do_close(Asked& asked) {
     const std::string who = asked.who();
+    const Json* const over = asked.maybe("over");
+    if (over && !over->is_boolean()) throw No("over is not true or false");
+    const bool session_over = over && over->get<bool>();
     asked.nothing_else();
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
       owed.reset();
@@ -859,6 +882,8 @@ struct Control::Work {
     tell_what_is_wrong();
     const std::uint64_t until = close();
     recording->recorder->event({.event = "closed_by", .who = who});
+    // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE.
+    if (session_over) recording->recorder->event({.event = "session_over", .who = who});
     return {{"recording", recording->places.number}, {"until", until}};
   }
 
@@ -903,6 +928,7 @@ struct Control::Work {
     } catch (const std::exception& e) {
       throw No(e.what());
     }
+    heat_gate->to(nullptr);
     tracker.reset();  // a real camera has one owner at a time
     if (parts.kept) parts.kept->signs().sent_ns = 0;  // and until its first sample, the next is not silent
     std::string why;
@@ -914,6 +940,7 @@ struct Control::Work {
       tracker = made(setup);
       tracker->start();
     }
+    heat_gate->to(tracker.get());
     past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};
     snapshot();
     if (!why.empty()) throw No("the cameras did not start at that speed, and go on at the old one: " + why);
@@ -936,7 +963,7 @@ struct Control::Work {
   }
 
   Json do_move(Asked& asked) {
-    asked.who();
+    const std::string who = asked.who();
     const std::string slide = asked.text("slide", 20);
     const std::int64_t um = asked.whole("um");
     const Json* const there = asked.maybe("person_at_rig");
@@ -946,6 +973,7 @@ struct Control::Work {
     if (!slides.contains(slide)) throw No("no slide is called " + in_quotes(slide));
     const auto far = static_cast<std::int32_t>(std::clamp<std::int64_t>(um, -kFarthestMoveUm - 1, kFarthestMoveUm + 1));
     if (const std::string why = ask_to_move(motors, {slides.at(slide), far}, recording.has_value(), there && there->get<bool>()); !why.empty()) throw No(why);
+    moved.push_back({slide, um, who, lab_time(clock)(clock.now()).ns});  // for the next recording's first lines
     return {{"slide", slide}, {"um", um}};
   }
 
@@ -1241,6 +1269,21 @@ struct Control::Work {
 
   std::optional<Recording> recording;  // before the tracker, whose threads write to it
   std::unique_ptr<Tracker> tracker;
+  /// Whom a recorder's thread asks how warm the cameras are: the tracker of the moment, or nobody while there is none.
+  struct HeatGate {
+    std::mutex mutex;  // between the console's thread and a recorder's, never the path's
+    const Tracker* tracker = nullptr;
+    void to(const Tracker* now) {
+      const std::lock_guard hold(mutex);
+      tracker = now;
+    }
+    std::optional<CameraHeat> heat(Eye eye) {
+      const std::lock_guard hold(mutex);
+      return tracker ? tracker->heat(eye) : std::nullopt;
+    }
+  };
+  const std::shared_ptr<HeatGate> heat_gate = std::make_shared<HeatGate>();
+  std::vector<Hardware::Moved> moved;  // since the last recording began
   Json last = nullptr;
   std::uint64_t begun = 0;
   bool whole = true;  // every recording so far ended in order

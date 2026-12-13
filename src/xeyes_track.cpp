@@ -41,7 +41,8 @@ using xeyes::Eye;
 
 constexpr const char* kUsage =
     "xeyes-track --left CAM --right CAM --settings FILE --to HOST:PORT [--time HOST:PORT] [--clock real|stepped]\n"
-    "            [--storage NAME=ROOT] [--record FOLDER --under PATH [--session ID] [--animal ID] [--video full|condensed]]\n"
+    "            [--storage NAME=ROOT] [--record FOLDER --under PATH [--session ID] [--animal ID] [--viewing EYES]\n"
+    "             [--video full|condensed]]\n"
     "            [--control HOST:PORT [--pictures HOST:PORT] [--lamp simulated]\n"
     "             [--lost-over SECONDS]]\n"
     "\n"
@@ -62,6 +63,7 @@ constexpr const char* kUsage =
     "--under      this session's own folder in ROOT, outside the session's folder\n"
     "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
     "--animal\n"
+    "--viewing    both, left or right: the eyes that see the screen, where a filter covers the other. Left out, not stated\n"
     "--video      how much video is kept; full if left out\n"
     "\n"
     "--control    where it answers the console (docs/contracts/control.md), which can then open and close sessions itself,\n"
@@ -127,9 +129,9 @@ std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const
 
 /// The camera's numbers, with the way here that this source has.
 xeyes::CameraFacts facts_of(const std::string& given, xeyes::CameraFacts facts) {
-  // These two hand an image over as its exposure starts, whatever the real camera takes.
-  const std::int64_t at_once = -std::llround(facts.exposure_ms * 1e6);
-  if (given.starts_with("sim:") || given.starts_with("file:")) facts.image_delay = {at_once, at_once};
+  // These two hand an image over the moment its exposure ends, whatever a real camera takes. Never sooner: an image cannot
+  // come before its exposure is over, and a way here that said so would put every middle after its arrival (pitfall P46).
+  if (given.starts_with("sim:") || given.starts_with("file:")) facts.image_delay = xeyes::ImageDelay{0, 0};
   return facts;
 }
 
@@ -244,20 +246,22 @@ std::optional<std::pair<std::string, std::string>> storage(const std::map<std::s
 std::optional<xeyes::Places> places(const std::map<std::string, std::string>& given) {
   const auto is = [&](const char* name) { return given.contains(name) ? given.at(name) : std::string(); };
   if (!given.contains("--record")) {
-    for (const char* const name : {"--under", "--video", "--session", "--animal"}) {
+    for (const char* const name : {"--under", "--video", "--session", "--animal", "--viewing"}) {
       if (given.contains(name)) throw std::invalid_argument(std::string(name) + " is for --record");
     }
     if (given.contains("--storage") && !given.contains("--control")) throw std::invalid_argument("--storage is for --record or --control");
     return std::nullopt;
   }
   const auto [name, root] = storage(given).value_or(std::pair<std::string, std::string>{});
-  return xeyes::Places{is("--record"), name, root, is("--under"), is("--session"), is("--animal")};
+  const std::string viewing = is("--viewing");
+  if (!viewing.empty() && viewing != "both" && viewing != "left" && viewing != "right") throw std::invalid_argument("--viewing is both, left or right");
+  return xeyes::Places{is("--record"), name, root, is("--under"), is("--session"), is("--animal"), viewing};
 }
 
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given{{"--clock", "real"}};
   const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video",
-                                    "--session", "--animal", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by"};
+                                    "--session", "--animal", "--viewing", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by"};
   for (std::size_t k = 1; k < args.size(); k += 2) {
     const std::string name = args[k];
     if (!names.contains(name) || k + 1 == args.size()) {
@@ -311,6 +315,7 @@ int run(std::span<char*> args) {
     header.version = version();
     header.setup = with.setup;
     header.settings = with.number;
+    header.optical_setup = xeyes::optical_setup(with);
     header.rate_hz = rate_hz <= 0xFFFF ? static_cast<std::uint16_t>(std::lround(rate_hz)) : 0;
     std::array<xeyes::TrackedEye, 2> eyes;
     for (std::size_t k = 0; k < 2; ++k) {
@@ -329,6 +334,10 @@ int run(std::span<char*> args) {
   parts.kept = kept ? &*kept : nullptr;
   parts.rig = rig.get();
   parts.lamp = lamp.get();
+  // Simulated cameras are triggered by a simulated eye box; of any other, nothing is known here.
+  std::unique_ptr<xeyes::EyeBox> box;
+  if (given["--left"].starts_with("sim:") && given["--right"].starts_with("sim:")) box = std::make_unique<xeyes::SimEyeBox>();
+  parts.box = box.get();
   parts.record = places(given);
   parts.keep = condensed ? xeyes::Keep::condensed : xeyes::Keep::full;
   if (const auto where = storage(given)) std::tie(parts.storage_name, parts.storage_root) = *where;

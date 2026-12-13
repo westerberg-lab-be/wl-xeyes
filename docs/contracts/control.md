@@ -42,8 +42,8 @@ A request is one msgpack map, and so is its answer:
 |---|---|---|---|
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
-| `open` | `who`, `session`, `animal`, `folder`; `under`, `video` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
-| `close` | `who` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
+| `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
 | `restart` | `who` | | By an `xeyes-track` that runs by itself. [What it does](faults.md#restart) |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
@@ -62,6 +62,8 @@ A request is one msgpack map, and so is its answer:
 `folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
 there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
 under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; full if left out.
+`viewing` is "both", "left" or "right": the eyes that see the screen, where a filter put by hand covers the other. It goes into the files
+(`live.json`'s `viewing`), and is null there if left out; a restarted program keeps it.
 
 `recording` is which of the session's recordings this is: 1, and after `close` the same session may be opened again, which gives the next number.
 Each has a folder of its own, `xeyes/1/`, `xeyes/2/`. `from` is the first pulse
@@ -70,6 +72,10 @@ copy to the lab's storage has the folder for itself, say, or when the drive is f
 
 The recorder itself lets video go as the drive fills ([the steps](xeyes-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
 in `state` is what is kept now, whoever decided it: "full", "condensed" or "stopped".
+
+**`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
+the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xeyes-files.md`). Left out or false, another
+`open` of the same session may follow. What the copy tool does with a session that never says so is Task 12b's to settle.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.

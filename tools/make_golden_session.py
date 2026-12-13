@@ -48,6 +48,45 @@ KILLED = {"rate_hz": 500, "killed_ms": 900, "recordings": [
     {"first_pulse": 5000, "starts_ms": 0, "seconds": 1.0}, {"first_pulse": 0, "starts_ms": 2500, "seconds": 0.8}]}
 KILLED_SIZE, KILLED_PATCHES = (280, 280), 20
 BARCODES = [{"starts_ms": 500, "value": 305419896}, {"starts_ms": 1500, "value": 305419897}]
+#: What the recordings are told of the hardware, none of it real.
+HARDWARE = {
+    "cameras": "the simulation's model of a camera: what it says of itself, and its sensor's warmth from 30 C toward 40 C after power-on",
+    "eye_box": "the simulation's: its pulse count is the images', and both exposures start together",
+    "pc": "says nothing of its warmth, so the files have no pc_temperature line",
+    "optics": "made up, in the settings' file",
+}
+#: What a person would write of the optics and the lamp in the settings' file: made up, no real lens, lamp or reading.
+OPTICS = """barcode_protocol = "wl-sync's barcode frame (an example)"
+[left.optics]
+camera = "example-left"
+lens = "an example lens"
+focal_mm = 50
+f_number = 8
+filter = "an example 850 nm band-pass"
+um_per_px = 30.5
+um_per_px_measured = "an example: a printed grid at the eye, made up"
+camera_below_deg = 35
+camera_distance_mm = 300
+mirrored = false
+[right.optics]
+camera = "example-right"
+lens = "an example lens"
+focal_mm = 50
+f_number = 8
+filter = "an example 850 nm band-pass"
+um_per_px = 30.25
+um_per_px_measured = "an example: a printed grid at the eye, made up"
+camera_below_deg = 35
+camera_distance_mm = 300
+mirrored = false
+[lamp]
+led = "an example 850 nm LED"
+nd_od = 0.5
+cap_ma = 1000
+meter_w_m2 = 88
+meter_read = "an example, made up: no meter has been read"
+below_deg = 25
+"""
 
 
 def line(ms: float) -> bool:
@@ -61,11 +100,11 @@ def line(ms: float) -> bool:
     return False
 
 
-def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig: list[int], dies: bool = False) -> None:
+def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig: list[int], dies: bool = False, restarts: int = 0) -> None:
     run = subprocess.run([
         program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, GOLDEN / name / "xeyes", "example",
         GOLDEN / "storage", name, str(VIDEO_IMAGES[name] - 1), str(patches), folder / "messages", str(LAB_CLOCK[name]["synchronized_until_ms"]), str(kill),
-        *map(str, rig)])
+        str(restarts), *map(str, rig)])
     if run.returncode != (-signal.SIGKILL if dies else 0):
         raise SystemExit(f"{name}: the recorder ended with {run.returncode}")
 
@@ -73,7 +112,7 @@ def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig
 def main() -> None:
     shutil.rmtree(GOLDEN, ignore_errors=True)
     (GOLDEN / "storage").mkdir(parents=True)
-    read_at = "barcode_bit = 0\nbarcode_inverted = false\nbarcode_read_at_ns = 0\nbarcode_read_at_error_ns = 1000\n"
+    read_at = "barcode_bit = 0\nbarcode_inverted = false\nbarcode_read_at_ns = 0\nbarcode_read_at_error_ns = 1000\n" + OPTICS
     asked = [RIG["asked_every_ms"], RIG["answers_from_ms"]]
     for rate in (1000, 500):
         with tempfile.TemporaryDirectory() as made:
@@ -93,9 +132,9 @@ def main() -> None:
                 sessions.draw(folder / f"{eye.name.lower()}.ximg", eye, round(one["seconds"] * rate), first_pulse=one["first_pulse"], rate_hz=rate,
                               line=lambda ms: False, starts_ms=one["starts_ms"], size=KILLED_SIZE)
             settings = sessions.settings_file(folder, sessions.camera_file(folder, *KILLED_SIZE, rate_hz=rate), read_at)
-            record(folder, settings, "killed", KILLED_PATCHES, KILLED["killed_ms"] * rate // 1000 if dies else 0, asked, dies)
+            record(folder, settings, "killed", KILLED_PATCHES, KILLED["killed_ms"] * rate // 1000 if dies else 0, asked, dies, number - 1)
     what = {"seconds": SECONDS, "first_pulse": FIRST_PULSE, "video_images": VIDEO_IMAGES, "patches_ms": PATCHES_MS,
-            "eyes": EYES, "barcodes": BARCODES, "rig": RIG, "lab_clock": LAB_CLOCK, "killed": KILLED}
+            "eyes": EYES, "barcodes": BARCODES, "rig": RIG, "lab_clock": LAB_CLOCK, "killed": KILLED, "hardware": HARDWARE}
     (GOLDEN / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
 
 

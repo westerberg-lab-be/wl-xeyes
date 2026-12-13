@@ -34,6 +34,8 @@ class Feed {
         pixels_(static_cast<std::size_t>(wide * high)) {}
 
   Recorder::Counting counting{0, 1};
+  /// The flags of the samples from now on: arrivals unless a test says otherwise.
+  std::uint8_t flags = live::kArrivalTime;
   /// The pulse count starts over, or only the run number changes and the pulses go on.
   void start_over(std::uint32_t run) { counting = {counting.start + 1, run}, last_.reset(); }
   void another_clock(std::uint32_t run) { counting.run = run; }
@@ -47,7 +49,7 @@ class Feed {
     const std::int64_t at = 2'000'000'000 + static_cast<std::int64_t>(count_++) * period_ns_;
     clock_.wait_until(at);
     live::Sample sample;
-    sample.pulse = pulse, sample.mid_ns = at, sample.flags = live::kArrivalTime, sample.barcode = live::Barcode::high;
+    sample.pulse = pulse, sample.mid_ns = at, sample.flags = flags, sample.barcode = live::Barcode::high;
     if (last_) sample.gap = static_cast<std::uint16_t>(pulse - *last_ - 1);
     bool any = false;
     const std::array<char, 2> eyes{left, right};

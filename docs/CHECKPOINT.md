@@ -65,6 +65,13 @@ nothing has been measured.**
   (`docs/contracts/improved.md`, read by `wl_xeyes/improved.py`). Nothing recorded is touched. `python -m wl_xeyes.compare` is the design's §8: four tests, each pass, fail
   or not enough, as a page and as JSON. What each does, what the two labelers do and what OpenIris's operator hands over: `docs/contracts/comparing.md`. **It has seen
   simulated pairs only**, and nobody can label yet (XY-033). Whoever works on it keeps the strictest clean-room limits: they judge the two programs.
+- **Task 12a is built: what only a running session can write down**, before version 1 (the completeness review of 2026-12-13; the PI: every
+  lost-forever gap goes in). `live.json` now says what each camera said of itself (`camera_read`), the program's commit, build and libraries, each eye's
+  optics and the lamp as the settings' file states them, the **`optical_setup` id** (also in every live sample, at byte 36), which eyes see the screen
+  (`viewing`), and the eye box; a row is 440 bytes, with the eye box's pulse and how far apart the two exposures began; `lab_error_ns` is filled; the
+  events add temperatures, the eye box's counts, slides moved and `session_over` (`close` with `over`). All of it is the simulation's or nothing until
+  real hardware is there: `include/xeyes/hardware.hpp`, `eye_box.hpp`. The goldens were made again, and their middles, 0.475 ms after their arrivals
+  before (pitfall P46), are right. The words that meant two things are settled in `xeyes-files.md`. What it left: XY-039 to XY-051.
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -81,17 +88,21 @@ nothing has been measured.**
 - **Races:** `cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON`, then `xeyes_tests`. The full check does it.
 - **`pytest -q` leaves out tests marked `long`**: the finder's and the joining's whole statistical runs. The full
   check adds them: `pytest -q -m "long or not long"`. Three tests fail at times on a very busy machine and pass alone:
-  `test_every_command_has_a_golden_pair`, `test_the_room_on_the_drive_is_told` (both `test_control.py`) and `AtOnePulse.two_threads_agree_on_every_pulse`.
+  `test_every_command_has_a_golden_pair`, `test_the_room_on_the_drive_is_told` (both `test_control.py`) and `AtOnePulse.two_threads_agree_on_every_pulse`;
+  and `Tracker.one_wrong_count_does_not_cost_the_other_eye_for_good` in the full ctest beside another build (XY-051).
+- **In a worktree, put it first on `PYTHONPATH`**: the venv's `wl_xeyes` is the main checkout's, and the tools that tests run in a process of their
+  own would import that one.
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
 - **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have
-  answered, and wl-xpreproc is to be told what Tasks 6, 8, 11 and 12 built (the last four parts of its file); wl-xcon's five parts and wl-stack's
+  answered, and wl-xpreproc is to be told what Tasks 6, 8, 11, 12 and 12a built (the last five parts of its file); wl-xcon's six parts and wl-stack's
   have not been sent yet.
 
 ## What is next
 
-**Task 13, the stage 0 gate** (`tools/stage0.py`), then the full check, the whole-build review and the merge ask. Tasks 1 to 12 are merged
-into `build-1`. Before the gate, the camera requirements study of 2026-12-13 goes into the backlog and the design (from XY-036): the lens's
+**Task 12b**: the copy tool writes the session's DONE (with BLAKE3 sums, once wl-xcon's `session_over` is there and every recording is whole on the
+lab's storage), the images' bit depth and what condensed video keeps; then **Task 13, the stage 0 gate** (`tools/stage0.py`), the full check, the
+whole-build review and the merge ask. Tasks 1 to 12 are merged into `build-1`; 12a is on its branch, `build-1-task-12a`. Before the gate, the camera requirements study of 2026-12-13 goes into the backlog and the design (from XY-036): the lens's
 wobble after a saccade against fine gaze at a saccade's start and landing, P1's fit when it is saturated, and the camera's new musts.
 The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and changes
 nothing of Tasks 2, 3 and 12.
@@ -109,14 +120,13 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    last section has the choices. It holds up Task 7's two-PC records (XY-023) and Task 8's long run (XY-028), which writes 29 TB to a drive.
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
-4. **Who writes wl-xpreproc's DONE for `xeyes`.** It proposes the tool that copies to the lab's storage, with BLAKE3 sums (`docs/asks/wl-xpreproc.md`, the last part).
-5. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
-6. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. New in it since Task 11: after a
+4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
+5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. New in it since Task 11: after a
    restart the program itself asks the lamp for the level a person had set, or for 0.
-7. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xeyes_run.cpp`,
+6. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xeyes_run.cpp`,
    `docs/contracts/faults.md`); wl-xcon's is asked for (`docs/asks/wl-xcon.md`, part 5), with one question in it: does a session that has waited for long end by itself?
-8. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
+7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"
    read as the pupil's middle covered.
-9. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+8. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

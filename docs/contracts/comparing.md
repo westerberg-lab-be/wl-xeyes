@@ -26,7 +26,12 @@ python -m wl_xeyes.compare report --ours ours.csv --theirs theirs.csv --labels f
 
 The names (`one`, `two`) are the sessions' names in every file below. The command ends with 0 for a pass, 1 for any other answer and 2 if it could not be worked out.
 
-**An image's number** is the count of the recording's camera pulses, from 0. `images.csv` (`session,eye,place,image,file`) gives it for each image of
+**Whose video.** Ours records and OpenIris reads our video: every image then has its recording, pulse, camera time and barcode. The design's
+other way, OpenIris recording and ours reading its video, gives images with none of those, and nothing here takes them; whether it is needed at
+all is XY-012's to find out, and until then that way is dropped.
+
+**An image's number** is its row's place in the recording, from 0, as `files.open(…).position()` gives it: pulses from the first, counted on
+across a start-over of the pulse count, so a number is never used twice in a recording. `images.csv` (`session,eye,place,image,file`) gives it for each image of
 each eye's video, in the video's order: `place` counts the images of that eye from 0 through all its files. A number of −1 is an image that
 belongs to no sample: leave it out.
 

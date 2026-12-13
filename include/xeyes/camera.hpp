@@ -81,6 +81,51 @@ struct CameraFacts {
   bool operator==(const CameraFacts&) const = default;
 };
 
+/// **What a camera says of itself**, read back from it once it is open: for the files (`camera_read` in the recording's description,
+/// `docs/contracts/xeyes-files.md`). **Never copied from its toml file**, which says what it should be. Each is nothing where the
+/// camera does not say. A simulated camera answers from its own model.
+struct CameraReport {
+  /// How it was read: "from the camera", "from the simulation's model", or why nothing is known.
+  std::string read;
+  std::optional<std::string> maker, model, serial, firmware;
+  std::optional<std::string> gain_mode;  ///< gain and conversion gain as set, in the maker's words
+  std::optional<double> gain_db, black_level;
+  std::optional<std::string> pixel_format;
+  std::optional<std::int64_t> bits;
+  /// Where the image lies on the sensor: column and row of its first pixel, its width and height.
+  std::optional<std::array<std::int64_t, 4>> roi;
+  std::optional<std::array<std::int64_t, 2>> binning;
+  std::optional<bool> flip_x, flip_y;
+  std::optional<std::string> trigger_source, trigger_edge;
+  std::optional<std::int64_t> trigger_delay_ns;
+  std::optional<std::string> exposure_mode;
+  /// Pixel repair, and every other correction the camera makes by itself: on or off, and the pixels it repairs.
+  std::optional<bool> pixel_repair;
+  std::optional<std::vector<std::array<std::int64_t, 2>>> repaired_pixels;
+  std::optional<std::string> corrections;
+  /// Its lines: which input bit is the barcode, what its exposure output does, and whether it is the one that feeds the sync box.
+  std::optional<std::int64_t> barcode_bit;
+  std::optional<std::string> exposure_out;
+  std::optional<bool> feeds_sync_box;
+  /// What moment its time stamp marks, as the camera has it, and how far off that may be. **`ImageHeader::camera_ns` is always the
+  /// start of the exposure:** a back end whose camera stamps another moment moves it there, and says so here.
+  std::optional<std::string> time_stamp_marks;
+  std::optional<std::int64_t> time_stamp_error_ns;
+  /// Every other feature it has, by its own name and as text: the whole tree, where a camera gives one.
+  std::vector<std::pair<std::string, std::string>> features;
+};
+
+/// How warm a camera is now, as it says. Nothing where it does not say.
+struct CameraHeat {
+  std::optional<double> sensor_c, board_c;
+  std::optional<double> powered_s;  ///< since it was switched on
+};
+
+/// What the simulation's model says of a camera of these numbers, and how warm it is after so long: what `SimCamera` answers, and
+/// what a recording of simulated pictures is told (the golden sessions').
+CameraReport simulated_report(const CameraFacts& facts);
+CameraHeat simulated_heat(double powered_s) noexcept;
+
 /// What stops a camera from being set up. Once armed, a camera throws nothing.
 struct CameraError : std::runtime_error {
   using std::runtime_error::runtime_error;
@@ -158,6 +203,12 @@ class Camera {
   /// Always allowed. `next` says `Ended` after it.
   void stop() noexcept;
 
+  /// What the camera says of itself, from the thread that owns it. Ask once it is open; one that can say nothing before says so.
+  virtual CameraReport report() const { return {.read = "this kind of camera says nothing of itself"}; }
+  /// How warm it is now. **From any thread**, at most once a second, while it runs: a back end makes that safe. Nothing: it
+  /// does not say.
+  virtual std::optional<CameraHeat> heat() const noexcept { return std::nullopt; }
+
  protected:
   /// Throws `CameraError` for an image size or a number of bits that a record cannot carry.
   explicit Camera(CameraFacts facts);
@@ -201,13 +252,19 @@ struct Faults {
   bool delays(std::uint64_t frame) const noexcept;
 };
 
-/// Goes round and round `images`, drawn beforehand. Frame k is ready k / `rate_hz` after `arm`, and
-/// waits for whoever is slow. Its pulse is its frame number and its camera's clock starts at 0 with
-/// `arm`. `rate_hz` and `exposure_ms` may be set until then.
+/// Goes round and round `images`, drawn beforehand. Frame k is ready k / `rate_hz` after `arm`, the moment its exposure ends (its
+/// `image_delay` is 0): the first exposure began one exposure before `arm`. It waits for whoever is slow. Its pulse is its frame number and its camera's clock starts at 0 with
+/// that first exposure. `rate_hz` and `exposure_ms` may be set until then.
 class SimCamera final : public Camera {
  public:
   SimCamera(CameraFacts facts, std::vector<std::vector<std::uint8_t>> images, double rate_hz,
             Faults faults = {}, Clock& clock = real_clock());
+
+  /// From its model: the whole sensor, nothing flipped, nothing repaired, its time stamp at the exposure's start.
+  CameraReport report() const override;
+  /// Its sensor warms from 30 °C toward 40 °C, by a tenth of the way each minute, from when it was made (ASSUMED, a model). It has
+  /// no board to tell of.
+  std::optional<CameraHeat> heat() const noexcept override;
 
  private:
   void do_open() override {}
@@ -219,6 +276,7 @@ class SimCamera final : public Camera {
   const std::vector<std::vector<std::uint8_t>> images_;
   const Faults faults_;
   Clock& clock_;
+  const std::int64_t made_ns_;
   std::int64_t start_ = 0;
   std::int64_t last_ready_ = 0;
   std::uint64_t frame_ = 0;  // the next one
@@ -246,6 +304,8 @@ class FileCamera final : public Camera {
  public:
   FileCamera(std::string path, bool paced, CameraFacts facts, Clock& clock = real_clock());
 
+  CameraReport report() const override { return {.read = "a video file: it does not say which camera made it, or how that was set"}; }
+
  private:
   void do_open() override;
   void do_arm() override;
@@ -269,6 +329,8 @@ class PushCamera final : public Camera {
  public:
   PushCamera(std::string path, CameraFacts facts);
   ~PushCamera() override { do_stop(); }
+
+  CameraReport report() const override { return {.read = "images pushed by another program: it does not say which camera made them"}; }
 
  private:
   void do_open() override;
