@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <cstdint>
 #include <thread>
 #include <vector>
 
@@ -59,18 +61,29 @@ TEST(AtOnePulse, two_threads_agree_on_every_pulse) {
   std::atomic<std::uint16_t> over[2] = {0, 0};
   std::vector<std::uint16_t> said[2] = {std::vector<std::uint16_t>(kPulses), std::vector<std::uint16_t>(kPulses)};
   std::vector<std::uint64_t> from;
+  // Every so many pulses both threads wait until a change has been made since they got there. Between those gates they race as
+  // they will. Without them a busy machine could leave this thread so little time that the cameras' threads had passed every pulse
+  // before it made a change or two, and the test showed nothing (in a container with every core busy, 15 runs in 20).
+  constexpr std::uint64_t kStretch = 20'000;
+  std::atomic<std::uint64_t> arrived[2] = {0, 0}, released{0};
   {
     std::vector<std::jthread> threads;
     for (int k = 0; k < 2; ++k) {
       threads.emplace_back([&, k] {
         for (std::uint64_t pulse = 0; pulse < kPulses; ++pulse) {
+          if (pulse > 0 && pulse % kStretch == 0) {
+            arrived[k].store(pulse / kStretch, std::memory_order_release);
+            while (released.load(std::memory_order_acquire) < pulse / kStretch) std::this_thread::yield();
+          }
           said[k][pulse] = at.pass(pulse);
           over[k].store(said[k][pulse], std::memory_order_release);
         }
       });
     }
-    while (at.newest() + 1'000 < kPulses) {
+    for (std::uint64_t gate = 1; at.newest() + 1'000 < kPulses;) {
       if (over[0] == at.changes() && over[1] == at.changes()) from.push_back(*at.change(0));
+      // Both wait at the gate, and a change was made after their last pulse: it is one they have not yet passed.
+      if (arrived[0] >= gate && arrived[1] >= gate && (over[0] != at.changes() || over[1] != at.changes())) released.store(gate++, std::memory_order_release);
     }
   }
   std::size_t wrong = 0;
@@ -83,7 +96,7 @@ TEST(AtOnePulse, two_threads_agree_on_every_pulse) {
   }
   // An image a whole change behind the other eye's cannot happen here: no change is made before both went over.
   EXPECT_EQ(wrong, 0U);
-  EXPECT_GT(from.size(), 3U);
+  EXPECT_GE(from.size(), kPulses / kStretch - 1) << "a change at every gate";
 }
 
 }  // namespace

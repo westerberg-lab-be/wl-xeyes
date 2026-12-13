@@ -301,11 +301,22 @@ def lamp_dim(folder: Path) -> None:
             state = console.state()
             return any("the left eye's bright reflection is at" in w and "Nothing here turns it up" in w for w in state["warnings"]) and state
 
+        def recorded(event: str, why: str = "") -> bool:
+            """Whether the recording has that line for the left eye yet, of its whole lines."""
+            hand.to(hand.at + 20)
+            lines = (folder / "dim" / "xeyes" / "1" / "events.jsonl").read_bytes().split(b"\n")[:-1]
+            return any((e := json.loads(line))["event"] == event and e.get("eye") == "left" and e.get("why", "").startswith(why) for line in lines)
+
         state = wait_for(warned)
         assert state["lamp_w_m2"] == 40 and state["running"] == "running"
+        # The console judges the window whenever it is asked; the recording, once a second. The light stays as it is until the recording
+        # has the change too: a slow machine (the sanitizers' build) shows a warning between two of the recording's looks, and a test that
+        # turned the light back at once left the recording nothing to see.
+        wait_for(lambda: recorded("lamp_dim", "the left eye's bright reflection is at"))
         # And it is over once the light is back.
         hand.images = bright
         wait_for(lambda: not warned())
+        wait_for(lambda: recorded("fault_over", "lamp_dim"))
         hand.to(hand.at + 20)
         console.do("close", who=WHO)
         hand.to(hand.at + 10)
