@@ -438,9 +438,10 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `opened_by`, `closed_by` | `who` | A person asked for it at the console |
 | `lamp_level` | `value`, W/m² at the eye | The lamp's level for the whole session. No such line: no lamp was asked |
 | `automatic` | `value` 1 or 0, `who` | Suggested settings are taken up between trials without asking, or no more |
-| `worse_since_change` | `why` | At least twice as many samples are lost since the settings changed. The ones before are offered |
+| `worse_since_change` | `why` | At least twice as many samples are lost since the settings changed. The ones before are offered. Again in the first lines of a recording begun while the offer stands |
+| `not_taken_up` | `why` in words | What a restart could not take up from before, as `state` says it: the settings, or the lamp's level. The first lines of every recording while it is shown ([faults.md](faults.md)) |
 | `restarted` | `why`, `value`: how many restarts, `who` if somebody asked for it | The first line of a recording that goes on with a session after its program stopped ([faults.md](faults.md)) |
-| `camera_lost`, `images_dropped`, `lamp_dim` | `eye`, `why` in words | A camera gave no more images; more than 1% of them did not come, over 10 s; P1 is less bright than 0.7 of what it was (`lamp_dim_part` in the settings' file). `lamp_dim` without an eye: neither shows P1 at all |
+| `camera_lost`, `images_dropped`, `lamp_dim` | `eye`, `why` in words | A camera gave no more images; more than 1% of them did not come, over 10 s; P1 is less bright than 0.7 of what it was (`lamp_dim_part` in the settings' file). `lamp_dim` without an eye: neither shows P1 at all. Judged at the once-a-second look and whenever the console's `state` is asked: **every warning shown is recorded** (PI, 2026-12-13), however briefly |
 | `cameras_apart` | `why` | The two cameras put one exposure at two times. Those rows have flag bit 0 off |
 | `fault_over` | `why`: which of the four above; `eye` | It is so no more. A fault that is there when the recording begins has its line then, and one that lasts to the end has no `fault_over` |
 | `camera_temperature` | `eye`, `sensor_c`, `board_c`, `powered_s` (since the camera was powered), each null where the camera does not say | At the opening, then every `temperature_every_s` of the settings' file (60 if left out, at least 1). A camera that says nothing has no line |

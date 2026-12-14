@@ -12,6 +12,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -50,10 +51,12 @@ struct Program {
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  /// `drive_gone`: from the start, as after a restart whose drive does not answer.
-  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false) {
+  /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says.
+  explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
+                   double window_s = 10) {
     gone = drive_gone;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
+    parts.window_s = window_s;
     parts.setup.space.look_s = 0.001;
     parts.make = [this](const Setup&, Tracker::Options options) {
       auto l = std::make_unique<HandCamera>(), r = std::make_unique<HandCamera>();
@@ -86,10 +89,11 @@ struct Program {
   }
   Json state() { return ask("state"); }
   /// So many pulses more, each with its sample.
-  void images(std::uint64_t more) {
+  void images(std::uint64_t more) { images(more, picture); }
+  void images(std::uint64_t more, const Picture& shown) {
     for (const std::uint64_t end = pulse + more; pulse < end;) {
       const std::int64_t arrived = 2'000'000'000 + static_cast<std::int64_t>(++pulse) * kMs;
-      left->give(pulse, arrived, picture), right->give(pulse, arrived, picture);
+      left->give(pulse, arrived, shown), right->give(pulse, arrived, shown);
       ASSERT_TRUE(cable.take(10));
     }
   }
@@ -375,6 +379,69 @@ bool says(const Json& answer, const std::string& words) {
     if (one.get<std::string>().find(words) != std::string::npos) return true;
   }
   return false;
+}
+
+/// Each eye's `lamp_dim` and `fault_over` lines, in their order.
+std::vector<std::pair<std::string, std::string>> lamp_lines(const std::vector<Json>& events) {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const Json& one : events) {
+    const std::string event = one["event"];
+    if (event == "lamp_dim" || (event == "fault_over" && one["why"] == "lamp_dim")) out.emplace_back(event, one.value("eye", ""));
+  }
+  return out;
+}
+
+/// **Every warning shown is recorded** (PI, 2026-12-13). The recording looks once a real second; here no look comes between the dim lamp
+/// that `state` shows and the light that is back. Only the console's `state` saw it, and the files have it, begun and over.
+TEST(Sessions, a_warning_shown_between_two_looks_is_recorded) {
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 1);
+  const auto look = [&] {  // the recording's own look comes at most once a real second, and only when the program is served
+    std::this_thread::sleep_for(1100ms);
+    program.control->serve(1ms);
+  };
+  program.images(50);
+  look();  // how bright P1 is, at this level
+  ASSERT_TRUE(program.open("dip")["ok"]);
+  program.images(50);
+  look();
+  look();  // the window now begins after the last bright image
+  ASSERT_FALSE(says(program.state(), "bright reflection")) << program.state();
+  program.images(40, eye(200, 170, 3500));  // P1 half as bright: the lamp is dimmer
+  const Json dim = program.state();
+  ASSERT_TRUE(says(dim, "the left eye's bright reflection is at")) << dim;
+  program.images(200);
+  const Json back = program.state();
+  ASSERT_FALSE(says(back, "bright reflection")) << back;
+  program.close();
+  using Line = std::pair<std::string, std::string>;
+  EXPECT_EQ(lamp_lines(program.events("dip")),
+            (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
+}
+
+/// What the console goes on showing after a restart, every recording has from its start: here, that what was kept could not be taken up.
+TEST(Restarted, what_was_not_taken_up_is_in_every_recording) {
+  Kept kept = Kept::made();
+  ASSERT_TRUE(kept.keep("no such thing"));
+  kept.starting({1, "it was killed", "", 1});
+  WatchedLamp lamp(kept);
+  Program program(&kept, &lamp);
+  std::vector<std::string> shown;
+  const Json state = program.state();
+  for (const Json& one : state["warnings"]) {
+    if (one.get<std::string>().find("restart") != std::string::npos) shown.push_back(one);
+  }
+  ASSERT_EQ(shown.size(), 2U) << state;
+  program.images(3);
+  for (const std::string name : {"a", "b"}) {
+    ASSERT_TRUE(program.open(name)["ok"]);
+    program.images(3);
+    program.close();
+    std::vector<std::string> recorded;
+    for (const Json& one : program.events(name)) {
+      if (one["event"] == "not_taken_up") recorded.push_back(one["why"]);
+    }
+    EXPECT_EQ(recorded, shown) << name;
+  }
 }
 
 /// After a restart that has not recorded the session again it is open all the same, and the lamp, the speed and the slides wait for its

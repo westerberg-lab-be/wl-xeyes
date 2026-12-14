@@ -347,23 +347,28 @@ struct Control::Work {
     if (both_dark) out.push_back({"lamp_dim", Eye::not_stated, "neither eye has shown its bright reflection for " + short_(parts.window_s) + " s: the lamp is off, or both eyes are shut"});
     return out;
   }
+  /// The recording gets each as it begins and ends. **Every warning shown is recorded** (PI, 2026-12-13), so this is told both by the look
+  /// once a second and by every `state`, which judges the same window whenever it is asked: a dim lamp that came and went between two
+  /// looks was on the console and not in the files. Both are the console's thread; an event is handed over without a wait.
+  void tell(const std::vector<Wrong>& now) {
+    if (!recording || recording->stage != Recording::Stage::open) return;
+    if (told_in != begun) told.clear(), told_in = begun;  // each recording has it from its start
+    const auto in = [](const std::vector<Wrong>& list, const Wrong& one) {
+      return std::any_of(list.begin(), list.end(), [&](const Wrong& other) { return other.event == one.event && other.eye == one.eye; });
+    };
+    Recorder& to = *recording->recorder;
+    for (const Wrong& one : told) {
+      if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
+    }
+    for (const Wrong& one : now) {
+      if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
+    }
+    told = now;
+  }
   void tell_what_is_wrong() {
     const std::vector<Wrong> now = all_wrong(past.front().counts, tracker->counts());
-    if (recording && recording->stage == Recording::Stage::open) {
-      if (told_in != begun) told.clear(), told_in = begun;  // each recording has it from its start
-      const auto in = [](const std::vector<Wrong>& list, const Wrong& one) {
-        return std::any_of(list.begin(), list.end(), [&](const Wrong& other) { return other.event == one.event && other.eye == one.eye; });
-      };
-      Recorder& to = *recording->recorder;
-      for (const Wrong& one : told) {
-        if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
-      }
-      for (const Wrong& one : now) {
-        if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
-      }
-      told = now;
-    }
-    wrong = now;
+    tell(now);
+    wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
 
   // Recording ------------------------------------------------------------------------------------------------------
@@ -414,6 +419,10 @@ struct Control::Work {
     ++begun;
     made.condensed = keep == Keep::condensed;
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
+    // What the console goes on showing from before this recording, the recording has from its start: every warning shown is recorded
+    // (PI, 2026-12-13). The faults of `all_wrong` it gets at the next look or `state`.
+    for (const std::string& one : not_taken_up) made.recorder->event({.event = "not_taken_up", .why = std::string_view(one).substr(0, 400)});
+    if (newest_look && newest_look->back) made.recorder->event({.event = "worse_since_change", .why = std::string_view(newest_look->why).substr(0, 400)});
     return made;
   }
 
@@ -1201,7 +1210,9 @@ struct Control::Work {
                          : parts.rig->counts().answered == 0 ? "the rig's clock does not answer: times are not to be trusted"
                                                              : "the rig's clock is not trusted yet, or not any more");
     }
-    for (const Wrong& one : all_wrong(then, now)) warnings.push_back(one.words);
+    const std::vector<Wrong> shown = all_wrong(then, now);
+    for (const Wrong& one : shown) warnings.push_back(one.words);
+    tell(shown);  // shown, so recorded: also what comes and goes between two looks
     for (const std::string& one : not_taken_up) warnings.push_back(one);
     const Tracker::Counts& since = recording ? recording->at_start : zero;
     out["eyes"] = Json::object();

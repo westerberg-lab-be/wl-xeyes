@@ -18,6 +18,11 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 - **Only samples say that the tracker works.** `state` is for people.
 - **Never two trackers on one camera.** Another is started only once the system has said that the one before is gone, with all it held.
 - **Nothing here turns the lamp up.**
+- **Every warning shown is recorded** (PI, 2026-12-13). What `warnings` in `state` says while a recording is open, the recording has, with its
+  time, however briefly it was shown: `camera_lost`, `images_dropped`, `lamp_dim` and `cameras_apart` as each begins and ends, judged both at
+  the once-a-second look and at every `state`; a fault already there when a recording begins, and what is still shown from before it
+  (`not_taken_up` after a restart, `worse_since_change` while that offer stands), in its first lines. What else `state` warns of is in the
+  files already, or cannot be: [the list](#what-state-warns-of-and-where-the-files-have-it).
 
 ## What wl-xcon does, whatever the fault
 
@@ -67,6 +72,21 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 wl-xcon starts no trial on this word alone, but on samples that come.
 
 A tracker that gives samples and does not answer its console is not restarted. After 5 s `xeyes-run` answers for it, and says so.
+
+## What `state` warns of, and where the files have it
+
+| Warning | In the files |
+|---|---|
+| A camera gone, images dropped, the lamp dim or off, the cameras out of step | `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart`, and `fault_over`: at each look and each `state` |
+| What a restart could not take up: the settings, the lamp's level | `not_taken_up`, at the start of every recording while it is shown |
+| Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
+| The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
+| No sample has come yet | No row: nothing came to be written |
+| Only condensed video, no video, or only measurements kept; little room left | `condensed`, `video_stopped`, `patches_stopped`, `space_low` |
+| Cannot write, and how much could not be written | `cannot_write`, `writing_again`, and the `*_lost` lines with their counts |
+| The drive that video goes to does not answer, or its folder is gone | Only as the recorder meets it (`cannot_write`, `*_lost`): it is the drive the files are on. **Not recorded as shown** |
+| What a restart goes on with could not be kept: too long | **Not recorded.** It is kept in 64 KiB, and the texts that commands take are short: no way was found to make it longer, and so no test that could show it recorded |
+| The session is not recorded since the restart | No recording is open to hold it. The next one begins with `restarted` |
 
 ## `restart`
 

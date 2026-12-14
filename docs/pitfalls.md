@@ -151,3 +151,13 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P34. Raising CMake's floor changes how everything is built.** From 3.28 on C++20 sources are searched for modules, and clang then needs
   `clang-scan-deps`, which Ubuntu's `clang` does not bring: g++ built and clang++ did not. *We:* the search is off, and every change of the floor is
   built in an Ubuntu container with both compilers before a push.
+- **P50. g++ warns of a designated initializer that leaves members out, where the Mac's clang did not.** `-Wmissing-field-initializers` (in `-Wextra`)
+  fires on `T{.a = 1}` when `T` has a member without a default of its own, and `-Werror` makes it an error. Built only with clang on a Mac, the
+  suite never saw it; the first Linux CI did. *We:* every member of a struct that is built by designation has its own default (`{}`), and a
+  change is built with both compilers in an Ubuntu container before a push.
+- **P51. libstdc++'s `deque` allocates where libc++'s does not.** It takes a new block every few `push_back`s, and libc++ keeps a spare one: a
+  count of allocations that was exact on a Mac was off on Linux, in the test's own helper and not in the code it measured. *We:* a helper that
+  sits inside a counted stretch holds its things in a `list`, or in room taken before the count begins.
+- **P52. An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
+  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI runs 3.11. *We:* no backslash and no
+  reused quote inside braces: the value goes into a name first.

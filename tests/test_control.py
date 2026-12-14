@@ -369,6 +369,9 @@ def test_a_change_that_loses_more_offers_the_way_back(folder):
         wait_for(lambda: console.state()["look"]["stage"] == "ready")  # to be taken up at the next boundary, but the offer takes its place
         state = wait_for(lambda: (s := console.state())["look"]["back"] and s)
         assert any("left eye loses 100% of its samples" in w and "offered" in w for w in state["warnings"])
+        # A recording opened while the console shows the offer has it from its start: every warning shown is recorded (PI, 2026-12-13).
+        console.closed()
+        console.opened("worse_later")
         # Going back is for a person too, even with automatic on.
         assert console.do("apply")["changed"] == []
         offer = console.do("suggest")["suggestion"]
@@ -378,7 +381,8 @@ def test_a_change_that_loses_more_offers_the_way_back(folder):
         console.do("apply")
         assert console.state()["settings"]["left"]["p4_min_snr"] == 8
         console.closed()
-    assert "worse_since_change" in {e["event"] for e in files.open(folder / "worse" / "xeyes" / "1").events}
+    for name in ("worse", "worse_later"):
+        assert "worse_since_change" in {e["event"] for e in files.open(folder / name / "xeyes" / "1").events}, name
 
 
 def test_the_daily_check_gives_the_eyes_numbers(folder):
@@ -396,7 +400,10 @@ def test_the_room_on_the_drive_is_told(running):
     assert there["free_gb"] > 0 and there["step"] == "enough" and there["waiting_for_nas"] >= 0, "none is given up with these settings"
     assert 0 <= there["hours_left"]["full"] < there["hours_left"]["condensed"] + 1
     said = running.do("check", what="storage", hours=0.5)
-    assert said["stage"] == "ready" and said["fits"]["full"] == (said["hours_left"]["full"] >= 0.5), said
+    # `hours_left` is said to 0.01 h and `fits` is judged before that: a drive with room for 0.497 h says 0.5 and does not fit (a
+    # container's did). Within the rounding either answer is right.
+    full = said["hours_left"]["full"]
+    assert said["stage"] == "ready" and (said["fits"]["full"] == (full >= 0.5) or abs(full - 0.5) <= 0.005), said
     # Sessions keep condensed video, so full video that does not fit is no warning: only video that fits neither way is. A drive
     # with room for less than half an hour of full video showed it (a CI machine's, or a container's).
     assert (said["warnings"] == []) == (said["fits"]["full"] or said["fits"]["condensed"]), said
