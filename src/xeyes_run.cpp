@@ -486,7 +486,7 @@ int run(std::span<char*> args) {
   Kept kept = Kept::made();
   Tracked tracked(program, theirs, kept);
   Restarter restarter(tracked, limits);
-  Between between(address, restarter, tracked, kept, number(given, "--answer-within", 5, kDay));
+  Between between(address, restarter, tracked, kept, number(given, "--answer-within", xeyes::kAnswerWithinS, kDay));
 
   const auto trouble = [](const char* what) {
     say("xeyes-run: %s\n", what);

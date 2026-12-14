@@ -10,6 +10,9 @@ namespace xeyes {
 /// The longest request, and how deep one may go: lists in maps in a map, and no further.
 inline constexpr std::size_t kLongestRequest = 64 * 1024;
 inline constexpr std::size_t kDeepest = 8;
+/// How long a question may wait for the tracker before `xeyes-run` answers it in its place, saying so: its `--answer-within`, if left
+/// out. The tracker records a silence of its console this long (`console_silent`): every warning shown is recorded (PI, 2026-12-13).
+inline constexpr double kAnswerWithinS = 5;
 
 /// Whether these bytes are one whole msgpack value, and nothing more. **Asked before anything unpacks them:** a reader
 /// that calls itself for every level can be made to run out of stack by a few thousand bytes that say "a list of a list

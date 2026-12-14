@@ -20,9 +20,11 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 - **Nothing here turns the lamp up.**
 - **Every warning shown is recorded** (PI, 2026-12-13). What `warnings` in `state` says while a recording is open, the recording has, with its
   time, however briefly it was shown: `camera_lost`, `images_dropped`, `lamp_dim` and `cameras_apart` as each begins and ends, judged both at
-  the once-a-second look and at every `state`; a fault already there when a recording begins, and what is still shown from before it
-  (`not_taken_up` after a restart, `worse_since_change` while that offer stands), in its first lines. What else `state` warns of is in the
-  files already, or cannot be: [the list](#what-state-warns-of-and-where-the-files-have-it).
+  the once-a-second look and at every `state`. A fault already there when a recording begins has its line at the first look or `state`
+  after it begins, within a second, not among its first lines. What is still shown from before it (`not_taken_up` after a restart,
+  `worse_since_change` while that offer stands) is in its first lines. A console that answered nothing for as long as `xeyes-run` waits
+  before answering for it is `console_silent`, once it answers again. What else `state` warns of is in the files already, or cannot be:
+  [the list](#what-state-warns-of-and-where-the-files-have-it).
 
 ## What wl-xcon does, whatever the fault
 
@@ -71,7 +73,8 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 **"running" is the tracker's own word, and can be up to 1 s old in effect:** a program that has just frozen is found out by its missing samples. So
 wl-xcon starts no trial on this word alone, but on samples that come.
 
-A tracker that gives samples and does not answer its console is not restarted. After 5 s `xeyes-run` answers for it, and says so.
+A tracker that gives samples and does not answer its console is not restarted. After 5 s `xeyes-run` answers for it, and says so. Once the
+tracker's console answers again, its recording has `console_silent`: how long, and from which pulse.
 
 ## What `state` warns of, and where the files have it
 
@@ -87,6 +90,7 @@ A tracker that gives samples and does not answer its console is not restarted. A
 | The drive that video goes to does not answer, or its folder is gone | Only as the recorder meets it (`cannot_write`, `*_lost`): it is the drive the files are on. **Not recorded as shown** |
 | What a restart goes on with could not be kept: too long | **Not recorded.** It is kept in 64 KiB, and the texts that commands take are short: no way was found to make it longer, and so no test that could show it recorded |
 | The session is not recorded since the restart | No recording is open to hold it. The next one begins with `restarted` |
+| The tracker has not answered for 5 s (`xeyes-run` answers `state` in its place) | `console_silent` once the tracker's console answers again: `value`, how many seconds it answered nothing; `pulse`, the newest as that began. Only a silence of at least `--answer-within`'s 5 s, the one constant both programs use. **An `xeyes-run` started with another `--answer-within` warns after that; the tracker still records from 5 s** (XY-075) |
 
 ## `restart`
 

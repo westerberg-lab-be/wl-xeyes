@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../src/control_shape.hpp"
 #include "../../src/held.hpp"
 #include "../../src/kept.hpp"
 #include "../../src/storage_watch.hpp"
@@ -416,6 +417,37 @@ TEST(Sessions, a_warning_shown_between_two_looks_is_recorded) {
   using Line = std::pair<std::string, std::string>;
   EXPECT_EQ(lamp_lines(program.events("dip")),
             (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
+}
+
+/// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xeyes-run`
+/// answers `state` in its place and says so, and the samples go on. Once the thread is back, the recording has the silence: how long,
+/// and the newest pulse as it began. A shorter one was never shown, and is not recorded.
+TEST(Sessions, a_console_silent_long_enough_to_be_answered_for_is_recorded) {
+  Program program;
+  ASSERT_TRUE(program.open("silent", {{"video", "condensed"}})["ok"]);
+  const auto silent_for = [&](std::chrono::milliseconds how_long) {  // samples come, and nobody serves the console's thread
+    program.control->serve(1ms);
+    const std::uint64_t from = program.pulse;
+    for (const auto until = std::chrono::steady_clock::now() + how_long; std::chrono::steady_clock::now() < until;) {
+      program.images(1);
+      std::this_thread::sleep_for(5ms);
+    }
+    program.control->serve(1ms);
+    return from;
+  };
+  silent_for(1000ms);
+  const auto answered_for = std::chrono::milliseconds(std::llround(kAnswerWithinS * 1000));
+  const std::uint64_t from = silent_for(answered_for + 300ms);
+  program.close();
+  std::vector<Json> silences;
+  for (const Json& one : program.events("silent")) {
+    if (one["event"] == "console_silent") silences.push_back(one);
+  }
+  ASSERT_EQ(silences.size(), 1U) << "the second silence only";
+  EXPECT_EQ(silences[0]["pulse"], from) << silences[0];
+  const double seconds = silences[0]["value"];
+  EXPECT_GE(seconds, kAnswerWithinS + 0.3) << silences[0];
+  EXPECT_LT(seconds, kAnswerWithinS + 3) << silences[0];
 }
 
 /// What the console goes on showing after a restart, every recording has from its start: here, that what was kept could not be taken up.

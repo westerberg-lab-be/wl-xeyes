@@ -371,6 +371,21 @@ struct Control::Work {
     wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
 
+  /// The console's thread is back at its socket. A silence long enough for `xeyes-run` to have answered `state` in its place ("the
+  /// tracker has not answered for 5 s") is recorded, with how long it was and the newest pulse when it began: every warning shown is
+  /// recorded (PI, 2026-12-13). Samples went on meanwhile, or `xeyes-run` would have started another. This thread is never the path's,
+  /// and nothing here asks for memory.
+  void heard() {
+    const std::int64_t now = real_clock().now(), silent = heard_ns == 0 ? 0 : now - heard_ns;
+    if (silent >= std::llround(kAnswerWithinS * 1e9) && recording && recording->stage == Recording::Stage::open) {
+      recording->recorder->event({.event = "console_silent",
+                                  .why = "this program's console answered nothing for so long that xeyes-run answered state in its place",
+                                  .value = static_cast<double>(silent) / 1e9,
+                                  .pulse = heard_pulse});
+    }
+    heard_ns = now, heard_pulse = tracker->counts().now.pulse;
+  }
+
   // Recording ------------------------------------------------------------------------------------------------------
 
   struct Recording {
@@ -1332,6 +1347,8 @@ struct Control::Work {
   const Tracker::Counts zero{};
   std::vector<Wrong> wrong, told;  // by the last look; and what the recording has been told
   std::uint64_t told_in = 0;       // which recording
+  std::int64_t heard_ns = 0;       // when the console's thread was last at its socket, by the real clock; 0: never yet
+  std::uint64_t heard_pulse = 0;   // the newest pulse then
   int told_gone = 0;               // which cameras were
   std::array<double, 2> p1_usual{kNotFound, kNotFound};
 
@@ -1384,6 +1401,7 @@ void Control::serve(std::chrono::milliseconds longest) {
   const std::int64_t until = real_clock().now() + std::chrono::nanoseconds(longest).count();
   while (true) {
     w.tick();
+    w.heard();  // what came between this and the last turn, it was not there to answer
     const std::int64_t left = until - real_clock().now();
     if (left <= 0) return;
     const auto wait = std::min<std::chrono::milliseconds>(20ms, std::chrono::milliseconds(left / 1'000'000 + 1));
