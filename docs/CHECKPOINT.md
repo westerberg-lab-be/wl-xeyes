@@ -2,12 +2,12 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
-## Where the build is (2026-12-13)
+## Where the build is (2026-12-16)
 
-**What needs no hardware is built**, by the plan `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`:
-**Tasks 1 to 13, with 12a, 12b and 12c, are merged on branch `build-1`**, and the fixes of the whole-build review are on
-`build-1-final-fixes`, to be merged into it. `build-1` is not merged into `main`. **No camera is chosen, nothing is ordered,
-nothing has been measured.**
+**What needs no hardware is built and merged into `main`** (176af7c, 2026-12-16), by the plan
+`docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`: Tasks 1 to 13, with 12a, 12b and 12c, the whole-build review's fixes, and the
+Linux build (g++ on Ubuntu 24.04; GitHub's `test` job runs there). **No camera is chosen, nothing is ordered, nothing has been measured.**
+The merge carries the PI's approval of one welfare change only (below, Open 5); every welfare item still goes to the PI as built before any animal.
 
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python
@@ -91,7 +91,7 @@ nothing has been measured.**
   **4 lines pass and 2 wait.** Line 1, a whole session through images (20 trials at 500 and at 1000 a second), ran against an export of
   wl-xcon `main` at 293a66e1; lines 2, 3 and 5 pass; lines 4 (8 hours on a lab Linux PC) and 6 (two PCs joined by a cable) wait for the PCs
   the PI chooses. The script now records which wl-xcon line 1 ran against (`--xcon-commit` for an export).
-- **The whole-build review's fixes** (2026-12-13), on `build-1-final-fixes`: sample times never repeat when arrivals give way to exposure
+- **The whole-build review's fixes** (2026-12-13): sample times never repeat when arrivals give way to exposure
   middles (pitfall P49); wl-xcon's `close` with `over` is never lost, written as `session_over.json` beside the recordings when no recording
   can take it (no tracker running, or the session not recorded again after a restart); the lamp, the speed and the slides wait for a session
   that is open but not recorded since a restart (**welfare items 2 and 4, stricter only; the PI's review of them is still to come**); the
@@ -126,9 +126,15 @@ nothing has been measured.**
 
 ## What is next
 
-**The full check on `build-1` with the review's fixes merged, and then the PI's merge ask** (`build-1` into `main`). The file format is
-still version 0; it may become version 1 once wl-xpreproc has read what it was told. After the merge, the backlog's lines that wait on
-nothing.
+1. **XY-072, the lamp's dead band** (the PI said yes, 2026-12-16): a band, set on the console, inside which the lamp is not dimmed again. It is
+   welfare item 2's code, so it comes back to the PI as built.
+2. **XY-076, the split wait**, with welfare item 1's review (`docs/contracts/faults.md`).
+3. Then the backlog's lines that wait on nothing. The file format is still version 0; it may become version 1 once wl-xpreproc has built its
+   reader against `main` (its owner's go-ahead is pending).
+
+GitHub's runner differs from the Docker job in two ways that broke tests: its UDP buffer is a stock kernel's 208 KiB and its clock is
+synchronized (pitfalls P53, P54). The `test` job takes about 15 minutes there; its limit is 25.
+
 The builders' clean-room limits differ: read the plan's Global Constraints first. Whoever built Task 5 has read wl-xcon's `eye.py` and changes
 nothing of Tasks 2, 3 and 12.
 
@@ -146,7 +152,9 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
 4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
-5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. New in it since Task 11: after a
+5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. **Approved
+   2026-12-16, for the merge only:** the hold below (a session open but not recorded since a restart holds the lamp, the speed and the slides);
+   the review of the items as built is still to come. New in it since Task 11: after a
    restart the program itself asks the lamp for the level a person had set, or for 0; and since the whole-build review, a session open but not
    recorded since a restart holds the lamp's level, the speed and the slides as a recorded one does (`src/control.cpp`; `lamp.cpp` and `motors.cpp` unchanged).
 6. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xeyes_run.cpp`,
