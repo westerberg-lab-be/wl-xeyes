@@ -159,6 +159,7 @@ class Video {
     Json about;                    ///< the first lines of every file's description
     std::function<LabTime(std::int64_t)> lab;
     std::function<void()> at_thread_start;
+    std::function<bool(Eye, std::uint64_t pulse)> refuse;  ///< `RecordLimits::refuse_video`
   };
   explicit Video(Plan plan);
   ~Video();

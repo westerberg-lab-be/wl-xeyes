@@ -350,8 +350,10 @@ so that what it did not lose can be checked as well as what it did (the PI, 2026
 All of them are settings of the settings' file. `condensed_audit_s` 0 has no stretches; `condensed_audit_s` longer than
 `condensed_audit_every_s` is refused. `video` in `live.json` has the numbers, `video.condensed` with `every_ms`, `every_pulses`,
 `audit_s`, `audit_every_s` and `audit_pulses` among them. The rest is written too,
-in files of up to 10 s, and removed once the session is 2 minutes past them, whatever is written after: until a session
-ends, nobody knows which 2 minutes are its last. Numbers
+in files of up to 10 s, each removed once that eye's video is 2 minutes past it, whatever is kept after it: every later image of
+the eye, written or refused, says how far it has come. Until a session ends, nobody knows which 2 minutes are its last. An eye
+whose camera goes silent leaves its last such files until the session ends, and after `video_stopped` the last 2 minutes are
+counted back from the stop. Numbers
 missing from the files are those. Full may become condensed during a session; what is already written stays. Back is refused.
 **Only the video is condensed.** Rows and patches are kept for every image.
 

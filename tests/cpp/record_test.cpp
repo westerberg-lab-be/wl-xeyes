@@ -546,6 +546,63 @@ TEST(Recorder, condensed_lets_go_whatever_comes_after) {
   }
 }
 
+/// As above, on a drive with no room for video: the images kept for good near the loss are all refused. Each still shows how far
+/// the session has come, and what lets go of the files kept for now is what gives the next write its room (XY-070).
+TEST(Recorder, condensed_lets_go_though_the_drive_refuses) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05, limits.retry_s = 0.001;
+  limits.refuse_video = [](Eye, std::uint64_t pulse) { return pulse >= 1950; };  // all that is kept for good near the blinks
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2000);
+  for (std::uint64_t p = 2000; p < 3000; ++p) {
+    while (rig.recorder.behind()) std::this_thread::sleep_for(1ms);
+    rig.feed.pulse(p, 'b', 'b');
+  }
+  const auto for_now = [&] {
+    int files = 0;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      files += one.path().extension() == ".json" && text(one.path()).find("\"kept\": \"for now\"") != std::string::npos;
+    }
+    return files;
+  };
+  EXPECT_TRUE(comes([&] {
+    const auto counts = rig.recorder.counts();
+    return counts.eyes[0].lost >= 500 && counts.eyes[1].lost >= 500 && for_now() == 0;
+  })) << for_now() << " files kept for now, with " << rig.recorder.counts().eyes[0].lost << " of the left eye's images refused";
+  rig.end();
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (const char* eye : {"left", "right"}) EXPECT_EQ(kept_pulses(folder.storage(), eye, false), kept) << eye;
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, 200U);
+    EXPECT_EQ(eye.lost, 1050U);
+  }
+}
+
+/// At the edge: a session that ends exactly the last part after the last image of a file kept for now. That image is the first of
+/// the last part, so the file stays, cut to it, though every image after it lets go of what lies wholly before the last part.
+TEST(Recorder, condensed_keeps_the_first_image_of_the_last_part) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2599);  // the session ends at 2599; its last part begins at 2099, the last image of the file of 2000 to 2099
+  EXPECT_TRUE(rig.end());
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (std::uint64_t p = 2099; p < 2599; ++p) kept.push_back(p);
+  for (const char* eye : {"left", "right"}) EXPECT_EQ(kept_pulses(folder.storage(), eye, false), kept) << eye;
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, kept.size());
+    EXPECT_EQ(eye.lost, 0U);
+  }
+}
+
 TEST(Recorder, left_without_a_word_it_still_closes) {
   const Folder folder;
   {

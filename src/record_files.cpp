@@ -334,7 +334,8 @@ void Video::write(const Slot& slot) noexcept {
     return;
   }
   const std::span<const std::byte> record(slot.record, record_bytes_);
-  const auto [wrote, error] = write_to(file_.get(), record);
+  const bool refused = plan_.refuse && plan_.refuse(plan_.eye, slot.header.pulse);
+  const auto [wrote, error] = refused ? std::pair<std::size_t, int>{0, ENOSPC} : write_to(file_.get(), record);
   if (error != 0) {
     // Back to the last whole image, so that the next one can be read.
     const auto whole = static_cast<off_t>(now_.images * record_bytes_);

@@ -882,6 +882,7 @@ struct Recorder::Work final : RowsTell {
     out.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", id}};
     out.lab = lab;
     out.at_thread_start = limits.at_thread_start;
+    out.refuse = limits.refuse_video;
     return out;
   }
 

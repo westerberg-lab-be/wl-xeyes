@@ -67,6 +67,9 @@ struct RecordLimits {
   std::function<LabClockState()> lab_clock = nullptr;
   /// Called by each thread of the recorder as it starts. For its priority and cores, and for tests.
   std::function<void()> at_thread_start = nullptr;
+  /// Whether the drive refuses this image of that eye's video, as a full one would. For tests: a drive that is full for the video
+  /// alone. `nullptr`: the drive's own word.
+  std::function<bool(Eye eye, std::uint64_t pulse)> refuse_video = nullptr;
 };
 
 /// 24 x 24 pixels around each reflection that was found, **every bit of them**: as many as the camera's pixels have.
