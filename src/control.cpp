@@ -371,10 +371,11 @@ struct Control::Work {
     wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
 
-  /// The console's thread is back at its socket. A silence long enough for `xeyes-run` to have answered `state` in its place ("the
-  /// tracker has not answered for 5 s") is recorded, with how long it was and the newest pulse when it began: every warning shown is
-  /// recorded (PI, 2026-12-13). Samples went on meanwhile, or `xeyes-run` would have started another. This thread is never the path's,
-  /// and nothing here asks for memory.
+  /// The console's thread is back at its socket. A silence of one stretch past the time after which `xeyes-run` would answer `state`
+  /// in its place ("the tracker has not answered for 5 s") is recorded, with how long it was and the newest pulse when it began:
+  /// every warning shown is recorded (PI, 2026-12-13). Whether a request came meanwhile, or an `xeyes-run` answered it, is not known
+  /// here, and a wait split across turns of this loop is not recorded (XY-076). This thread is never the path's, and nothing here
+  /// asks for memory.
   void heard() {
     const std::int64_t now = real_clock().now(), silent = heard_ns == 0 ? 0 : now - heard_ns;
     if (silent >= std::llround(kAnswerWithinS * 1e9) && recording && recording->stage == Recording::Stage::open) {
