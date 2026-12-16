@@ -553,8 +553,8 @@ def test_a_session_said_over_before_a_restart_has_recorded_it_again_gets_its_don
 
 
 def test_a_band_set_while_the_session_is_not_recorded_comes_with_its_next_recording(folder):
-    """XY-072: a `warn` while the session is open and not recorded since a restart is recorded when the session goes on, after
-    `restarted`, with who asked and when."""
+    """XY-072: the `warn`s while the session is open and not recorded since a restart are recorded when the session goes on, after
+    `restarted`: the last band, who asked it, and how many asks it stands for between which times."""
     storage = folder / "storage" / "owedwarn"
     with Console(folder, run=("--again-after", "0")) as console:
         console.opened("owedwarn")
@@ -564,6 +564,7 @@ def test_a_band_set_while_the_session_is_not_recorded_comes_with_its_next_record
             os.kill(process(console), signal.SIGKILL)
             back(console)
             said(console, "session owedwarn IS NOT RECORDED since the restart")
+            console.do("warn", who=WHO, lamp_dim_band=0.15)
             assert console.do("warn", who="b", lamp_dim_band=0.1)["lamp_dim_band"] == 0.1
         finally:
             storage.chmod(0o755)
@@ -573,13 +574,13 @@ def test_a_band_set_while_the_session_is_not_recorded_comes_with_its_next_record
     second = [e["event"] for e in recordings[1].events]
     assert second.index("restarted") < second.index("lamp_dim_band")
     [band] = [e for e in recordings[1].events if e["event"] == "lamp_dim_band"]
-    assert (band["value"], band["who"]) == (0.1, "b") and "not recorded since a restart, at lab_ns" in band["why"]
+    assert (band["value"], band["who"]) == (0.1, "b") and "not recorded since a restart: the last of 2, asked from lab_ns " in band["why"]
     assert not list((folder / "owedwarn" / "xeyes").glob("lamp_dim_band.*.json")), "taken by the recording"
 
 
 def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_so(folder):
-    """XY-072: closed before it is recorded again, the session's `warn`s are written beside its recordings, where `session_over.json`
-    goes, and the copy takes them with its DONE."""
+    """XY-072: closed before it is recorded again, the session's last `warn` is written beside its recordings, where `session_over.json`
+    goes, with how many it stands for, and the copy takes it with its DONE."""
     storage = folder / "storage" / "owedshut"
     with Console(folder, run=("--again-after", "0")) as console:
         console.opened("owedshut")
@@ -596,8 +597,9 @@ def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_
             storage.chmod(0o755)
     [written] = (folder / "owedshut" / "xeyes").glob("lamp_dim_band.*.json")
     kept = json.loads(written.read_text(encoding="utf-8"))
-    assert (kept["format"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", "lamp_dim_band", 1)
-    assert [(c["value"], c["who"]) for c in kept["changes"]] == [(0, "b"), (0.15, WHO)] and all(c["lab_ns"] > 0 for c in kept["changes"])
+    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 0, "lamp_dim_band", 1)
+    assert (kept["value"], kept["who"], kept["asks"]) == (0.15, WHO, 2)
+    assert 0 < kept["first_lab_ns"] <= kept["last_lab_ns"] <= kept["lab_ns"]
     copied_with_done(folder, "owedshut")
 
 

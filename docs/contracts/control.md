@@ -149,14 +149,17 @@ simulated eyes and measured on no real one (XY-031).
 
 **Where a change is recorded** ([the files](xeyes-files.md#eventsjsonl-and-settingsjsonl)):
 - While a recording is open: at once, as `lamp_dim_band` with `value` and `who`.
-- While the session is open and not recorded since a restart: in the recording it goes on in, after `restarted`, with the time it was asked
-  in `why`. Closed before that, or where that recording has no room for it, it is written beside the recordings, as `session_over.json` is:
-  `lamp_dim_band.<lab_ns>.json`. If that cannot be written either, `warnings` says so. A `close` that `xeyes-run` answers while no tracker runs
+- While the session is open and not recorded since a restart: only the last band asked is kept, with who asked it, how many asks it stands
+  for and the times of the first and last, so that a slider's every step neither lengthens what a restart keeps nor writes a file. It is
+  recorded in the recording the session goes on in, after `restarted`, with those in `why`. Closed before that, or where that recording has
+  no room for it, it is written beside the recordings, as `session_over.json` is: `lamp_dim_band.<lab_ns>.json`. If that cannot be written
+  either, `warnings` says so. A `close` that `xeyes-run` answers while no tracker runs
   does not write them yet (XY-078).
 - Between sessions: nowhere, and the band in force at a recording's start is not written yet (XY-077).
 
 **A restarted program keeps the band** a person set. One it cannot use with the settings' file it starts with (outside 0 to 0.2, or with
-`lamp_dim_part` above 1) leaves the file's band: `warnings` and the log say so, and every other setting is taken up as usual.
+`lamp_dim_part` above 1) leaves the file's band: `warnings` and the log say so, and every other setting is taken up as usual. The log is
+written only if its reader takes it at once, so a reader that has stopped never holds up the restart's ask of the lamp.
 
 **The settings' file** takes `lamp_dim_band` from 0 to 0.2, as the console does, and refuses another. Where it and `lamp_dim_part` come to more
 than 1, so with a `lamp_dim_part` above 0.95 and no band of its own, the band is narrowed to what is left of 1, at least 0: `warnings` and the

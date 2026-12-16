@@ -51,6 +51,7 @@ constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
 constexpr const char* kRecordings = "recordings.json";
 constexpr const char* kSessionOver = "session_over.json";
+constexpr const char* kUnrecordedWarn = "lamp_dim_band";  // `lamp_dim_band.<lab_ns>.json`
 constexpr std::int64_t kAskNs = 500'000'000;  // whether a session has begun, at most this often while a file is copied
 
 /// This file stays where it is, and the next one is tried.
@@ -676,7 +677,7 @@ class Copying {
     }
     // What a killed run of this left unfinished is no file of the session: it is neither summed nor listed.
     for (const std::string& name : names(session.get())) {
-      for (const char* const own : {kDone, kRecordings, kSessionOver}) {
+      for (const char* const own : {kDone, kRecordings, kSessionOver, kUnrecordedWarn}) {
         if (is_unfinished(name) && name.starts_with(std::string(own) + ".")) unlinkat(session.get(), name.c_str(), 0);
       }
     }
@@ -1110,12 +1111,14 @@ std::string write_session_over(const std::string& folder, const std::string& who
   });
 }
 
-std::string write_unrecorded_warns(const std::string& folder, const std::string& changes_json) noexcept {
+std::string write_unrecorded_warn(const std::string& folder, const std::string& change_json) noexcept {
   try {
-    const Json changes = Json::parse(changes_json);
+    const Json change = Json::parse(change_json);
     const std::int64_t now = lab_now();
-    return write_beside(folder, "lamp_dim_band." + std::to_string(now) + ".json", [&](std::uint32_t after) {
-      return Json{{"format", "xeyes-lamp-dim-band"}, {"version", 0}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}, {"changes", changes}};
+    return write_beside(folder, std::string(kUnrecordedWarn) + "." + std::to_string(now) + ".json", [&](std::uint32_t after) {
+      Json said{{"format", "xeyes-lamp-dim-band"}, {"version", 0}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}};
+      for (const char* const key : {"value", "who", "asks", "first_lab_ns", "last_lab_ns"}) said[key] = change.value(key, Json());
+      return said;
     });
   } catch (const std::exception& e) {
     return folder + ": " + e.what();

@@ -1,6 +1,8 @@
 #include "xeyes/control.hpp"
 
 #include <nlohmann/json.hpp>
+#include <poll.h>
+#include <unistd.h>
 #include <zmq.hpp>
 
 #include <algorithm>
@@ -134,7 +136,7 @@ struct Control::Work {
     all["lamp_w_m2"] = lamp.level() && !lamp_asked ? Json(*lamp.level()) : Json(nullptr);
     all["lamp_dim_band"] = setup.lamp_dim_band;
     all["lamp_dim_said"] = dim_said;  // a restart holds a warning that was on (XY-072)
-    all["owed_warns"] = owed_warns;
+    all["owed_warn"] = owed_warn;
     all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
     const bool open = recording && recording->stage == Recording::Stage::open;
     if (open || owed) {
@@ -201,10 +203,14 @@ struct Control::Work {
     note("the lamp warning's band from before the restart, " + band->dump() + ", could not be taken up (" + why + "): the settings' file's " +
          short_(setup.lamp_dim_band) + " holds");
   }
-  /// Said on the console, in every recording's first lines while it stands, and in the log.
+  /// Said on the console, in every recording's first lines while it stands, and in the log if somebody takes it: **a reader that has
+  /// stopped reading must not stop this program**, which may not have asked the lamp for its level yet. As `xeyes-run`'s `say`.
   void note(const std::string& words) {
     not_taken_up.push_back(words);
-    std::fprintf(stderr, "xeyes-track: %s\n", words.c_str());
+    const std::string line = "xeyes-track: " + words + "\n";
+    pollfd out{STDERR_FILENO, POLLOUT, 0};
+    if (::poll(&out, 1, 0) != 1 || !(out.revents & POLLOUT)) return;
+    [[maybe_unused]] const ssize_t wrote = ::write(STDERR_FILENO, line.data(), std::min<std::size_t>(line.size(), 1000));
   }
 
   /// **The lamp comes back only at the level that a person had set, or off if that cannot be known.** This asks for a level by
@@ -225,7 +231,7 @@ struct Control::Work {
     places.session_id = open.value("session", ""), places.animal = open.value("animal", ""), places.viewing = open.value("viewing", "");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     owed = Owed{places, open.value("video", "") == "full" ? Keep::full : Keep::condensed, "the drive that video goes to does not answer", 0};
-    if (const Json warns = before.value("owed_warns", Json::array()); warns.is_array()) owed_warns = warns;
+    if (const Json warn = before.value("owed_warn", Json()); warn.is_object()) owed_warn = warn;
     if (drive && drive->answers(1s)) try_to_go_on();
   }
   /// Why what waits for a session's end waits, while the session is owed.
@@ -236,13 +242,14 @@ struct Control::Work {
   void went_on() {
     const Kept::Start start = parts.kept->start();
     recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, 400), .value = static_cast<double>(start.restarts), .who = start.who});
-    // A `warn` while the session was not recorded comes now, after `restarted`; one the recorder has no room for goes beside the recordings.
-    Json unwritten = Json::array();
-    for (const Json& one : owed_warns) {
-      const std::string who = one.value("who", ""), why = "asked while the session was not recorded since a restart, at lab_ns " + one.value("lab_ns", Json(0)).dump();
-      if (!recording->recorder->event({.event = "lamp_dim_band", .why = why, .value = one.value("value", 0.0), .who = who})) unwritten.push_back(one);
+    // The `warn`s while the session was not recorded come now, after `restarted`, as their last; without room, beside the recordings.
+    if (owed_warn.is_object()) {
+      const std::string why = "asked while the session was not recorded since a restart: the last of " + owed_warn["asks"].dump() +
+                              ", asked from lab_ns " + owed_warn["first_lab_ns"].dump() + " to " + owed_warn["last_lab_ns"].dump();
+      const std::string who = owed_warn.value("who", "");
+      if (recording->recorder->event({.event = "lamp_dim_band", .why = why, .value = owed_warn.value("value", 0.0), .who = who})) owed_warn = nullptr;
     }
-    write_owed_warns(owed->places.session, unwritten);
+    write_owed_warn(owed->places.session);
     owed.reset();
   }
   /// One that could not go on yet is tried again, while the drive answers.
@@ -968,7 +975,7 @@ struct Control::Work {
           !why.empty()) {
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why);
       }
-      write_owed_warns(owed->places.session, owed_warns);
+      write_owed_warn(owed->places.session);
       owed.reset();
       return {{"recording", nullptr}, {"until", nullptr}};
     }
@@ -1205,18 +1212,22 @@ struct Control::Work {
     if (band != setup.lamp_dim_band && recording && recording->stage == Recording::Stage::open) {
       if (!recording->recorder->event({.event = "lamp_dim_band", .value = band, .who = who})) throw No("the recorder had no room for it just now: ask again");
     } else if (band != setup.lamp_dim_band && owed && !recording) {  // in the session's next recording, or beside its recordings (`went_on`, `do_close`)
-      owed_warns.push_back({{"value", band}, {"who", who}, {"lab_ns", lab_time(clock)(clock.now()).ns}});
+      // Only the last is kept, with how many it stands for: a slider's every step is not a line kept, nor a file written (XY-064, XY-069).
+      const std::int64_t now = lab_time(clock)(clock.now()).ns;
+      const bool before = owed_warn.is_object();
+      owed_warn = {{"value", band}, {"who", who}, {"asks", (before ? owed_warn["asks"].get<std::uint64_t>() : 0) + 1},
+                   {"first_lab_ns", before ? owed_warn["first_lab_ns"] : Json(now)}, {"last_lab_ns", now}};
     }
     setup.lamp_dim_band = band;
     return said_warn();
   }
   Json said_warn() const { return {{"lamp_dim_band", setup.lamp_dim_band}}; }
-  /// The `warn`s of a session not recorded since a restart that no recording took: beside its recordings, where `session_over.json` goes.
+  /// The last `warn` of a session not recorded since a restart, if no recording took it: beside its recordings, where `session_over.json` goes.
   /// Not written is said, and refuses nothing.
-  void write_owed_warns(const std::string& folder, Json changes) {  // a copy: it may be `owed_warns` itself
-    owed_warns = Json::array();
-    if (changes.empty()) return;
-    if (const std::string why = write_unrecorded_warns(folder, changes.dump()); !why.empty()) note("a change of the lamp warning's band was not recorded: " + why);
+  void write_owed_warn(const std::string& folder) {
+    if (!owed_warn.is_object()) return;
+    const Json change = std::exchange(owed_warn, nullptr);
+    if (const std::string why = write_unrecorded_warn(folder, change.dump()); !why.empty()) note("a change of the lamp warning's band was not recorded: " + why);
   }
 
   Json do_apply(Asked& asked) {
@@ -1434,7 +1445,7 @@ struct Control::Work {
   int told_gone = 0;               // which cameras were
   std::array<double, 2> p1_usual{kNotFound, kNotFound};
   std::array<bool, 2> dim_said{};  // each eye's `lamp_dim`, as last judged: it holds within its band (XY-072)
-  Json owed_warns = Json::array();  // `warn`s while the session is not recorded since a restart, until a recording takes them
+  Json owed_warn;  // the last `warn` while the session is not recorded since a restart, until a recording takes it: one, however many asks
 
   // After a restart.
   struct Owed {

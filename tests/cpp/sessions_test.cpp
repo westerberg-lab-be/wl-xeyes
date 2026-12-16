@@ -1,7 +1,9 @@
 // Several recordings in one program's life, opened and closed by the console: each with the drive's locks, its steps as the drive
 // fills and its events to itself; and what a refused `open` leaves behind. What each command takes is in tests/test_control.py.
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <sys/resource.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -725,6 +727,84 @@ TEST(Restarted, an_open_session_not_recorded_again_holds_the_lamp_the_speed_and_
   ASSERT_TRUE(program.ask("close", {{"who", "a tester"}})["ok"]);
   EXPECT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 30}})["ok"]) << "between sessions";
   EXPECT_TRUE(program.ask("move", {{"who", "a tester"}, {"slide", "sideways"}, {"um", 100}, {"person_at_rig", true}})["ok"]);
+}
+
+/// **The `warn`s of an owed session are one kept entry, however many** (XY-072): the last band, who asked it, how many asks and between
+/// which times. A slider's every step does not lengthen what outlives the tracker (XY-069), and nothing is written while it is owed.
+TEST(Restarted, many_bands_asked_while_not_recorded_keep_one_entry) {
+  Kept kept = Kept::made();
+  {
+    Program program(&kept);
+    program.images(3);
+    ASSERT_TRUE(program.open("a")["ok"]);
+    program.images(3);
+  }
+  kept.starting({1, "it was killed", "", 1});
+  Program program(&kept, nullptr, nullptr, nullptr, true);
+  ASSERT_TRUE(says(program.state(), "IS NOT RECORDED since the restart"));
+  const auto warn = [&](int step) {
+    return program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", step % 2 == 0 ? 0.1 : 0.15}})["ok"].get<bool>();
+  };
+  for (int step = 1; step <= 10; ++step) ASSERT_TRUE(warn(step));
+  const std::size_t after_10 = kept.text()->size();
+  for (int step = 11; step <= 1000; ++step) ASSERT_TRUE(warn(step));
+  const Json now = Json::parse(*kept.text());
+  EXPECT_LE(kept.text()->size(), after_10 + 4) << "only the count's digits grow";
+  EXPECT_EQ(now["owed_warn"]["asks"], 1000) << "kept to the last ask";
+  EXPECT_EQ(now["owed_warn"]["value"], 0.1);
+  EXPECT_EQ(now["owed_warn"]["who"], "a tester");
+  EXPECT_LE(now["owed_warn"]["first_lab_ns"].get<std::int64_t>(), now["owed_warn"]["last_lab_ns"].get<std::int64_t>());
+  for (const auto& one : std::filesystem::recursive_directory_iterator(program.folder.at)) {
+    EXPECT_FALSE(one.path().filename().string().starts_with("lamp_dim_band")) << "nothing written while it is owed: " << one.path();
+  }
+}
+
+/// **A log that nobody reads does not hold up a restart's lamp** (XY-072): with stderr a pipe already full, a restart that has something
+/// to say before it asks the lamp for its level, a band it cannot take up, still asks it, and starts.
+TEST(Restarted, a_full_log_does_not_hold_up_the_lamp) {
+  Kept kept = Kept::made();
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 20}})["ok"]);
+  }
+  Json was = Json::parse(*kept.text());
+  was["lamp_dim_band"] = 0.35;  // said in the log, before the lamp is asked
+  ASSERT_TRUE(kept.keep(was.dump()));
+  kept.starting({1, "it was killed", "", 1});
+  std::array<int, 2> pipe_ends{};
+  ASSERT_EQ(::pipe(pipe_ends.data()), 0);
+  const int flags = fcntl(pipe_ends[1], F_GETFL);
+  ASSERT_EQ(fcntl(pipe_ends[1], F_SETFL, flags | O_NONBLOCK), 0);
+  const std::string block(4096, 'x');
+  while (::write(pipe_ends[1], block.data(), block.size()) > 0) {
+  }
+  ASSERT_EQ(fcntl(pipe_ends[1], F_SETFL, flags), 0);  // full, and a write to it waits
+  const int stderr_was = ::dup(STDERR_FILENO);
+  ASSERT_EQ(::dup2(pipe_ends[1], STDERR_FILENO), STDERR_FILENO);
+  WatchedLamp lamp(kept);
+  std::unique_ptr<Program> program;
+  std::atomic<bool> started = false;
+  std::thread start([&] {
+    program = std::make_unique<Program>(&kept, &lamp);
+    started = true;
+  });
+  const bool in_time = comes([&] { return started.load(); });
+  if (!in_time) {  // let it go, to end the test
+    std::string drained(1 << 16, '\0');
+    const int read_flags = fcntl(pipe_ends[0], F_GETFL);
+    fcntl(pipe_ends[0], F_SETFL, read_flags | O_NONBLOCK);
+    while (!started) {
+      [[maybe_unused]] const ssize_t got = ::read(pipe_ends[0], drained.data(), drained.size());
+      std::this_thread::sleep_for(10ms);
+    }
+  }
+  start.join();
+  ::dup2(stderr_was, STDERR_FILENO);
+  ::close(stderr_was), ::close(pipe_ends[0]), ::close(pipe_ends[1]);
+  EXPECT_TRUE(in_time) << "the restart waited on its log";
+  EXPECT_EQ(lamp.asked, std::vector{20});
+  EXPECT_TRUE(says(program->state(), "could not be taken up")) << "still said on the console";
 }
 
 /// What `Program`'s two cameras need, full.
