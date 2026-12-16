@@ -29,7 +29,9 @@ jobs:
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Measured on GitHub's runner (run 49818836889, 2026-12-16): 5.4 minutes to set up, build and run ctest, then pytest at 91 % after
+    # 8.8 more, when 15 minutes cancelled it. 25 leaves room for a slower runner.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7

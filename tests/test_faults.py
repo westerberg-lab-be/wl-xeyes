@@ -11,7 +11,6 @@ import os
 import re
 import runpy
 import signal
-import socket
 import subprocess
 import time
 from dataclasses import replace
@@ -21,6 +20,7 @@ import numpy as np
 import pytest
 from consoles import CAMERA, WHO, Console, Hand, videos, wait_for
 from pictures import ROOT, program
+from sessions import Listener
 
 from wl_xeyes import files, simeyes, simmotion
 from wl_xeyes.live import Mark, Message
@@ -201,12 +201,11 @@ def link_cut_and_back(folder: Path) -> None:
         console.opened("cut")
         wait_for(lambda: console.state()["recording"]["rows"] > 100)
         there = console.messages()
-        at = console.samples.getsockname()
+        at = console.samples.address
         console.samples.close()
         cut = console.state()["newest_pulse"]
         wait_for(lambda: console.state()["newest_pulse"] > cut + 300)
-        console.samples = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        console.samples.bind(at)
+        console.samples = Listener(at)
         wait_for(lambda: console.state()["newest_pulse"] > cut + 600)
         state = console.state()
         assert state["running"] == "running" and state["restarts"] == 0

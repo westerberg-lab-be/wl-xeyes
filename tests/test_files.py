@@ -219,7 +219,15 @@ def test_the_row_says_what_the_image_said(ran):
         assert [r.pixels for r in session.video(eye)] == [r.pixels for r in images]
     assert (np.diff(rows.lab_ns) == np.diff(rows.mid_ns)).all()
     assert abs(rows.lab_ns[0] / 1e9 - time.time()) < 3600
-    assert (rows.lab_error_ns == 0xFFFFFFFF).all() and ((rows.sample_flags & Flag.CLOCK_TRUSTED) == 0).all()
+    assert ((rows.sample_flags & Flag.CLOCK_TRUSTED) == 0).all()
+    # The lab's clock is this PC's own, whatever the test's clock: unknown error on a Mac or an unkept Linux clock, the kernel's
+    # largest error on one kept synchronized, as GitHub's runners are (pitfall P53).
+    clock = [e for e in session.events if e["event"] == "lab_clock"]
+    if not any(e["state"] == "synchronized" for e in clock):
+        assert (rows.lab_error_ns == live.ERROR_UNKNOWN).all()
+    elif len(clock) == 1:
+        arrival = (rows.sample_flags & Flag.ARRIVAL_TIME) != 0
+        assert arrival.any() and (rows.lab_error_ns[arrival] == clock[0]["most_ns"]).all()
 
 
 def test_the_row_holds_what_the_finder_found(ran):

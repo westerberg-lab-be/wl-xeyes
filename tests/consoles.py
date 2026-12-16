@@ -19,7 +19,7 @@ from pathlib import Path
 import msgpack
 import zmq
 from pictures import camera, program
-from sessions import camera_file
+from sessions import Listener, camera_file
 
 from wl_xeyes import live, rawvideo, simeyes, simmotion
 from wl_xeyes.rawvideo import Eye, Record
@@ -70,12 +70,10 @@ class Console:
             facts = folder / "delayed.toml"
         self.settings.write_text(
             f'camera = "{facts.name}"\nsetup = 3\nnumber = 14\n{settings}{"" if "space_" in settings else ROOMY}', encoding="utf-8")
-        self.samples = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.samples.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
-        self.samples.bind(("127.0.0.1", 0))
+        self.samples = Listener()
         command = [
             program("xeyes-track"), "--left", left or f"{kind}:{folder / 'left.ximg'}", "--right", right or f"{kind}:{folder / 'right.ximg'}",
-            "--settings", self.settings, "--to", "127.0.0.1:{}".format(self.samples.getsockname()[1]), "--clock", clock,
+            "--settings", self.settings, "--to", "127.0.0.1:{}".format(self.samples.address[1]), "--clock", clock,
             "--control", "127.0.0.1:0", *more]
         if storage:
             command += ["--storage", f"eyes={folder / 'storage'}"]
@@ -152,13 +150,8 @@ class Console:
         return wait_for(lambda: (s := self.state())["recording"] is None and s["last_recording"])
 
     def messages(self) -> list[live.Message]:
-        self.samples.setblocking(False)
-        got = []
-        while True:
-            try:
-                got.append(live.unpack(self.samples.recv(65535)))
-            except BlockingIOError:
-                return got
+        """Every message since the last time this was asked."""
+        return self.samples.take()
 
     def pictures(self, *topics: str, limit: int = 0) -> zmq.Socket:
         port = self.do("facts")["pictures"]["port"]

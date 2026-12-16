@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import select
 import socket
 import subprocess
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,6 +21,56 @@ WIDE, HIGH = 420, 420  #: high enough to see the open upper lid
 CAMERA = camera(WIDE, HIGH)
 MS = 1_000_000
 START_NS = 5_000_000_000  #: the first image's arrival
+
+
+class Listener:
+    """Where the samples are sent: a UDP socket that a thread of its own empties as they come, in the order they came.
+
+    The kernel keeps only so much unread. On Linux the 4 MiB asked for is cut to `net.core.rmem_max`, which Ubuntu leaves at 208 KiB, as
+    GitHub's runners do: room for 186 messages, and a test reads after a thousand (pitfall P54)."""
+
+    def __init__(self, at: tuple[str, int] = ("127.0.0.1", 0)) -> None:
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
+        self.socket.bind(at)
+        self.socket.setblocking(False)
+        self.address: tuple[str, int] = self.socket.getsockname()
+        self.lock = threading.Lock()  # every `recv` is under it, so none overtakes another
+        self.got: list[bytes] = []
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.gather, daemon=True)
+        self.thread.start()
+
+    def __enter__(self) -> Listener:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def empty(self) -> None:
+        while True:
+            try:
+                self.got.append(self.socket.recv(65535))
+            except BlockingIOError:
+                return
+
+    def gather(self) -> None:
+        while not self.stop.is_set():
+            if select.select([self.socket], [], [], 0.01)[0]:
+                with self.lock:
+                    self.empty()
+
+    def take(self) -> list[live.Message]:
+        """Every message since the last take, the newest too."""
+        with self.lock:
+            self.empty()
+            got, self.got = self.got, []
+        return [live.unpack(one) for one in got]
+
+    def close(self) -> None:
+        self.stop.set()
+        self.thread.join()
+        self.socket.close()
 
 
 def camera_file(folder: Path, width: int = WIDE, height: int = HIGH, rate_hz: float = 1000.0) -> Path:
@@ -84,24 +136,16 @@ def record(folder: Path, name: str, *more, left=None, right=None, settings=None,
            says: int = 0) -> tuple[list[live.Message], str]:
     """Runs `xeyes-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
     (folder / "storage").mkdir(exist_ok=True)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listens:
-        listens.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 21)
-        listens.bind(("127.0.0.1", 0))
+    with Listener() as listens:
         run = subprocess.run([
             program("xeyes-track"), "--left", f"file:{left or folder / 'left.ximg'}",
             "--right", f"file:{right or folder / 'right.ximg'}", "--settings", settings or folder / "settings.toml",
-            "--to", "127.0.0.1:{}".format(listens.getsockname()[1]), "--clock", clock,
+            "--to", "127.0.0.1:{}".format(listens.address[1]), "--clock", clock,
             "--record", folder / name / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", name,
             *(["--video", video] if video else []), *more,
         ], capture_output=True, text=True, timeout=120)
         assert run.returncode == says, run.stderr
-        listens.setblocking(False)
-        messages = []
-        while True:
-            try:
-                messages.append(live.unpack(listens.recv(65535)))
-            except BlockingIOError:
-                return messages, run.stderr
+        return listens.take(), run.stderr
 
 
 def same(a, b) -> bool:

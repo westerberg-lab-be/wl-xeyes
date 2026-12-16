@@ -161,3 +161,15 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P52. An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
   as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI runs 3.11. *We:* no backslash and no
   reused quote inside braces: the value goes into a name first.
+- **P53. On GitHub's runners the clock is synchronized; on a Mac it is unknown, and in Docker's Linux on one, not synchronized.**
+  The lab's time and its error are this PC's own even under a stepped test clock. A test that took an unknown error for granted passed on
+  the Mac and in the Ubuntu container, and failed on the first real runner. Docker Desktop's VM reports its clock not synchronized, and
+  marks it so again each time it sets it. *We:* a test reads the recording's `lab_clock` lines and expects what they say. To try the
+  synchronized side in a container, mark the VM's clock synchronized once a second (`adjtimex` with `ADJ_STATUS`, privileged) for the
+  length of the run.
+- **P54. The kernel keeps only so many unread samples, and Linux keeps far fewer than a Mac.** The tests' console read the samples' UDP
+  socket only when a test asked, after up to a thousand. It asked for 4 MiB of buffer. A Mac grants that, and so does the Linux VM of the
+  Docker used here (its `net.core.rmem_max` is 7.5 MB). A stock Ubuntu kernel, as on GitHub's runners, cuts it to 208 KiB: room for 186
+  messages, and the rest were dropped. Two tests failed there with a missing pulse, and passed everywhere else. *We:* every sample
+  receiver in the tests is `sessions.Listener`, which a thread of its own empties as they come. To see a stock kernel in that container,
+  ask for 212992 bytes instead.
