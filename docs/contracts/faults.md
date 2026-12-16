@@ -23,7 +23,7 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
   the once-a-second look and at every `state`. A fault already there when a recording begins has its line at the first look or `state`
   after it begins, within a second, not among its first lines. What is still shown from before it (`not_taken_up` after a restart,
   `worse_since_change` while that offer stands) is in its first lines. A console that answered nothing for as long as `xeyes-run` waits
-  before answering for it is `console_silent`, once it answers again. What else `state` warns of is in the files already, or cannot be:
+  before answering for it is `console_silent`, once it answers again (one unbroken silence only: XY-076). What else `state` warns of is in the files already, or cannot be:
   [the list](#what-state-warns-of-and-where-the-files-have-it).
 
 ## What wl-xcon does, whatever the fault
@@ -90,7 +90,7 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 | The drive that video goes to does not answer, or its folder is gone | Only as the recorder meets it (`cannot_write`, `*_lost`): it is the drive the files are on. **Not recorded as shown** |
 | What a restart goes on with could not be kept: too long | **Not recorded.** It is kept in 64 KiB, and the texts that commands take are short: no way was found to make it longer, and so no test that could show it recorded |
 | The session is not recorded since the restart | No recording is open to hold it. The next one begins with `restarted` |
-| The tracker has not answered for 5 s (`xeyes-run` answers `state` in its place) | `console_silent` once the tracker's console answers again: `value`, how many seconds it answered nothing; `pulse`, the newest as that began. Only a silence of at least `--answer-within`'s 5 s, the one constant both programs use. **An `xeyes-run` started with another `--answer-within` warns after that; the tracker still records from 5 s** (XY-075) |
+| The tracker has not answered for 5 s (`xeyes-run` answers `state` in its place) | `console_silent` once the tracker's console answers again: `value`, how many seconds it answered nothing; `pulse`, the newest as that began. Only a silence of at least `--answer-within`'s 5 s, the one constant both programs use. **An `xeyes-run` started with another `--answer-within` warns after that; the tracker still records from 5 s** (XY-075). **Only one unbroken silence is recorded, and xeyes-run warns of one request's wait:** a wait split across turns of the console's loop is shown and not recorded, such as a `tick` that stalls 3.9 s followed by an answer that takes 1.5 s, or a backlog of requests from two consoles (XY-076). Whether anybody asked, and was answered by `xeyes-run`, the line does not say |
 
 ## `restart`
 

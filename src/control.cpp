@@ -379,7 +379,7 @@ struct Control::Work {
     const std::int64_t now = real_clock().now(), silent = heard_ns == 0 ? 0 : now - heard_ns;
     if (silent >= std::llround(kAnswerWithinS * 1e9) && recording && recording->stage == Recording::Stage::open) {
       recording->recorder->event({.event = "console_silent",
-                                  .why = "this program's console answered nothing for so long that xeyes-run answered state in its place",
+                                  .why = "this program's console went unanswered this long, past the time after which xeyes-run would answer state for it",
                                   .value = static_cast<double>(silent) / 1e9,
                                   .pulse = heard_pulse});
     }
