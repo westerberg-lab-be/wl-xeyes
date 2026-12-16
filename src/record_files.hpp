@@ -235,6 +235,7 @@ class Video {
   bool open_ = false;
   File now_;
   std::vector<File> files_;  // finished, in order
+  std::size_t for_now_files_ = 0;  // of those, kept only for now
   std::uint64_t numbers_ = 0;
   Descriptor every_file_;
   bool every_open_ = false;

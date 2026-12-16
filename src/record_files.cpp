@@ -267,6 +267,10 @@ void Video::run() noexcept {
       if (slot.fate.write) {
         write(slot);
         if (slot.fate.every) write_every(slot);
+        // Whatever this image's fate, and whether the drive took it or not: the session has come this far, so what was kept
+        // for now and lies wholly before the last part up to here is never in the session's last part. Not only at the next
+        // image kept for now, which may come long after or never: until then it held room that the rows need (XY-070).
+        if (for_now_files_ > 0) let_go(slot.fate.at + 1 - plan_.last_part);
       } else if (open_) {
         finish_file();  // nothing more is to come
       }
@@ -352,7 +356,6 @@ void Video::write(const Slot& slot) noexcept {
     looked_ns_ = now;
     if (gone(file_.get())) finish_file();
   }
-  if (slot.fate.for_now) let_go(slot.fate.at + 1 - plan_.last_part);
 }
 
 /// The same image again, in the files of those kept so often: a minute's each, never only for now. What the drive refuses is
@@ -428,6 +431,7 @@ void Video::finish_file(bool on_drive) noexcept {
   }
   if (unsynced == 0) describe(now_);  // otherwise it is left without one, as a killed program's would be
   else failed(unsynced);
+  for_now_files_ += now_.for_now;
   files_.push_back(now_);
 }
 
@@ -463,6 +467,7 @@ void Video::let_go(std::int64_t before) noexcept {
     if (::unlink(path(file, ".ximg").c_str()) != 0 && errno != ENOENT) return false;
     ::unlink(path(file, ".json").c_str());
     images_ -= file.images;
+    --for_now_files_;
     return true;
   });
 }
@@ -476,6 +481,7 @@ void Video::keep_the_end(std::int64_t from) noexcept {
     file.for_now = false;
     if (synced(file)) describe(file);
   }
+  for_now_files_ = 0;
 }
 
 /// Its bytes on the drive, before a description says what it holds: it was finished during the recording, unsynced.

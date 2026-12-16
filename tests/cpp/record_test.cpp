@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -504,6 +505,45 @@ TEST(Recorder, condensed_keeps_the_same_images_whatever_the_eyes_do) {
   EXPECT_TRUE(has(well.every[0], 1000));
   EXPECT_FALSE(has(well.kept[0], 1000));
   EXPECT_EQ(well.kept[0], well.kept[1]);
+}
+
+/// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,
+/// and then no video at all. What was kept for now and was older than the session's last part by then held the drive until
+/// the session ended, and measurements that had found no room found it only then (XY-070).
+TEST(Recorder, condensed_lets_go_whatever_comes_after) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};  // nothing kept for good but the first part and near a loss
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2000);  // kept for now from 0.2 s on, the last of it to 1949
+  for (std::uint64_t p = 2000; p < 3000; ++p) {  // a second of blinks, kept for good: twice the last part
+    while (rig.recorder.behind()) std::this_thread::sleep_for(1ms);
+    rig.feed.pulse(p, 'b', 'b');
+  }
+  const auto for_now = [&] {
+    int files = 0;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      files += one.path().extension() == ".json" && text(one.path()).find("\"kept\": \"for now\"") != std::string::npos;
+    }
+    return files;
+  };
+  // Once images half a second past the last kept for now are written, none of that is in the session's last part.
+  EXPECT_TRUE(comes([&] {
+    const auto counts = rig.recorder.counts();
+    return counts.eyes[0].images >= 200 + 500 && counts.eyes[1].images >= 200 + 500 && for_now() == 0;
+  })) << for_now() << " files kept for now, with " << rig.recorder.counts().eyes[0].images << " images in the left eye's video";
+  EXPECT_TRUE(rig.end());
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (std::uint64_t p = 1950; p < 3000; ++p) kept.push_back(p);  // and those just before the first blink
+  EXPECT_EQ(kept_pulses(folder.storage(), "left", false), kept);
+  EXPECT_EQ(kept_pulses(folder.storage(), "right", false), kept);
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, kept.size());
+    EXPECT_EQ(eye.lost, 0U);
+  }
 }
 
 TEST(Recorder, left_without_a_word_it_still_closes) {

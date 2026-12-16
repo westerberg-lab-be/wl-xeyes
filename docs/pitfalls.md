@@ -173,3 +173,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   messages, and the rest were dropped. Two tests failed there with a missing pulse, and passed everywhere else. *We:* every sample
   receiver in the tests is `sessions.Listener`, which a thread of its own empties as they come. To see a stock kernel in that container,
   ask for 212992 bytes instead.
+- **P55. What is let go only when the next one of its kind is written stays when none is.** Condensed video's files kept only for now
+  were removed as each later image kept for now was written. A stretch kept for good near a loss, and then no video at all, wrote none:
+  the files older than the session's last part held the drive to the session's end, and on a full drive the rows went without room
+  beside them. At the end they were let go, and the rows waiting in memory went in: `test_the_disk_filling` found a row for every pulse
+  in 12 of 155 runs on the Mac, and in Linux too (XY-070). Rarely, because its eyes are all good: only a row that had to be written
+  before its sample came makes such a stretch.
+  *We:* a cleanup is tied to what proves it due (here, any image's place in the session), not to the path that makes more of the same; a
+  test for it makes the rarer sequence on purpose (`Recorder.condensed_lets_go_whatever_comes_after`).
