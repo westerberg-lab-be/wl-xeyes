@@ -41,6 +41,7 @@ A new decision is added here in the commit that acts on it, with its date.
 | One lamp, below the screen: "let's build for one light and we can try maybe adding a second later". *Replaces a second lamp above the screen (8)* | 14 |
 | The working light level may go up to ".9 the human limit". It stays a welfare item, with a meter reading before any animal. *The arithmetic gives 0.88: the design, §3.2* | 14 |
 | The red glow: "Hide them where we can", with the lamp at one level all session | 9 |
+| The "lamp looks dim" warning gets a dead band, so that it stops going on and off while the reading hovers at the line: "Yes, small dead band". Its width is a console setting (XY-072). It changes the warning only, never the lamp | 2026-12-16 |
 | Motors: sideways and focus, if cheap; else focus only. Power is cut while recording. *The cheaper way was found* | 5, 9 |
 | One tracker, two fixed keyed positions (direct view, stereoscope). Settings are saved per position; recalibrate after each swap | 10 |
 | Background brightness varies a lot. Test the whole range; the console warns when a task's targets reach past what that brightness allows | 10 |

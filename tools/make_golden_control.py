@@ -51,6 +51,8 @@ STEPS = [
     ("set-outside-its-limits", "set", {"who": WHO, "eye": "left", "settings": {"p4_min_snr": 99}}),
     ("apply-at-a-pulse", "apply", {"pulse": 1}),
     ("automatic", "automatic", {"who": WHO, "on": False}),
+    ("warn", "warn", {"who": WHO, "lamp_dim_band": 0.1}),
+    ("warn-outside-its-limits", "warn", {"who": WHO, "lamp_dim_band": 0.5}),
     ("video", "video", {"who": WHO, "video": "condensed"}),
     ("video-full-again", "video", {"who": WHO, "video": "full"}),
     ("lamp-in-a-session", "lamp", {"who": WHO, "level_w_m2": 10}),

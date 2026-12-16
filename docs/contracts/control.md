@@ -40,7 +40,7 @@ A request is one msgpack map, and so is its answer:
 
 | `do` | Values | Gives | Refused, beside wrong values |
 |---|---|---|---|
-| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage` | |
+| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below) | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
 | `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
 | `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
@@ -56,6 +56,7 @@ A request is one msgpack map, and so is its answer:
 | `check` | `what` ("animal", "model eye"); `seconds`, `again` | `stage`, `seconds_left`, and each eye's numbers | "model eye": no motor turns one yet |
 | | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits` and `hours_left`, each `full` and `condensed`; `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
 | `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
+| `warn` | `who`, `lamp_dim_band` | `lamp_dim_band` | Outside 0 to 0.2; with `lamp_dim_part`, more than 1 |
 
 **"During a session"** is from `open` to `close`, also while the session is not recorded after a restart and waits for its drive ("IS NOT RECORDED
 since the restart" in `warnings`): `speed`, `lamp` and `move` are refused then too, so the session goes on with the lamp, the speed and the cameras
@@ -122,6 +123,20 @@ session had, or for 0 if that is not known**. `state`'s `lamp_w_m2` is the last 
 
 `person_at_rig` is true only if a person at the rig has just confirmed **this** move. A console must not remember it.
 
+### The lamp's warning: `warn`
+
+**Welfare item 2, the warning only (XY-072; the PI, 2026-12-16: "Yes, small dead band").** `warnings` says that the lamp looks dim, and the files
+get `lamp_dim`, when an eye's P1 is less bright than `lamp_dim_part` (0.7, in the settings' file) of what it was at this level of the lamp. **Once
+said, it is said until P1 is back at `lamp_dim_part` plus `lamp_dim_band` or above**, and only then does `fault_over` end it: a reading that hovers
+at the threshold does not turn the warning on and off. Where it begins does not change. `lamp_dim_band` is 0.05 unless the settings' file or a
+person says otherwise, and 0 is the rule without a band. **It changes nothing of the lamp**: no level, no cap, nothing the lamp is asked.
+
+`warn` sets it at once, between sessions or in one, since it changes no sample: from the next look or `state` on. A change in a session is
+recorded as `lamp_dim_band`, with `value` and `who` ([the files](xeyes-files.md#eventsjsonl-and-settingsjsonl)); a restarted program keeps it.
+`facts`' `warn` describes it as `settings` describes the finder's, and `state`'s `warn` has it as it is now. A band that would keep the warning
+with P1 as bright as usual, `lamp_dim_part` and the band together above 1, is refused. 0.05 is an engineering default, set on simulated eyes
+and measured on no real one (XY-031).
+
 ### Settings: `set`, `accept`, `automatic`, `apply`
 
 **A setting changes between trials and never inside one.** `set` and `accept` put changes aside, where `state` shows them as `waiting`;
@@ -159,6 +174,7 @@ asked to look `again`.
 | `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `given_up`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
 | `storage` | `free_gb`, `hours_left` (`full` and `condensed`), `step`, `waiting_for_nas`: [the drive](#the-drive-that-video-goes-to) |
 | `lamp_w_m2` | Above |
+| `warn` | `lamp_dim_band`: [the lamp's warning](#the-lamps-warning-warn) |
 | `warnings` | What a person should know now, in words; empty when all is well |
 
 A name may be added without a new version. A console ignores the ones it does not know.

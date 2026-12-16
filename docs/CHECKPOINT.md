@@ -126,8 +126,10 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
 
 ## What is next
 
-1. **XY-072, the lamp's dead band** (the PI said yes, 2026-12-16): a band, set on the console, inside which the lamp is not dimmed again. It is
-   welfare item 2's code, so it comes back to the PI as built.
+1. **XY-072, the lamp warning's dead band, is built on branch `xy072-lamp-band`** (the PI said yes, 2026-12-16): once the lamp is said to be dim,
+   it is said until P1 is back at 0.7 plus `lamp_dim_band` (0.05, an engineering default), set on the console with `warn`
+   ([control.md](contracts/control.md#the-lamps-warning-warn)). The warning only: the lamp's levels and cap are untouched. Welfare item 2, so it
+   goes to the PI as built, and merges on his word.
 2. **XY-076, the split wait**, with welfare item 1's review (`docs/contracts/faults.md`).
 3. Then the backlog's lines that wait on nothing. The file format is still version 0; it may become version 1 once wl-xpreproc has built its
    reader against `main` (its owner's go-ahead is pending).
@@ -152,7 +154,8 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
 3. **Where full video lives** (`docs/asks/wl-xpreproc.md`): the storage root on the lab's storage. The recorder has no
    default for it, so it holds up the first real session and nothing before.
 4. **The mock-ups of the console's eye pages**: five, in `docs/mockups/`. wl-xcon waits for a yes or changes before building them.
-5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. **Approved
+5. **The lamp's and the motors' code** (welfare items 2 and 4) needs the PI's review before a real lamp or motor is connected. Since 2026-12-16 it
+   includes the lamp warning's dead band (XY-072, branch `xy072-lamp-band`, `src/lamp_dim.hpp` and its use in `src/control.cpp`). **Approved
    2026-12-16, for the merge only:** the hold below (a session open but not recorded since a restart holds the lamp, the speed and the slides);
    the review of the items as built is still to come. New in it since Task 11: after a
    restart the program itself asks the lamp for the level a person had set, or for 0; and since the whole-build review, a session open but not

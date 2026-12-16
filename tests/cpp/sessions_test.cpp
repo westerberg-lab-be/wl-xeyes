@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -417,6 +418,81 @@ TEST(Sessions, a_warning_shown_between_two_looks_is_recorded) {
   using Line = std::pair<std::string, std::string>;
   EXPECT_EQ(lamp_lines(program.events("dip")),
             (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
+}
+
+/// A lamp that takes every level, and counts what it was asked.
+struct CountingLamp final : Lamp {
+  int asked = 0;
+  std::string ask(LampLevel level) override {
+    ++asked;
+    level_ = level.w_per_m2();
+    return {};
+  }
+};
+
+/// P1 at so much of its usual brightness, in the eye `eye()` draws: 7000 is the usual.
+Picture p1_at(double part) { return eye(200, 170, 7000 * part); }
+
+/// How one recording's lamp warnings go while P1 hovers at the threshold (0.7): a little below it, a little above it, below, above,
+/// and at last well above, each for a look of its own, with `state` asked after each. `band`: the `warn` that a person gave first.
+/// What `state` said of the left eye's lamp after each look is in `said`.
+struct Hovered {
+  std::vector<std::pair<std::string, std::string>> lines;
+  std::vector<bool> said;
+  int lamp_asked = 0;
+};
+Hovered hovering(double band) {
+  CountingLamp lamp;
+  Program program(nullptr, &lamp, nullptr, nullptr, false, 1);
+  const auto look = [&] {  // the recording's own look comes at most once a real second, and only when the program is served
+    std::this_thread::sleep_for(1100ms);
+    program.control->serve(1ms);
+  };
+  Hovered out;
+  program.images(50);
+  look();  // how bright P1 is, at this level
+  const Json warn = program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", band}});
+  EXPECT_TRUE(warn["ok"]) << warn;
+  EXPECT_EQ(program.state()["warn"]["lamp_dim_band"], band);
+  EXPECT_TRUE(program.open("hover")["ok"]);
+  program.images(50);
+  look();
+  look();  // each look's window now holds the images given since the look before, and no other
+  // Below, inside the band, below, inside, and past it. Each `p1_percent` is checked, so that a finder that measures P1 otherwise
+  // cannot make this test pass by hovering elsewhere.
+  for (const auto& [part, low, high] : {std::tuple{0.66, 66.0, 69.5}, {0.71, 70.5, 74.5}, {0.66, 66.0, 69.5}, {0.71, 70.5, 74.5}, {0.85, 80.0, 90.0}}) {
+    program.images(100, p1_at(part));
+    look();
+    const Json state = program.state();
+    const double percent = state["eyes"]["left"]["p1_percent"].get<double>();
+    EXPECT_TRUE(percent > low && percent < high) << part << ": " << state["eyes"]["left"];
+    out.said.push_back(says(state, "the left eye's bright reflection is at"));
+  }
+  program.close();
+  out.lines = lamp_lines(program.events("hover"));
+  out.lamp_asked = lamp.asked;
+  return out;
+}
+
+using Line = std::pair<std::string, std::string>;
+
+/// **XY-072, welfare item 2, the lamp's warning only** (the PI, 2026-12-16: "Yes, small dead band"). With the band, a P1 that hovers at
+/// the threshold gives one `lamp_dim` for each eye, held through every look and `state` inside the band, and one `fault_over` once P1 is
+/// back above it. The lamp is asked for nothing, ever.
+TEST(Sessions, a_lamp_warning_at_the_threshold_holds_until_p1_is_past_its_band) {
+  const Hovered hovered = hovering(0.05);
+  EXPECT_EQ(hovered.said, (std::vector<bool>{true, true, true, true, false}));
+  EXPECT_EQ(hovered.lines, (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
+  EXPECT_EQ(hovered.lamp_asked, 0);
+}
+
+/// A band of 0 is the rule before XY-072: the same hover begins and ends the warning at every look.
+TEST(Sessions, a_lamp_warning_without_a_band_goes_on_and_off_at_every_look) {
+  const Hovered hovered = hovering(0);
+  EXPECT_EQ(hovered.said, (std::vector<bool>{true, false, true, false, false}));
+  EXPECT_EQ(hovered.lines, (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"},
+                                              {"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
+  EXPECT_EQ(hovered.lamp_asked, 0);
 }
 
 /// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xeyes-run`

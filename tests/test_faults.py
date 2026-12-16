@@ -96,6 +96,7 @@ def killed(folder: Path) -> None:
         console.do("apply")
         console.do("set", who="b", eye="right", settings={"p4_min_snr": 10})
         console.do("automatic", who=WHO, on=True)
+        console.do("warn", who=WHO, lamp_dim_band=0.1)
         before = wait_for(lambda: (s := console.state())["recording"]["rows"] > 200 and s)
         pictures = console.do("facts")["pictures"]["port"]
         os.kill(process(console), signal.SIGKILL)
@@ -105,7 +106,7 @@ def killed(folder: Path) -> None:
         assert state["run"] != before["run"]
         assert state["settings"] == before["settings"] and state["settings"]["number"] == 15
         assert [(w["setting"], w["eye"], w["is"], w["who"]) for w in state["waiting"]] == [("p4_min_snr", "right", 10, "b")]
-        assert state["automatic"] is True and state["lamp_w_m2"] == 30
+        assert state["automatic"] is True and state["lamp_w_m2"] == 30 and state["warn"] == {"lamp_dim_band": 0.1}
         assert (state["recording"]["session"], state["recording"]["recording"], state["recording"]["video"]) == ("killed", 2, "full")
         assert console.do("facts")["pictures"]["port"] == pictures, "whoever watches goes on watching"
         wait_for(lambda: console.state()["recording"]["rows"] > 100)

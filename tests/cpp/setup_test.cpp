@@ -105,6 +105,19 @@ TEST(Setup, SaysHowOftenTheLabClockIsToldOf) {
   EXPECT_EQ(loaded(camera + "lab_clock_every_s = 5").lab_clock_every_s, 5);
 }
 
+/// The lamp's warning (XY-072): its threshold and the band it holds within, the band 0.05 if left out.
+TEST(Setup, SaysWhenTheLampIsTakenToBeDim) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  EXPECT_EQ(loaded(camera).lamp_dim_part, 0.7);
+  EXPECT_EQ(loaded(camera).lamp_dim_band, 0.05);
+  EXPECT_EQ(loaded(camera + "lamp_dim_band = 0").lamp_dim_band, 0);
+  EXPECT_EQ(loaded(camera + "lamp_dim_part = 0.6\nlamp_dim_band = 0.1").lamp_dim_band, 0.1);
+  EXPECT_NE(why_not(camera + "lamp_dim_band = -0.1").find("lamp_dim_band is not a number from 0"), std::string::npos);
+  EXPECT_NE(why_not(camera + "lamp_dim_part = 0.9\nlamp_dim_band = 0.2").find("more than all of it"), std::string::npos);
+  EXPECT_NE(why_not(camera + "lamp_dim_part = 1").find("lamp_dim_band"), std::string::npos) << "with the usual band, it could never end";
+  EXPECT_EQ(loaded(camera + "lamp_dim_part = 1\nlamp_dim_band = 0").lamp_dim_part, 1) << "as before, with no band";
+}
+
 TEST(Setup, SaysTheOpticsAndTheLampAsAPersonWroteThem) {
   const std::string camera = "camera = \"" + kCamera + "\"\n";
   const struct Setup none = loaded(camera);

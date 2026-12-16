@@ -28,6 +28,7 @@ namespace xeyes {
 ///     space_warn_hours = 1       # when to say that the drive fills, and what to give up then: `SpaceLimits`, and so the others
 ///     lab_clock_every_s = 60     # how often the recording says how this PC's calendar clock stands
 ///     lamp_dim_part = 0.7        # with P1 less bright than this part of what it was, the lamp is taken to be dim, and that is said
+///     lamp_dim_band = 0.05       # and it is said until P1 is back above that by this much: the console's `warn` changes it
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     barcode_protocol = "wl-sync's barcode frame, version 1"   # what the line carries; left out, not stated
 ///     temperature_every_s = 60   # how often the recording says how warm each camera and this PC are
@@ -110,6 +111,12 @@ struct Setup {
   double lab_clock_every_s = 60;
   double temperature_every_s = 60;
   double lamp_dim_part = 0.7;
+  /// Welfare item 2, the lamp's warning only (XY-072, `src/lamp_dim.hpp`): once the lamp is said to be dim, it is said until P1 is back at
+  /// `lamp_dim_part` plus this, so that a reading that hovers at the threshold does not turn the warning on and off. It changes nothing of
+  /// the lamp. **0.05 is an engineering default, unmeasured, set on simulated eyes**, which look still and keep P1 steady and so could not
+  /// set it; it is re-set with a real lamp (XY-031). Why 0.05: a sixth of the 0.3 drop that 0.7 calls dim, so a lamp that comes back ends
+  /// the warning as before, and only a reading that stays between 70% and 75% of the usual keeps it. Where the warning begins is unchanged.
+  double lamp_dim_band = 0.05;
   std::array<OneEye, 2> eyes;  ///< left, right
   std::optional<Facts> lamp = std::nullopt;  ///< nothing: the file has no `[lamp]`
 };

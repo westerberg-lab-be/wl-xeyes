@@ -19,6 +19,7 @@
 #include "control_asked.hpp"
 #include "control_socket.hpp"
 #include "kept.hpp"
+#include "lamp_dim.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
@@ -129,6 +130,7 @@ struct Control::Work {
       }
     }
     all["lamp_w_m2"] = lamp.level() && !lamp_asked ? Json(*lamp.level()) : Json(nullptr);
+    all["lamp_dim_band"] = setup.lamp_dim_band;
     all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
     const bool open = recording && recording->stage == Recording::Stage::open;
     if (open || owed) {
@@ -156,6 +158,10 @@ struct Control::Work {
           if (names.at(name).size() != is.size()) throw std::invalid_argument(name);
           for (std::size_t n = 0; n < is.size(); ++n) names.at(name)[n](&is[n]);
         }
+      }
+      if (const auto band = before.find("lamp_dim_band"); band != before.end()) {  // the lamp's warning, as a person set it (`warn`)
+        was.lamp_dim_band = band->get<double>();
+        if (const std::string why = lamp_dim_band_refused(was.lamp_dim_band, was.lamp_dim_part); !why.empty()) throw std::invalid_argument(why);
       }
       const Setup from_file = std::exchange(setup, was);
       try {
@@ -338,7 +344,7 @@ struct Control::Work {
         out.push_back({"images_dropped", side, eye + ": " + short_(std::round(dropped * 10) / 10) + "% of its images did not come, or came too late"});
       }
       const double part = p1_part(then, now, k);
-      if (part < setup.lamp_dim_part) {
+      if (lamp_looks_dim(part, setup.lamp_dim_part, setup.lamp_dim_band, dim_said[k])) {  // welfare item 2, the warning only (XY-072)
         out.push_back({"lamp_dim", side, eye + "'s bright reflection is at " + short_(std::round(100 * part)) + "% of what it was: the lamp is dimmer, or something is in its way. Nothing here turns it up"});
       }
       // Images came, and it was in hardly any of them.
@@ -365,8 +371,17 @@ struct Control::Work {
     }
     told = now;
   }
+  /// What was judged is what the console shows, and the lamp's warning holds from it until P1 is back past its band (XY-072): judged at
+  /// the look and at every `state` alike, so neither ends a warning that the other would hold.
+  void judged(const std::vector<Wrong>& now) {
+    for (std::size_t k = 0; k < 2; ++k) {
+      const Eye side = k == 0 ? Eye::left : Eye::right;
+      dim_said[k] = std::any_of(now.begin(), now.end(), [&](const Wrong& one) { return one.event == "lamp_dim" && one.eye == side; });
+    }
+  }
   void tell_what_is_wrong() {
     const std::vector<Wrong> now = all_wrong(past.front().counts, tracker->counts());
+    judged(now);
     tell(now);
     wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
@@ -829,7 +844,7 @@ struct Control::Work {
         {"facts", &Work::do_facts},     {"open", &Work::do_open},       {"close", &Work::do_close},         {"speed", &Work::do_speed},
         {"lamp", &Work::do_lamp},       {"video", &Work::do_video},     {"suggest", &Work::do_suggest},     {"accept", &Work::do_accept},
         {"set", &Work::do_set},         {"automatic", &Work::do_automatic}, {"apply", &Work::do_apply},     {"check", &Work::do_check},
-        {"move", &Work::do_move},       {"state", &Work::do_state},     {"restart", &Work::do_restart}};
+        {"move", &Work::do_move},       {"state", &Work::do_state},     {"restart", &Work::do_restart},     {"warn", &Work::do_warn}};
     return all;
   }
 
@@ -849,13 +864,14 @@ struct Control::Work {
     out["speeds_hz"] = kSpeeds;
     out["lamp"] = {{"levels_w_m2", kLampLevels}, {"absent", lamp.absent()}};
     out["motors"] = {{"slides", {"focus left", "focus right", "sideways"}}, {"farthest_um", kFarthestMoveUm}, {"absent", motors.absent()}};
+    const auto said_fact = [](const SettingFact& fact, const std::vector<double>& usual) {
+      return Json{{"setting", fact.name}, {"label", fact.label}, {"means", fact.means}, {"unit", fact.unit}, {"low", fact.low}, {"high", fact.high},
+                  {"step", fact.step}, {"whole", fact.whole}, {"numbers", usual.size()}, {"usual", list(usual)}};
+    };
     Json settings = Json::array();
-    for (const SettingFact& fact : kSettingFacts) {
-      settings.push_back({{"setting", fact.name}, {"label", fact.label}, {"means", fact.means}, {"unit", fact.unit}, {"low", fact.low},
-                          {"high", fact.high}, {"step", fact.step}, {"whole", fact.whole}, {"numbers", value({}, {}, std::string(fact.name)).size()},
-                          {"usual", list(value({}, {}, std::string(fact.name)))}});
-    }
+    for (const SettingFact& fact : kSettingFacts) settings.push_back(said_fact(fact, value({}, {}, std::string(fact.name))));
     out["settings"] = settings;
+    out["warn"] = Json::array({said_fact(kLampDimBandFact, {Setup{}.lamp_dim_band})});
     out["marks"] = kMarkWords;
     const std::string at = preview ? preview->address() : "";
     out["pictures"] = {{"port", at.empty() ? Json(nullptr) : Json(port_of(at))}, {"per_second", parts.pictures_per_second}, {"topics", Preview::kTopics}};
@@ -989,7 +1005,7 @@ struct Control::Work {
       tracker->start();
     }
     heat_gate->to(tracker.get());
-    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};
+    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};
     snapshot();
     if (!why.empty()) throw No("the cameras did not start at that speed, and go on at the old one: " + why);
     setup = std::move(next);
@@ -1007,7 +1023,7 @@ struct Control::Work {
     const std::string why = set_lamp(lamp, level, recording.has_value() || owed.has_value());
     lamp_asked = false;
     if (!why.empty()) throw No(why);
-    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
+    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
     snapshot();
     return {{"level_w_m2", *lamp.level()}};
   }
@@ -1140,6 +1156,25 @@ struct Control::Work {
     return {{"on", automatic}};
   }
 
+  /// How the warnings hold: today the lamp's (welfare item 2, the warning only; XY-072). At once, in a session too: it changes no sample
+  /// and nothing of the lamp, only when `lamp_dim` begins and ends from the next look or `state` on.
+  Json do_warn(Asked& asked) {
+    const std::string who = asked.who();
+    const double band = Asked::number(asked.must("lamp_dim_band"), "lamp_dim_band");
+    asked.nothing_else();
+    const SettingFact& fact = kLampDimBandFact;
+    if (!(band >= fact.low && band <= fact.high)) {
+      throw No("lamp_dim_band (" + std::string(fact.label) + ") is " + short_(fact.low) + " to " + short_(fact.high) + ", not " + short_(band));
+    }
+    if (const std::string why = lamp_dim_band_refused(band, setup.lamp_dim_part); !why.empty()) throw No(why);
+    if (band != setup.lamp_dim_band && recording && recording->stage == Recording::Stage::open) {
+      if (!recording->recorder->event({.event = "lamp_dim_band", .value = band, .who = who})) throw No("the recorder had no room for it just now: ask again");
+    }
+    setup.lamp_dim_band = band;
+    return said_warn();
+  }
+  Json said_warn() const { return {{"lamp_dim_band", setup.lamp_dim_band}}; }
+
   Json do_apply(Asked& asked) {
     const Json* const pulse = asked.maybe("pulse");
     const auto newest = tracker->counts().now.pulse;
@@ -1228,6 +1263,7 @@ struct Control::Work {
     }
     const std::vector<Wrong> shown = all_wrong(then, now);
     for (const Wrong& one : shown) warnings.push_back(one.words);
+    judged(shown);
     tell(shown);  // shown, so recorded: also what comes and goes between two looks
     for (const std::string& one : not_taken_up) warnings.push_back(one);
     const Tracker::Counts& since = recording ? recording->at_start : zero;
@@ -1282,6 +1318,7 @@ struct Control::Work {
                       {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}};
     warn_of(there, warnings);
     out["lamp_w_m2"] = lamp.level() ? Json(*lamp.level()) : Json(nullptr);
+    out["warn"] = said_warn();
     out["warnings"] = warnings;
     return out;
   }
@@ -1352,6 +1389,7 @@ struct Control::Work {
   std::uint64_t heard_pulse = 0;   // the newest pulse then
   int told_gone = 0;               // which cameras were
   std::array<double, 2> p1_usual{kNotFound, kNotFound};
+  std::array<bool, 2> dim_said{};  // each eye's `lamp_dim`, as last judged: it holds within its band (XY-072)
 
   // After a restart.
   struct Owed {
