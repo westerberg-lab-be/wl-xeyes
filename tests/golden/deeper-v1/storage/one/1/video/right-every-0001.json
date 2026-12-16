@@ -1,0 +1,43 @@
+{
+ "format": "xeyes-video",
+ "version": 0,
+ "recording": "beaabf99a8a45658",
+ "file": "right-every-0001.ximg",
+ "eye": "right",
+ "number": 1,
+ "restarts": 0,
+ "kept": "yes",
+ "rule": "every",
+ "images": 10,
+ "image_bytes": 312,
+ "bytes": 3120,
+ "crc32": "0xd85d8f3e",
+ "first": {
+  "frame": 1301,
+  "pulse": 300,
+  "camera_ns": 1300000001,
+  "arrived_ns": 2300000001,
+  "lab_ns": 1800000000630499841,
+  "lab_error_ns": 1000
+ },
+ "last": {
+  "frame": 2401,
+  "pulse": 1400,
+  "camera_ns": 2400000001,
+  "arrived_ns": 3400000001,
+  "lab_ns": 1800000001730499841,
+  "lab_error_ns": 1000
+ },
+ "packed": {
+  "file": "right-every-0001.ximz",
+  "bytes": 282,
+  "blake3": "ca59a26707220f20c8febade3e9e995d6516cd7cdad8ce581b620f4f2559b681",
+  "form": "xeyes-packed-video",
+  "version": 1,
+  "checked_lab_ns": 1797178751727028000,
+  "program": {
+   "name": "wl-xeyes",
+   "version": "0.0.1"
+  }
+ }
+}

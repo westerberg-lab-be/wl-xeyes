@@ -360,7 +360,8 @@ the upper `covered` of the pupil's edge is lost while its sides are still seen. 
   `xeyes::Image{std::span<const std::uint8_t> pixels; ImageHeader header;}`, valid until the next `next`.
 - `class Camera { facts() const; open(); set(name, value) -> bool; arm(); next(std::chrono::nanoseconds wait) -> std::variant<Image, Waited, Lost, Ended>; stop(); }`. It knows nothing about eyes.
 - `SimCamera(facts, images, rate_hz, Faults{drop_every, late_every, late_ms, die_at, freeze_at, rng_seed})`: loops over images drawn beforehand, on a real or a given clock.
-- `FileCamera(path, paced: bool)`; `PushCamera(unix_socket_path)`, which answers each image once it has been used, so the sender stays in step.
+- `FileCamera(path, paced: bool, facts)`; `PushCamera(unix_socket_path, facts)`, which answers each image once it has been used, so the sender stays in step.
+  (*As built:* both are given their `CameraFacts`, for a record does not carry µm per pixel and nothing may stand in for it.)
 - `rawvideo.write(path, records)`, `rawvideo.read(path) -> Iterator[Record]`.
 
 **Tests**
@@ -384,9 +385,13 @@ a failure with `WLXE_REQUIRE_XCON=1`). Modify `ci.yml`: the push's one job check
 `calibration.fit_eye` as they are on its `main`. **Produces:**
 - `Pair(wait = 500'000 ns)`: `offer(eye, pulse, mid_ns, EyeSample) -> std::optional<Sample>`, `tick(now) -> std::optional<Sample>`.
   An eye not there in time is marked "late" (its image exists) or "no image". Its later measurement goes to the file only.
+  (*As built:* `offer` also takes the time it was ready and the barcode; `arrived`, `gone`, `due`, `holds` and `late` are new.)
 - `Sender(address, repeat = 4)`: `send(const Sample&, sent_ns)`, never blocks; a full socket is counted.
+  (*As built:* it is also given the header every message starts with; `new_run(run)` when the pulse count starts over.)
 - `xeyes-track --left CAM --right CAM --settings FILE --to HOST:PORT [--clock real|stepped]`, where CAM is `sim:FILE`,
   `file:PATH` or `push:SOCKET`. Until Task 7, times are this PC's and flag bit 1 is 0.
+  (*As built:* the path itself is the library's `Tracker(left, right, sender, run, options)`, `include/xeyes/track.hpp`, and the
+  settings file is read by `load_setup`, `setup.hpp`. `--clock stepped` runs in step: the next image is asked for once the last one's sample is sent.)
 - `bridge.Bridge(listen, answer)`: takes our messages, and answers wl-xcon's poll with the newest sample in the message its
   `eye.parse` reads. P1 and P4 = P1 − fine and the pupil = P1 + coarse, in px; a lost eye's numbers NaN; and the calibration
   block's per-eye `"Validity"` object. Both forms of `eye.parse` read it: today's, which loses the whole sample when one eye
@@ -394,6 +399,7 @@ a failure with `WLXE_REQUIRE_XCON=1`). Modify `ci.yml`: the push's one job check
 - `xconsim.ImagedEye(camera, seed, **simeye_settings)`, a `simeye.Eye` whose `poll(at)` draws both eyes' images where it
   looks, pushes them, and returns what `UdpSource` then reads. `xconsim.calibrate(eye) -> Mapping`: nine dots, wl-xcon's own fit.
   wl-xcon's simulated world reads the constant `simeye.MAPPING`; the harness puts this map in its place for the run, and puts it back.
+  (*As built:* `ImagedEye` is also given `program=`, where `xeyes-track` is; `through(mapping)` is that change of map, and `play` runs a session.)
 
 **Tests**
 - `test_looking_right_and_up_reads_right_and_up`: at (5°, 3°), through images, program, bridge and wl-xcon's map: within 0.1° of it, signs included.
@@ -427,6 +433,11 @@ column, its type, offset, unit and clock, the camera facts, settings and version
 `setting(...)`, `event(...)`, `close()`, each handing over to a writer thread and never waiting; a full queue is counted and
 logged. `files.open(folder) -> Session` with `rows` (a numpy record array), `settings`, `events`, `patches(row)`,
 `video(eye) -> Iterator[Record]`, `check() -> list[str]`.
+(*As built:* `Recorder(places, setup, keep, limits)`, for there are two places: the session's `xeyes/` folder, and the storage
+root's name, where it is, and a path under it, with no default. The path says in order what it knows of each pulse: `image`,
+`came`, `measured`, `sample`. `condense`, `stop_video` and `stop_patches` are new, and `wait`, `counts`, `trouble` and `behind`.
+`Tracker` has it as `Options::recorder`, `xeyes-track` as `--record`. `files.open(folder, storage)` is told where the root is. With Task 7's clocks a word also carries how often the pulse count
+started over, beside the run; `exchange` keeps the rig's answers, and `Session.promised` says which rows' times hold.)
 
 **Tests**
 - `test_every_image_has_its_row`: 10 s at 1000/s with drops, late eyes and one dead camera for 2 s: 10,000 rows, pulses 0-9999, each missing image marked so.
@@ -437,6 +448,8 @@ logged. `files.open(folder) -> Session` with `rows` (a numpy record array), `set
 - `test_full_may_become_condensed_and_not_back`; `test_minute_files`: one minute each, first and last frame, checksum; no image in two or in none.
 - `test_a_killed_program_leaves_a_readable_session`: killed at 20 random moments: every whole row reads, and `check` names what is cut.
 - `test_a_closed_session_is_never_changed`: opening to write again raises.
+
+**Read first:** `docs/asks/wl-xpreproc.md`, its answers of 2026-12-12. They settle the folder's name and the blink pads (theirs), and say what the golden session must hold.
 
 **Ask, `docs/asks/wl-xpreproc.md`:** agree the rows, the folder's name and version 1 **before it is frozen** (they asked to see
 the row first); build the reader against the golden session; take pupil − P1 as a second raw definition; state sample-count
@@ -456,6 +469,9 @@ stand-in for the rig), `tools/measure_path.py`, `measure_clock.py`, `measure_tra
 offset and rate from the quickest tenth of the exchanges in the last 10 s; the error never less than half the quickest
 round trip. `CameraClock`: camera time to this PC's, from the quickest arrivals. The middle of the exposure is its start plus
 half its length.
+(*As built:* the stated error is what one exchange of the last second proves, not the quickest of 10 s, which could be older than a step.
+`TimeAsker` and `RigClock` ask, `Onward` keeps times from running backward. **An image's way from the camera to memory cannot be found from
+arrivals**: the camera file states it, `image_delay_ms`, and without it samples stay at arrival time. `xeyes-track` takes `--time HOST:PORT`.)
 
 **Tests**, on a simulated cable
 - `the_offset_is_found`: offset 3.7 s, rates 40 parts per million apart, delays 50-300 µs with one in a hundred at 5 ms: after 5 s the true offset is inside the stated error, always, over 10 minutes.
@@ -463,6 +479,8 @@ half its length.
 - `the_rigs_clock_stepping_is_seen`: 10 ms: trusted is off within 1 s and back with the new offset within 5.
 - `the_middle_of_the_exposure`: start 1,000,000 ns, 950,000 long: 1,475,000.
 - `test_lost_and_swapped_messages`: 10% lost, 5% out of order: Task 1's `Reader` gives each sample once, in order.
+
+(*As built:* after a step the samples of the next 0.1 s, until an answer shows it, are still marked trusted: nothing on this PC could know.)
 
 **Waits:** the two-PC records need two Linux PCs and a cable. Until then the records are loopback on one machine, and say so.
 **Commit:** `Give every sample the rig's time, and its error`

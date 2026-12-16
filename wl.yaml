@@ -17,8 +17,18 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded: a C++ library with one function, a Python package that imports,
-    and their tests. No camera is chosen. This block is kept short on purpose;
+    Scaffolded, with the live sample's format fixed in C++ and Python,
+    simulated eye images with their truth in Python, a finder that works on
+    those and has seen no real eye, a program that runs it on two simulated
+    cameras, through which a simulated wl-xcon session has been played and which
+    records what it measures, and the rules by which wl-xcon joins the two gaze
+    signals. A console can run it and watch it, for now as mock-ups only. A
+    second program starts it again when it stopped, and the session goes on. A
+    recording can be read again afterward, and a report sets the results against
+    OpenIris's; that report has seen simulated pairs only.
+    Each sample can be put on the rig's clock with an error that holds,
+    tried on simulated clocks only.
+    No camera is chosen. This block is kept short on purpose;
     where the build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
@@ -36,18 +46,64 @@ third_party:
       The runtime's language. CI builds with Ubuntu 24.04's g++ on every push
       and with its clang++ as well in the full check.
   - name: cmake
-    constraint: ">=3.24"
+    constraint: ">=3.28"
     why: >-
-      Builds the C++ side. 3.24 is the first with FIND_PACKAGE_ARGS, which lets
-      an installed GoogleTest serve in place of the download.
+      Builds the C++ side. 3.28 is Ubuntu 24.04's, and the first that can leave
+      a fetched library's own programs out of the build.
   - name: googletest
     constraint: ">=1.18"
     why: The C++ tests. Fetched by hash when not installed; never shipped.
+  - name: tomlplusplus
+    constraint: "==3.5.1"
+    why: Reads the camera files in C++. Fetched by hash; its headers only.
+  - name: nlohmann-json
+    constraint: "==3.12.0"
+    why: >-
+      Writes the recording's JSON files and the console's msgpack in C++. Fetched
+      by hash; its headers only.
+  - name: libzmq
+    constraint: "==4.3.5"
+    why: >-
+      Carries commands and small pictures to the console. Fetched by hash, used
+      unmodified and as a shared library of its own, for its Mozilla license.
+  - name: cppzmq
+    constraint: "==4.11.0"
+    why: libzmq's C++ header. Fetched by hash.
+  - name: zstd
+    constraint: "==1.5.7"
+    why: >-
+      Packs the video after a session and unpacks it to check the copy. Fetched by
+      hash; built from its own sources, under its BSD license.
+  - name: blake3
+    constraint: "==1.8.7"
+    why: >-
+      The sums in a session's DONE, written by xeyes-copy. Fetched by hash; its
+      reference C implementation built from three of its sources, under CC0 1.0.
   - name: python
     constraint: ">=3.11"
     why: >-
       Simulated eyes, the reference finder, tests and the comparison report.
       The floor wl-xcon has. Nothing in Python runs during a session.
+  - name: numpy
+    constraint: ">=2"
+    why: Simulated eyes, the lamp's reach and the reference finder. Never in a session.
+  - name: backports.zstd
+    constraint: ">=1.0"
+    why: Reads packed video in Python below 3.14, which has it itself.
+  - name: coverage
+    constraint: ">=7.10"
+    why: Tells the mutation tool which tests reach each function. Tests only.
+  - name: pyzmq
+    constraint: ">=27"
+    why: The tests' console. Tests only.
+  - name: msgpack
+    constraint: ">=1.1"
+    why: The tests' console, and the golden command pairs. Tests only.
+  - name: playwright
+    constraint: ">=1.50"
+    why: >-
+      Opens the console mock-ups and the comparison's page in a browser and
+      measures them. Tests only.
 
 requires: []
 
@@ -62,5 +118,75 @@ consumes:
       wl-xpreproc places the eye file on the session's clock. This package
       records the line and decodes it only to check it.
 
-# No `publishes` yet: the live sample's format and the `xeyes/` file format are
-# the plan's Tasks 1 and 6, and each is declared here by the task that writes it.
+publishes:
+  - name: eye-live-sample
+    kind: document
+    at: docs/contracts/live-sample.md
+    stability: provisional
+    what: >-
+      What an eye tracker sends wl-xcon for every image pulse, byte by byte:
+      both eyes' P1 - P4 and pupil - P1 with a mark saying good or why not, the
+      middle of the exposure and its error. Format version 1, at most 728 bytes
+      a message. Golden files in tests/golden/live-v1/. wl-xcon owns the format
+      once it adopts it (docs/asks/wl-xcon.md); provisional until then.
+  - name: xeyes-files
+    kind: document
+    at: docs/contracts/xeyes-files.md
+    stability: provisional
+    what: >-
+      What a session leaves: one row for every image pulse with both eyes'
+      measurements, the reason for each refused number and the number itself; the
+      pixels around P1 and P4; the video, full or condensed, as recorded or
+      packed on the lab's storage; events and settings. One folder for each
+      recording of a session. The files describe their own columns. Format
+      version 0 until wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden
+      sessions at 1000 and 500 images a second, and one whose program was
+      killed, in tests/golden/files-v1/.
+  - name: xeyes-improved
+    kind: document
+    at: docs/contracts/improved.md
+    stability: provisional
+    what: >-
+      A recording read again after the session, with its own settings or better
+      ones: the rows of xeyes-files, and for each eye whether it was read from
+      the video, from the kept pixels, or not at all. Beside the video; nothing
+      recorded is changed. Format version 0 until wl-xpreproc agrees to it
+      (docs/asks/wl-xpreproc.md).
+  - name: eye-control
+    kind: document
+    at: docs/contracts/control.md
+    stability: provisional
+    what: >-
+      What a console sends the eye tracker and is answered: open and close a
+      recording, the speed, the lamp's level from a fixed list, settings that
+      change between trials only, suggested settings a person accepts, and how
+      it goes; and the few small pictures a second of each eye. ZeroMQ and
+      msgpack, version 1. Golden pairs in tests/golden/control-v1/.
+  - name: eye-faults
+    kind: document
+    at: docs/contracts/faults.md
+    stability: provisional
+    what: >-
+      What wl-xcon sees when the eye tracker, a camera, the link, the lamp or a
+      drive fails, and what it does: the pause between trials is wl-xcon's, the
+      restart is xeyes-run's. Version 1. Welfare item 1: the PI reviews both
+      halves, as built, before any animal. Tried on simulated cameras only.
+  - name: eye-time-messages
+    kind: document
+    at: docs/contracts/time-messages.md
+    stability: provisional
+    what: >-
+      How the eye tracker asks the rig the time and what wl-xcon answers, 32
+      bytes over UDP, and when the time and error in a live sample are a
+      promise. Version 1. A stand-in for the rig is wl_xeyes/timepeer.py. Tried
+      on simulated clocks and on one machine only.
+  - name: gaze-joining
+    kind: document
+    at: docs/contracts/joining.md
+    stability: provisional
+    what: >-
+      How wl-xcon joins an eye's fine gaze (P1 - P4) and its coarse gaze (pupil
+      - P1) without a jump, and the fast rules that say a saccade has started.
+      Version 1, with golden traces in tests/golden/join-v1/ and a reference in
+      wl_xeyes/join.py. Tried on simulated eyes only. wl-xcon owns it once it
+      adopts it (docs/asks/wl-xcon.md); provisional until then.

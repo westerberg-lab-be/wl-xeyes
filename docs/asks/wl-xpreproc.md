@@ -1,0 +1,199 @@
+# What wl-xeyes asks of wl-xpreproc, and what it answered
+
+Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
+side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**
+
+## Settled
+1. **The folder's name is `xeyes`.** It counts as an acquisition system there, because it carries the
+   barcode, so it needs its own `DONE` marker. **Until their reader is merged, no real session may name
+   `xeyes` in a manifest or a DONE:** it would be refused as unknown.
+2. **wl-xpreproc applies its own blink pads.** Its 50 and 80 ms were measured from the frame where the
+   pupil is lost; our blink starts earlier, when the lid begins to close, so the pads must be measured
+   again on our recordings, perhaps separately for pupil − P1. **The file holds the blink mark without
+   pads**, with each eye's reason on every sample. A padded mark, if written, is a column of its own.
+   The mark sent live and any later, exact mark are two columns if they can differ.
+3. **`live.json` says of the barcode** which bit it is, its polarity, and when in the exposure it is read.
+4. Its archive treats every `*.bin` as a SpikeGLX file today and refuses a session holding `live.bin`.
+   It fixes that with the reader.
+5. Its rules that count samples are checked one by one for 1000/s, not only rescaled.
+
+## Open, for Task 6
+1. **Full video cannot pass through its ingest**, which reads every file DONE lists again, or its archive,
+   which copies every file in the session's folder. So `video/` and `patches.bin` live outside that
+   folder, or are listed by path, size and checksum. **The PI's decision, with the NAS plan.**
+2. **Nothing DONE lists may change afterward.** Compressing the minute files and adding `improved/<n>/`
+   both would. Either DONE waits for the compression, or those files are not under it.
+   Our proposal, which wl-xpreproc accepts: `xeyes/` holds the measurements, closed and marked DONE when
+   the session ends. Video, patches and `improved/` live **outside the whole session folder**, since its
+   archive copies every file under that folder, listed or not: a separate tree keyed by the same session
+   id. `xeyes/` says where they are, as a path relative to a named storage root, never a machine's path.
+   Their checksums stay with them, as they are not final when DONE is written.
+
+## The golden session it needs
+At 1000/s and at 500/s. In each eye: one blink, one loss of P4 alone, one dropped frame, one late sample.
+
+## Built since: what to look at, not yet sent
+
+The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0**; it becomes 1, and is
+frozen, when you agree. Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
+`what.json` there says where. Their rows are whole. Video is cut to the first images and patches to the first half second, which
+the sessions' own events say, so that they fit a repository.
+
+**To agree:** the row (432 bytes), the folder's name `xeyes`, and version 1.
+
+What differs from, or goes past, what you have seen:
+1. **Two places**, as agreed: `xeyes/` holds `live.json`, `live.bin`, `events.jsonl`, `settings.jsonl`, `exchanges.bin`. Video and patches are under
+   a named storage root. `live.json` gives its name and the path under it (`storage`). The two share a random `recording` id,
+   for each session's storage to be recognized.
+2. **`live.json` is written twice**, at opening with `closed: null` and at closing with each file's size and checksum. Nothing in
+   `xeyes/` changes after that. **We write no DONE**; say who writes it and when, once your reader is there.
+3. **Checksums are CRC-32**, not the BLAKE3 that your DONE holds: they are taken while images are being saved, and CRC-32 needs no
+   further library. Whoever writes DONE computes its own.
+4. **Two marks an eye and signal, not one.** `*_fine_mark` is what was sent live. `*_judged_fine_mark` is what the image said, also
+   when it came too late to be sent: 5 and 0 is a good number that was late. A refused or late number is in `*_refused_fine_*` and never in
+   `*_fine_*`. Whether you take up late ones is yours to choose.
+5. **`*_blink_padded`** is a column of its own, with 50 and 80 ms as you had them, measured from our earlier start of a blink.
+   **Use it or your own pads, not both.** The marks have none.
+6. **`restarts` and `pulse` name a row**, not `run` and not the row's number. `restarts` rises when the pulse count starts over. A
+   silence of both cameras of more than 10 s has no rows, only an event (`absent`). Everywhere else every pulse has its row. `run`,
+   the number the samples carried, also changes in mid-count when the rig's clock turns out to be another.
+7. `barcode` in `live.json` says which bit (`line_bit`), whether inverted, and when in the exposure it is read (`read_at`: `ns` and `error_ns`); null until a camera is chosen.
+8. **`mid_ns` is the middle of the exposure on the rig's clock, and not every row's is promised.** Use it where `files.open(…).promised` is true:
+   the rows trusted live, less the whole second before the trust ended or the run number changed. `docs/contracts/xeyes-files.md` has the rule in
+   two steps, for a reader of your own. The golden sessions hold both: no rig for 0.1 s, trust from 0.5 s, and a clock that is set at 1.79 s.
+9. **This PC's own times are beside the rig's** (`mid_pc_ns`, `sent_pc_ns`), and every exchange of times with the rig is in **`exchanges.bin`**,
+   so a wrong clock can be repaired afterward. With `live.json`'s other files it belongs under DONE.
+10. **`session` in `live.json` and `storage.json` is the session's id as wl-xcon gives it**, as you asked on 2026-12-12; `files.open(…, session="…")` refuses
+   another's. Null only where a recording was started by hand without one. `settings.jsonl`'s lines also have the `number` that the rows' `settings`
+   say from that pulse on.
+11. **Each recording of a session has a folder of its own**, `xeyes/1/`, `xeyes/2/`, and the same numbers under the storage root, always, also when
+   there is one. Agreed 2026-12-12, and built: the next part.
+
+**Also asked, as before:** take pupil − P1 (`coarse`) as a second raw definition beside P1 − P4 (`fine`); state sample-count rules in
+ms (XY-014); and plan on barcode and lab time to place the file, since the voltage copy comes last.
+
+## Built since, by the plan's Task 8: what is on the lab's storage, not yet sent
+
+1. **Nothing in `xeyes/` changes after the session**, as agreed: what packing and copying add is written on the storage side only.
+2. **Video there is packed**: `video/left-0001.ximz` in place of `.ximg`, lossless, about half the size on simulated images. `docs/contracts/xeyes-files.md`,
+   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xeyes/packed.py` is 100 lines to copy, or
+   `files.open(…)` reads both kinds alike. `patches.bin` is as it was.
+3. **Read a recording there only when `storage.json` says `copied.whole` is true.** Until then some of it is still on the recording PC. A name ending
+   in `.part` is never a copy.
+4. **Each recording has a folder of its own**, numbered, in `xeyes/` and on the storage, also when there is only one. A recording whose
+   program was killed keeps `closed: null`, and is copied and checked like the others.
+5. **Checksums are of the unpacked bytes**, as they were taken while recording: `bytes` and `crc32` in each description, `closed` for `patches.bin`. Where a
+   killed program left none, `sum_taken` says "when it was copied".
+
+## Its answer of 2026-12-12, and what was built for it (the plan's Task 11), not yet sent
+
+**Agreed there:** the row of 432 bytes; the name `xeyes`; `restarts` and `pulse` as a row's name within a recording; `promised`; CRC-32 in our files.
+
+1. **A folder for each recording, always**: `xeyes/1/`, `xeyes/2/`, and the same numbers under `<storage root>/<under>/`, each complete with its own
+   `live.json` or `storage.json`, which say `number`. `live.json`'s `storage.path` has the number in it. A killed recording keeps `closed: null` and is never
+   touched again; the program that comes after it writes the next number. **A number may be missing, or its folder empty**: that program was
+   stopped before it had begun.
+2. **Reading several as one:** `files.recordings(…)` lists them, `files.whole(…)` joins them and names each gap: after which, before which, from when to when by
+   the lab's clock, and whether the one before was closed. **A row of a session is named by `number`, `restarts` and `pulse`**: after a restart the pulses may be
+   the same numbers again. Each recording's samples have another `run`.
+3. **The lab clock's state** is the event `lab_clock`: synchronized, not synchronized or unknown, with `offset_ns`, `error_ns` (estimated) and `most_ns` (at most),
+   as the kernel has them. At the opening, at each change (looked at once a second) and every minute. Null and "unknown" where nobody can tell.
+4. **`barcode.read_at`** is `{"ns": …, "error_ns": …}` from the start of the exposure, or null. No camera is chosen, so it is null in every real
+   file until then; the golden sessions have 0 ± 1000 ns, made up.
+5. **The text on `promised` now says what the code does**: a row sent exactly 1 s before the trust ended is dropped too.
+6. **`mid_pc_ns` is 0 for the first half second because nobody can know it then**: the camera's clock is placed on this PC's by the quickest image of any half
+   second. It can be worked back afterward from `camera_ns`. `files.open(…).middles` does it, with an error; the contract has the three steps.
+7. **A third golden session, `killed`**, at 500/s: killed at 900 ms, started again 2500 ms after its first image, its pulses from 0 again. Its first
+   recording has no `closed`, video files without `images`, and lacks the rows the program still held. `what.json` says it all. All three
+   have today's layout; the 1000/s one has a lab clock that stops being synchronized, the 500/s one's is unknown.
+8. **The session's id** is the one wl-xcon gave, the same in each of its recordings. The recorder refuses to put a recording beside another session's.
+
+**Who writes DONE, and when: settled with the PI (2026-12-13).** With several recordings a session is over only when wl-xcon says so, not when a recording
+closes. The tool which copies to the lab's storage writes it, with BLAKE3 sums, as you proposed (Task 12b); wl-xcon's word is the `session_over` line below.
+After that the version becomes 1.
+
+## Built since, by the plan's Task 12: a recording read again, not yet sent
+
+1. **`improved/<n>/` is there**, on the storage side beside `video/`, as proposed above: `improved.json` and `rows.bin`, by `docs/contracts/improved.md`,
+   version 0 until you agree. Nothing that was recorded is changed, so DONE is not touched.
+2. **Its rows have the columns of `live.bin`, row for row**, and two more bytes: whether each eye was read from the video, from patches, or not at all. A reader of
+   `live.bin` reads them, if it takes the row's size from the file.
+3. **One more mark, 8: not read again, because the images that were kept do not say.** Take a number only where its mark is 0, as before.
+4. **To agree:** which one you use when there are several. We suggest none by itself: the person who starts the analysis names the number.
+
+## Added before version 1, sent 2026-12-13
+
+The completeness review of 2026-12-13 listed what only a running session could ever write down. The PI decided that every one of those goes into the
+format before version 1. Task 12a added them; the files are still version 0, and the golden sessions in `tests/golden/files-v1/` were made again with
+them. The examples below are from `1000/xeyes/1/` there, where all of the hardware is the simulation's or made up (`what.json`, `hardware`).
+
+1. **A row is 440 bytes, not 432.** Two columns, both from the eye box, and the eyes move by 8 bytes (left from 88, right from 264). A reader that takes
+   the columns from `live.json` needs nothing new.
+   - `box_pulse`, u32 at 72: the eye box's own count of this pulse; 4294967295 not known. Golden: the row's `pulse`, as the simulated box counts the cameras'
+     pulses (5000 at the first row).
+   - `box_apart_100ns`, i16 at 78: how long after the left camera's exposure the right one's began, in 0.1 µs; −32768 not known. Golden: 0 in every row.
+   No eye box is built yet (XY-003): until one is, a recording outside the simulation has "not known" in both.
+2. **`lab_error_ns` is filled** wherever the lab's clock is synchronized: its largest error, plus `mid_pc_error_ns` where `lab_ns` is not an arrival. Golden:
+   900000 in the rows that carry an arrival, 1160101 and the like after it (900000 + 260101); 4294967295 in all of `500`, whose lab clock is never synchronized.
+3. **`live.json` says, beside what it said:**
+   - `program`: `commit`, `dirty`, `build` (`type`, `compiler`, `sanitizers`), `libraries` with their versions, `system`. Golden: `"libraries": {"zstd": "1.5.7",
+     "libzmq": "4.3.5", "cppzmq": "4.11.0", "nlohmann_json": "3.12.0", "tomlplusplus": "3.5.1"}`.
+   - per eye, `camera_read`: what the camera said of itself, read back from it (model, serial, firmware, gain, ROI, flips, trigger, lines, pixel repair, and
+     `time_stamp.marks`: what moment its stamp is). Golden: `"model": "simulated"`, `"roi": {"x": 0, "y": 0, "width": 420, "height": 420}`,
+     `"time_stamp": {"marks": "the start of the exposure", "error_ns": 0}`. A video file says nothing of the camera: there `read` says so and the rest is null.
+   - per eye, `side` ("the animal's own"), `optics` and `patch_mm`; and `lamp`, `optical_setup`, `viewing`, `motors`, `eye_box`, `pc_boot`, and
+     `barcode.protocol`. Golden: `"optical_setup": 2733336773`, `"viewing": "both"`, `"patch_mm": 0.72`.
+   - **`optical_setup`** is the CRC-32 of the optics and the lamp as canonical JSON, never 0 once they are stated; you can work it out again from the file
+     (`xeyes-files.md` says how). The same number is in every live sample, so wl-xcon's calibration maps carry it.
+4. **New events:** `camera_temperature` and `pc_temperature` (at the opening, then once a minute), `eye_box` (its counts, once a second), `motors` (a slide moved
+   since the recording before) and **`session_over`** (wl-xcon said the session is over). Golden: `{"event":"camera_temperature","eye":"left","sensor_c":30.0,
+   "board_c":null,"powered_s":0.0}` at the opening; `{"event":"eye_box","pulses":695,"left_exposures":695,"right_exposures":695,"mismatches":0}` a second later.
+   The golden sessions have no `pc_temperature` (the simulated PC says nothing), no `motors` and no `session_over`.
+5. **`killed/2` now begins with `restarted`** (`"why": "it was killed (signal 9)"`, `value` 1), as the program writes it.
+6. **The golden middles were wrong, and are right now.** The simulation said its images came as their exposure began, so in all 1500 timed rows of `1000` the
+   exposure's middle was 0.475 ms *after* the image arrived. Now an image comes the moment its exposure ends; `image_delay_ms` is `[0.0, 0.0]`, and every
+   `mid_pc_ns` is 0.475 ms before its `arrived_ns`. `files.open(…).check()` names a row whose middle is after its arrival.
+7. **Words settled** in `xeyes-files.md`, "Words that sound alike": the four things called trusted or good, what the confidences are, the pixel frame under
+   an ROI, where `pulse` comes from, an image twice, and `kept` ("yes" or "for now"); and when `lab_ns` is an arrival.
+
+
+### Then, by the plan's Task 12b (the PI's decisions of 2026-12-13)
+
+8. **Raw video is version 2, and an image may have more than 8 bits** (`raw-video.md`). The header is 72 bytes: version 1's 48, then `bits` (u8 at 48),
+   `pixel_format` (u8 at 49: 0 mono8, 1 mono10p, 2 mono12p, 3 mono16), `lines` and `lines_read` (u16 at 50 and 52, the camera's input lines and which of them
+   it read), `triggers` (u64 at 56, its trigger count; all ones not known) and `gain_mdb` (i32 at 64, gain as applied in thousandths of a dB; −2³¹ not known).
+   Packed pixels are one string of bits, the lowest first. **Each camera chooses its depth, 8 unless its file says otherwise**; version 1 files still read, as
+   8 bits. Golden: every `.ximg` in `files-v1/` is version 2 now, mono8, `bits` 8, the rest not known; `tests/golden/raw-v2/` has one small file of each
+   layout, `mono10p.bin` among them, with the rule its pixels follow in its `.json`. Packed video holds version 2 records in blocks of version 1 (`xeyes-files.md`).
+9. **Patches keep every bit**: `patches.bin` is `u16` a pixel where either camera sends more than 8, and then 4648 bytes a record; its description in
+   `storage.json` says the type in its columns and each camera's `bits`. The rows' positions come from the top 8 bits, as live. Golden: `deeper-v1/`, a
+   condensed recording from two cameras of 10 bits (mono10p, 16 × 12 pixels), `"patches": {"bytes": 4648, …, "bits": {"left": 10, "right": 10}}`.
+10. **Condensed video keeps images that nothing the tracker sees chooses**, for both eyes alike, to check what it did not lose: one each
+    `condensed_every_ms` (100) by the pulse count, in files of their own (`left-every-0001.ximg`, `"rule": "every"`, never let go), and a stretch of
+    `condensed_audit_s` (2) in every `condensed_audit_every_s` (60) by the lab's clock, in the ordinary files, each with an `audit` line in the events.
+    **An image is an audit image if its pulse lies in a stretch an `audit` line names, a loss image otherwise.** `live.json`'s `video.condensed` has the
+    numbers. Golden: `deeper-v1/`, with every span made short so that 1.5 s shows each kind: `{"event":"audit","pulse":170,"pulses":100,…}` three times,
+    0.5 s apart; `left-every-0001` holds pulses 300 to 1400; a blink of the left eye at pulses 700 to 709. With the defaults this is about 21% more video
+    than condensed kept before at 1000/s, 25% at 500/s (sums, `xeyes-files.md`, "Size").
+11. **`DONE`** (`xeyes-files.md`, "DONE"): your DoneMarker, version 1 (Task 12c; Task 12b wrote another shape, which your watcher would have refused).
+    `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
+    storage, last and never again. It lists every file of `<session>/xeyes/` but itself, with `bytes` and `blake3`. The record Task 12b put in it is
+    `recordings.json`, the first file written and listed in DONE: every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and the
+    BLAKE3 of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with `closed` false.
+    `files.check_done(session, storage)` checks both in Python alone. Golden: `deeper-v1/session/xeyes/{DONE,recordings.json}`; the `session_folder` and
+    storage `root` in `recordings.json` are the temporary folders it was made in, and its `session` is null, since the test recorder names none.
+12. **Was open (A13): where `<session>/xeyes/` is when you read it.** `DONE` is written into it on the tracker PC, where the recorder wrote it and where
+    the copy runs. How that folder reaches the place you read sessions from, and whether `DONE` travels with it or you look for it on the tracker PC, is not
+    decided. Tell us which you want (XY-056).
+    **Answered 2026-12-13: the folder and DONE travel; DONE is your DoneMarker; the record is recordings.json.** (Task 12c: `DONE` is now your YAML, version 1,
+    listing every file of `<session>/xeyes/`; what item 11 says it held is now in `recordings.json`, listed in it.)
+
+## After the whole-build review of build-1, not yet sent
+
+13. **`<session>/xeyes/session_over.json` may be there**, seldom: wl-xcon's word that the session is over where no recording could take it (the tracker
+    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xeyes-copy` takes it as it takes a `session_over`
+    line, for the recordings up to its `after`, and `DONE` lists it like any other file (`xeyes-files.md`, "DONE"). Nothing in it is a measurement.
+14. **`DONE` never lists an unfinished file**: a `DONE.<hex>.part` or `recordings.json.<hex>.part` that a killed copy left is taken away before the sums
+    are taken, and one left beside a `DONE` that is there is taken away if it is the same file.
+15. **`packed.version` in a stored description is the version of the packing of its blocks**: 1 where the raw video is version 2, which is all the
+    tracker writes now; 0 for version 1 (`xeyes-files.md`, "Packed video").

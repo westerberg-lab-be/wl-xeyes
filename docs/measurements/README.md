@@ -4,4 +4,46 @@ One folder per machine, one file per measurement: `<machine>/<YYYY-MM-DD>-<what>
 output beside it. A record names the script in `tools/` that made it, the commit, the machine, its
 load, and the settings. Machines are named by kind (`dev-mac`, `linux-bench`), never by host name.
 
-**Empty.** Nothing about wl-xeyes has been measured. Numbers in the design are targets.
+`simulation/` holds arithmetic on model eyes, the same on every machine. **It is no measurement**, and each
+record there says so first.
+
+## Between two PCs
+
+`tools/measure_clock.py`, `measure_path.py` and `measure_transport.py` measure the cable from the tracker's PC to the rig's. Run
+alone they use **loopback: one machine, no cable**, and their records say so. Between two Linux PCs, with this repository
+built on both:
+
+1. On the rig's PC: `build/xeyes-measure rig --at 0.0.0.0:9200`
+2. On the tracker's PC, one after the other, with the rig's PC's address on that cable for `HOST`:
+   - `python tools/measure_clock.py --machine linux-pair --cable HOST:9200 --seconds 3600`
+   - `python tools/measure_path.py --machine linux-pair --cable HOST:9200 --seconds 600`
+   - `python tools/measure_transport.py --machine linux-pair --cable HOST:9200`
+3. Stop the first with Ctrl-C. The records are `linux-pair/<date>-<what>-cable.md`.
+
+## Hours of writing
+
+`tools/measure_write.py` runs the tracker and its recorder at full rate, two simulated cameras of 800 x 620 pixels at 1000 a second, 0.99 GB/s, and looks
+through every file it wrote: each image is in them once, or counted as lost. **The plan's 8 hours need a Linux PC with two fast drives**, the system and the
+measurements on one and the video on the other, as the tracker's PC will have them. With this repository built there, and nothing else running:
+
+```sh
+python tools/measure_write.py --machine linux-two-drives --seconds 28800 \
+    --session /mnt/drive-1/xeyes-test/one/xeyes --storage /mnt/drive-2/xeyes-test
+```
+
+- Each video file is looked through, pushed to the drive and then emptied, so 215 GB free on the second drive are enough (two minutes of 60 GB, and the patches' 70 GB).
+  29 TB are written to it all the same, which wears a drive: the PI chooses which.
+- `--whole` keeps every file and leaves it to the system when to write it, both as in a session (XY-029), and shows a drive that gets slower as it fills. Eight hours of that need 29 TB free; one hour, 4 TB.
+- It ends with 0 only if the count of what was lost is true. **None lost is the target**, and the record's table says how many there were, and when: the
+  second-by-second numbers are in the `.csv` beside it.
+- Both folders are new ones, and are removed at the end.
+
+`tools/measure_copy.py` times `xeyes-copy` from one folder to another. For the real storage: `--machine linux-nas --here /mnt/drive-2/xeyes-test --there
+/mnt/nas/xeyes-test --what "the lab's storage" --seconds 60`.
+
+## What there is
+
+**Nothing has been measured on a rig, a camera or an eye.** Numbers in the design are targets. `dev-mac/` times the
+finder on a development machine, on simulated pictures: it says nothing of the tracker PC. So do its records of writing at full rate (a minute, not hours), of
+the copying, and of the compressors, which were chosen there on simulated pictures. It also holds the three cable tools' loopback records, which say
+only that those tools work.

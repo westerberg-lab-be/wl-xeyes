@@ -1,0 +1,1812 @@
+[
+ {
+  "name": "01-facts",
+  "request": {
+   "v": 1,
+   "id": 1,
+   "do": "facts"
+  },
+  "reply": {
+   "v": 1,
+   "id": 1,
+   "ok": true,
+   "why": "",
+   "program": {
+    "name": "wl-xeyes",
+    "version": "0.0.1"
+   },
+   "commands": [
+    "facts",
+    "open",
+    "close",
+    "speed",
+    "lamp",
+    "video",
+    "suggest",
+    "accept",
+    "set",
+    "automatic",
+    "apply",
+    "check",
+    "move",
+    "state",
+    "restart"
+   ],
+   "cameras": {
+    "left": {
+     "name": "example",
+     "width": 420,
+     "height": 360,
+     "um_per_px": 30.0,
+     "rate_hz": 500.0,
+     "exposure_ms": 0.95
+    },
+    "right": {
+     "name": "example",
+     "width": 420,
+     "height": 360,
+     "um_per_px": 30.0,
+     "rate_hz": 500.0,
+     "exposure_ms": 0.95
+    }
+   },
+   "setup": 3,
+   "speeds_hz": [
+    500,
+    1000
+   ],
+   "lamp": {
+    "levels_w_m2": [
+     0,
+     10,
+     20,
+     30,
+     40,
+     50,
+     60,
+     70,
+     80,
+     88
+    ],
+    "absent": ""
+   },
+   "motors": {
+    "slides": [
+     "focus left",
+     "focus right",
+     "sideways"
+    ],
+    "farthest_um": 5000,
+    "absent": "no motors"
+   },
+   "settings": [
+    {
+     "setting": "pupil_mm",
+     "label": "Pupil size",
+     "means": "The smallest and the largest pupil to look for, across.",
+     "unit": "mm",
+     "low": 0.5,
+     "high": 12.0,
+     "step": 0.1,
+     "whole": false,
+     "numbers": 2,
+     "usual": [
+      1.5,
+      9.0
+     ]
+    },
+    {
+     "setting": "p4_model",
+     "label": "Place of the fine reflection",
+     "means": "Where P4, the dim reflection from the back of the lens, lies from the pupil's center, and how it moves with P1. Learned from images.",
+     "unit": "mm",
+     "low": -3.0,
+     "high": 3.0,
+     "step": 0.005,
+     "whole": false,
+     "numbers": 6,
+     "usual": [
+      0.467,
+      -0.618,
+      0.0,
+      0.105,
+      0.0,
+      -0.618
+     ]
+    },
+    {
+     "setting": "p4_search_mm",
+     "label": "Search around it",
+     "means": "How far from that place P4 is looked for.",
+     "unit": "mm",
+     "low": 0.1,
+     "high": 1.0,
+     "step": 0.01,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.3
+    },
+    {
+     "setting": "p4_min_snr",
+     "label": "Dimmest fine reflection",
+     "means": "P4 counts as lost when it is dimmer than this many times the noise.",
+     "unit": "x noise",
+     "low": 5.0,
+     "high": 40.0,
+     "step": 0.5,
+     "whole": false,
+     "numbers": 1,
+     "usual": 8.0
+    },
+    {
+     "setting": "p4_widest_mm",
+     "label": "Widest fine reflection",
+     "means": "P4 counts as lost when it is blurred wider than this.",
+     "unit": "mm",
+     "low": 0.03,
+     "high": 0.15,
+     "step": 0.002,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.06
+    },
+    {
+     "setting": "p4_worst_misfit",
+     "label": "Worst fit of the fine reflection",
+     "means": "P4 counts as lost when it looks less like a round spot than this.",
+     "unit": "x noise",
+     "low": 1.0,
+     "high": 10.0,
+     "step": 0.1,
+     "whole": false,
+     "numbers": 1,
+     "usual": 3.0
+    },
+    {
+     "setting": "p4_edge_mm",
+     "label": "Distance from the pupil's edge",
+     "means": "P4 counts as lost when it is nearer than this to the pupil's edge, where it is cut.",
+     "unit": "mm",
+     "low": 0.02,
+     "high": 0.5,
+     "step": 0.01,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.15
+    },
+    {
+     "setting": "p4_from_p1_mm",
+     "label": "Distance from the bright reflection",
+     "means": "P4 counts as lost when it is nearer than this to P1, whose glare moves it.",
+     "unit": "mm",
+     "low": 0.2,
+     "high": 1.0,
+     "step": 0.01,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.4
+    },
+    {
+     "setting": "p4_patch_mm",
+     "label": "Fit square, fine reflection",
+     "means": "The width of the square of image that P4 is fitted on.",
+     "unit": "mm",
+     "low": 0.1,
+     "high": 0.6,
+     "step": 0.03,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.21
+    },
+    {
+     "setting": "p1_patch_mm",
+     "label": "Fit square, bright reflection",
+     "means": "The width of the square of image that P1, the bright reflection from the cornea, is fitted on.",
+     "unit": "mm",
+     "low": 0.2,
+     "high": 1.0,
+     "step": 0.03,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.39
+    },
+    {
+     "setting": "p1_reach_mm",
+     "label": "Reach of the bright reflection",
+     "means": "The farthest P1 can be from the pupil's center.",
+     "unit": "mm",
+     "low": 1.0,
+     "high": 6.0,
+     "step": 0.1,
+     "whole": false,
+     "numbers": 1,
+     "usual": 3.0
+    },
+    {
+     "setting": "p1_full_mm",
+     "label": "Size of the bright reflection",
+     "means": "The smallest and the largest patch of full pixels that can be P1.",
+     "unit": "mm",
+     "low": 0.03,
+     "high": 1.0,
+     "step": 0.01,
+     "whole": false,
+     "numbers": 2,
+     "usual": [
+      0.09,
+      0.45
+     ]
+    },
+    {
+     "setting": "p1_widest_mm",
+     "label": "Widest bright reflection",
+     "means": "P1 counts as lost when it is wider than this: a glint on a lid often is.",
+     "unit": "mm",
+     "low": 0.03,
+     "high": 0.15,
+     "step": 0.002,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.05
+    },
+    {
+     "setting": "p1_worst_misfit",
+     "label": "Worst fit of the bright reflection",
+     "means": "P1 counts as lost when it looks less like a round spot than this.",
+     "unit": "x noise",
+     "low": 1.0,
+     "high": 50.0,
+     "step": 0.5,
+     "whole": false,
+     "numbers": 1,
+     "usual": 10.0
+    },
+    {
+     "setting": "full_dn",
+     "label": "Full pixel",
+     "means": "Pixels at this level or above are full, and left out of P1's fit.",
+     "unit": "gray level",
+     "low": 100.0,
+     "high": 255.0,
+     "step": 1.0,
+     "whole": true,
+     "numbers": 1,
+     "usual": 250.0
+    },
+    {
+     "setting": "spot_sigma_mm",
+     "label": "Usual spot width",
+     "means": "The width each fit starts from.",
+     "unit": "mm",
+     "low": 0.01,
+     "high": 0.1,
+     "step": 0.001,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.035
+    },
+    {
+     "setting": "edge_miss_mm",
+     "label": "Pupil edge, miss allowed",
+     "means": "A point this far off the fitted outline is not on the pupil's edge.",
+     "unit": "mm",
+     "low": 0.01,
+     "high": 0.2,
+     "step": 0.005,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.035
+    },
+    {
+     "setting": "edge_part",
+     "label": "Pupil edge, part needed",
+     "means": "The part of the outline that must be seen, or there is no pupil.",
+     "unit": "",
+     "low": 0.1,
+     "high": 0.9,
+     "step": 0.05,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.3
+    },
+    {
+     "setting": "pupil_rays",
+     "label": "Pupil edge, points",
+     "means": "How many points of the pupil's edge are looked for.",
+     "unit": "",
+     "low": 16.0,
+     "high": 256.0,
+     "step": 8.0,
+     "whole": true,
+     "numbers": 1,
+     "usual": 64.0
+    },
+    {
+     "setting": "shrink",
+     "label": "Shrink before looking",
+     "means": "The pupil is first looked for in an image shrunk this many times.",
+     "unit": "x",
+     "low": 2.0,
+     "high": 16.0,
+     "step": 1.0,
+     "whole": true,
+     "numbers": 1,
+     "usual": 4.0
+    },
+    {
+     "setting": "fit_steps",
+     "label": "Fit steps",
+     "means": "How many steps each fit of a spot takes.",
+     "unit": "",
+     "low": 1.0,
+     "high": 50.0,
+     "step": 1.0,
+     "whole": true,
+     "numbers": 1,
+     "usual": 6.0
+    },
+    {
+     "setting": "speed_mm_per_ms",
+     "label": "Fastest believable movement",
+     "means": "A signal that moved faster than this is not believed.",
+     "unit": "mm/ms",
+     "low": 0.02,
+     "high": 1.0,
+     "step": 0.01,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.12
+    },
+    {
+     "setting": "lid_drop",
+     "label": "Blink: lid falls by",
+     "means": "A blink begins when the opening between the lids shrinks by this part of its usual size,",
+     "unit": "",
+     "low": 0.05,
+     "high": 0.95,
+     "step": 0.05,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.3
+    },
+    {
+     "setting": "lid_drop_ms",
+     "label": "Blink: within",
+     "means": "within this time,",
+     "unit": "ms",
+     "low": 1.0,
+     "high": 200.0,
+     "step": 1.0,
+     "whole": false,
+     "numbers": 1,
+     "usual": 10.0
+    },
+    {
+     "setting": "covered",
+     "label": "Blink: pupil covered",
+     "means": "or when the upper lid hides this part of the pupil's edge.",
+     "unit": "",
+     "low": 0.05,
+     "high": 0.95,
+     "step": 0.05,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.25
+    },
+    {
+     "setting": "blink_ends_ms",
+     "label": "Blink: ends after",
+     "means": "It ends when the lids have been open for this long.",
+     "unit": "ms",
+     "low": 1.0,
+     "high": 500.0,
+     "step": 1.0,
+     "whole": false,
+     "numbers": 1,
+     "usual": 10.0
+    },
+    {
+     "setting": "blink_longest_ms",
+     "label": "Blink: longest",
+     "means": "An eye shut for longer than this is lost, not blinking.",
+     "unit": "ms",
+     "low": 100.0,
+     "high": 10000.0,
+     "step": 100.0,
+     "whole": false,
+     "numbers": 1,
+     "usual": 1000.0
+    }
+   ],
+   "marks": [
+    "good",
+    "blink",
+    "P1 lost",
+    "P4 lost",
+    "pupil lost",
+    "late",
+    "not believable",
+    "no image"
+   ],
+   "pictures": {
+    "port": 59746,
+    "per_second": 5.0,
+    "topics": [
+     "left/small",
+     "right/small",
+     "left/full",
+     "right/full"
+    ]
+   },
+   "storage": {
+    "name": "eyes"
+   }
+  }
+ },
+ {
+  "name": "02-state",
+  "request": {
+   "v": 1,
+   "id": 2,
+   "do": "state"
+  },
+  "reply": {
+   "v": 1,
+   "id": 2,
+   "ok": true,
+   "why": "",
+   "running": "running",
+   "reason": "",
+   "restarts": 0,
+   "run": 2053603976,
+   "rate_hz": 500.0,
+   "newest_pulse": 51,
+   "newest_age_ms": 1.698,
+   "clock": {
+    "trusted": false,
+    "error_us": null,
+    "arrival_time": true,
+    "cameras_apart": 0
+   },
+   "eyes": {
+    "left": {
+     "camera": "running",
+     "images": 53,
+     "signal": "coarse",
+     "precise_lost_percent": 100.0,
+     "coarse_lost_percent": 15.38,
+     "dropped_percent": 15.38,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 44,
+       "pupil lost": 0,
+       "late": 7,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 7,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 8
+    },
+    "right": {
+     "camera": "running",
+     "images": 53,
+     "signal": "coarse",
+     "precise_lost_percent": 100.0,
+     "coarse_lost_percent": 7.69,
+     "dropped_percent": 7.69,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 48,
+       "pupil lost": 0,
+       "late": 3,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 3,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 4
+    }
+   },
+   "pulses_without_sample": 1,
+   "settings": {
+    "number": 14,
+    "left": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 8.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    },
+    "right": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 8.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    }
+   },
+   "waiting": [],
+   "last_changes": [],
+   "automatic": false,
+   "look": {
+    "stage": "none",
+    "seconds_left": 0,
+    "suggestion": null,
+    "back": false
+   },
+   "recording": null,
+   "last_recording": null,
+   "storage": {
+    "free_gb": 325.2,
+    "hours_left": {
+     "full": 0.59,
+     "condensed": 2.55
+    },
+    "step": "enough",
+    "waiting_for_nas": 0
+   },
+   "lamp_w_m2": null,
+   "warnings": [
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 15.4% of its images did not come, or came too late",
+    "the right eye: 7.7% of its images did not come, or came too late"
+   ]
+  }
+ },
+ {
+  "name": "03-lamp",
+  "request": {
+   "v": 1,
+   "id": 3,
+   "do": "lamp",
+   "who": "a tester",
+   "level_w_m2": 20
+  },
+  "reply": {
+   "v": 1,
+   "id": 3,
+   "ok": true,
+   "why": "",
+   "level_w_m2": 20
+  }
+ },
+ {
+  "name": "04-lamp-no-such-level",
+  "request": {
+   "v": 1,
+   "id": 4,
+   "do": "lamp",
+   "who": "a tester",
+   "level_w_m2": 45
+  },
+  "reply": {
+   "v": 1,
+   "id": 4,
+   "ok": false,
+   "why": "45 W/m2 is not one of the lamp's levels: 0, 10, 20, 30, 40, 50, 60, 70, 80, 88"
+  }
+ },
+ {
+  "name": "05-speed",
+  "request": {
+   "v": 1,
+   "id": 5,
+   "do": "speed",
+   "who": "a tester",
+   "rate_hz": 1000
+  },
+  "reply": {
+   "v": 1,
+   "id": 5,
+   "ok": true,
+   "why": "",
+   "rate_hz": 1000
+  }
+ },
+ {
+  "name": "06-speed-no-such-speed",
+  "request": {
+   "v": 1,
+   "id": 6,
+   "do": "speed",
+   "who": "a tester",
+   "rate_hz": 750
+  },
+  "reply": {
+   "v": 1,
+   "id": 6,
+   "ok": false,
+   "why": "a speed is 500 or 1000 images a second, not 750"
+  }
+ },
+ {
+  "name": "07-move-nobody-there",
+  "request": {
+   "v": 1,
+   "id": 7,
+   "do": "move",
+   "who": "a tester",
+   "slide": "sideways",
+   "um": 200,
+   "person_at_rig": false
+  },
+  "reply": {
+   "v": 1,
+   "id": 7,
+   "ok": false,
+   "why": "a person at the rig must confirm every move"
+  }
+ },
+ {
+  "name": "08-move-no-motors",
+  "request": {
+   "v": 1,
+   "id": 8,
+   "do": "move",
+   "who": "a tester",
+   "slide": "sideways",
+   "um": 200,
+   "person_at_rig": true
+  },
+  "reply": {
+   "v": 1,
+   "id": 8,
+   "ok": false,
+   "why": "no motors"
+  }
+ },
+ {
+  "name": "09-suggest-collecting",
+  "request": {
+   "v": 1,
+   "id": 9,
+   "do": "suggest",
+   "seconds": 1
+  },
+  "reply": {
+   "v": 1,
+   "id": 9,
+   "ok": true,
+   "why": "",
+   "stage": "collecting",
+   "seconds_left": 1.0
+  }
+ },
+ {
+  "name": "10-suggest-ready",
+  "request": {
+   "v": 1,
+   "id": 10,
+   "do": "suggest"
+  },
+  "reply": {
+   "v": 1,
+   "id": 10,
+   "ok": true,
+   "why": "",
+   "stage": "ready",
+   "seconds_left": 0,
+   "suggestion": {
+    "id": 1,
+    "back": false,
+    "why": "",
+    "left": {
+     "why": "the eye is measured in 100% of open images with these, and in 0% with the settings in use",
+     "good_percent_now": 0.0,
+     "good_percent_then": 100.0,
+     "settings": [
+      {
+       "setting": "p4_model",
+       "was": [
+        0.0,
+        -0.4,
+        0.0,
+        0.5,
+        0.0,
+        -0.4
+       ],
+       "is": [
+        0.498,
+        -0.4,
+        0.0,
+        -0.071,
+        0.0,
+        -0.4
+       ],
+       "why": "the fine reflection (P4) lay 0.76 mm from where it is looked for, in 25 images. The eye looked to too few places to learn how it moves along, so only its place is corrected"
+      }
+     ]
+    },
+    "right": {
+     "why": "the eye is measured in 100% of open images with these, and in 0% with the settings in use",
+     "good_percent_now": 0.0,
+     "good_percent_then": 100.0,
+     "settings": [
+      {
+       "setting": "p4_model",
+       "was": [
+        0.0,
+        -0.4,
+        0.0,
+        0.5,
+        0.0,
+        -0.4
+       ],
+       "is": [
+        0.46,
+        -0.4,
+        0.0,
+        -0.073,
+        0.0,
+        -0.4
+       ],
+       "why": "the fine reflection (P4) lay 0.74 mm from where it is looked for, in 25 images. The eye looked to too few places to learn how it moves along, so only its place is corrected"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "11-check-animal-ready",
+  "request": {
+   "v": 1,
+   "id": 11,
+   "do": "check",
+   "what": "animal"
+  },
+  "reply": {
+   "v": 1,
+   "id": 11,
+   "ok": true,
+   "why": "",
+   "stage": "ready",
+   "seconds_left": 0,
+   "left": {
+    "images": 25,
+    "open": 25,
+    "noise_dn": 2.06,
+    "p1_dn": 6654.4,
+    "p4_dn": 3.2,
+    "p4_snr": 1.5,
+    "p4_width_um": 14.0,
+    "pupil_mm": 5.01,
+    "precise_lost_percent": 100.0,
+    "coarse_lost_percent": 15.14
+   },
+   "right": {
+    "images": 25,
+    "open": 25,
+    "noise_dn": 2.04,
+    "p1_dn": 7261.2,
+    "p4_dn": 2.7,
+    "p4_snr": 1.3,
+    "p4_width_um": 45.4,
+    "pupil_mm": 5.01,
+    "precise_lost_percent": 100.0,
+    "coarse_lost_percent": 18.09
+   }
+  }
+ },
+ {
+  "name": "12-check-model-eye",
+  "request": {
+   "v": 1,
+   "id": 12,
+   "do": "check",
+   "what": "model eye"
+  },
+  "reply": {
+   "v": 1,
+   "id": 12,
+   "ok": false,
+   "why": "no motor turns a model eye yet"
+  }
+ },
+ {
+  "name": "13-check-storage",
+  "request": {
+   "v": 1,
+   "id": 13,
+   "do": "check",
+   "what": "storage",
+   "hours": 2
+  },
+  "reply": {
+   "v": 1,
+   "id": 13,
+   "ok": true,
+   "why": "",
+   "stage": "ready",
+   "seconds_left": 0,
+   "hours": 2.0,
+   "fits": {
+    "full": false,
+    "condensed": false
+   },
+   "hours_left": {
+    "full": 0.3,
+    "condensed": 1.18
+   },
+   "waiting_for_nas": 0,
+   "warnings": [
+    "video fits for only 1.1 h even if condensed, and 2 h are planned. When video stops, measurements go on"
+   ]
+  }
+ },
+ {
+  "name": "14-check-storage-no-hours",
+  "request": {
+   "v": 1,
+   "id": 14,
+   "do": "check",
+   "what": "storage"
+  },
+  "reply": {
+   "v": 1,
+   "id": 14,
+   "ok": false,
+   "why": "hours is missing"
+  }
+ },
+ {
+  "name": "15-accept",
+  "request": {
+   "v": 1,
+   "id": 15,
+   "do": "accept",
+   "who": "a tester",
+   "suggestion": 1
+  },
+  "reply": {
+   "v": 1,
+   "id": 15,
+   "ok": true,
+   "why": "",
+   "waiting": [
+    {
+     "setting": "p4_model",
+     "eye": "left",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.498,
+      -0.4,
+      0.0,
+      -0.071,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    },
+    {
+     "setting": "p4_model",
+     "eye": "right",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.46,
+      -0.4,
+      0.0,
+      -0.073,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    }
+   ]
+  }
+ },
+ {
+  "name": "16-apply",
+  "request": {
+   "v": 1,
+   "id": 16,
+   "do": "apply"
+  },
+  "reply": {
+   "v": 1,
+   "id": 16,
+   "ok": true,
+   "why": "",
+   "changed": [
+    {
+     "setting": "p4_model",
+     "eye": "left",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.498,
+      -0.4,
+      0.0,
+      -0.071,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    },
+    {
+     "setting": "p4_model",
+     "eye": "right",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.46,
+      -0.4,
+      0.0,
+      -0.073,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    }
+   ],
+   "number": 15,
+   "from": 1094
+  }
+ },
+ {
+  "name": "17-open-no-session-id",
+  "request": {
+   "v": 1,
+   "id": 17,
+   "do": "open",
+   "who": "a tester",
+   "animal": "simulated",
+   "folder": "/sessions/example/xeyes"
+  },
+  "reply": {
+   "v": 1,
+   "id": 17,
+   "ok": false,
+   "why": "session is missing: the session's id, so that its files can be told from another's"
+  }
+ },
+ {
+  "name": "18-open",
+  "request": {
+   "v": 1,
+   "id": 18,
+   "do": "open",
+   "who": "a tester",
+   "session": "example-1",
+   "animal": "simulated",
+   "folder": "/sessions/example/xeyes"
+  },
+  "reply": {
+   "v": 1,
+   "id": 18,
+   "ok": true,
+   "why": "",
+   "recording": 1,
+   "from": 1174
+  }
+ },
+ {
+  "name": "19-state-recording",
+  "request": {
+   "v": 1,
+   "id": 19,
+   "do": "state"
+  },
+  "reply": {
+   "v": 1,
+   "id": 19,
+   "ok": true,
+   "why": "",
+   "running": "running",
+   "reason": "",
+   "restarts": 0,
+   "run": 3113707578,
+   "rate_hz": 1000.0,
+   "newest_pulse": 1590,
+   "newest_age_ms": 1.241,
+   "clock": {
+    "trusted": false,
+    "error_us": null,
+    "arrival_time": true,
+    "cameras_apart": 0
+   },
+   "eyes": {
+    "left": {
+     "camera": "running",
+     "images": 1594,
+     "signal": "coarse",
+     "precise_lost_percent": 78.94,
+     "coarse_lost_percent": 20.55,
+     "dropped_percent": 20.55,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 49,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 49,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 121
+    },
+    "right": {
+     "camera": "running",
+     "images": 1593,
+     "signal": "coarse",
+     "precise_lost_percent": 79.2,
+     "coarse_lost_percent": 22.82,
+     "dropped_percent": 22.82,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 49,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 49,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 120
+    }
+   },
+   "pulses_without_sample": 71,
+   "settings": {
+    "number": 15,
+    "left": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.498,
+      -0.4,
+      0.0,
+      -0.071,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 8.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    },
+    "right": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.46,
+      -0.4,
+      0.0,
+      -0.073,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 8.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    }
+   },
+   "waiting": [],
+   "last_changes": [
+    {
+     "setting": "p4_model",
+     "eye": "left",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.498,
+      -0.4,
+      0.0,
+      -0.071,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    },
+    {
+     "setting": "p4_model",
+     "eye": "right",
+     "was": [
+      0.0,
+      -0.4,
+      0.0,
+      0.5,
+      0.0,
+      -0.4
+     ],
+     "is": [
+      0.46,
+      -0.4,
+      0.0,
+      -0.073,
+      0.0,
+      -0.4
+     ],
+     "who": "a tester"
+    }
+   ],
+   "automatic": false,
+   "look": {
+    "stage": "ready",
+    "seconds_left": 0,
+    "suggestion": 1,
+    "back": false
+   },
+   "recording": {
+    "session": "example-1",
+    "animal": "simulated",
+    "recording": 1,
+    "from": 1174,
+    "video": "full",
+    "given_up": [],
+    "rows": 111,
+    "could_not_write": 0,
+    "trouble": "",
+    "closing": false
+   },
+   "last_recording": null,
+   "storage": {
+    "free_gb": 325.2,
+    "hours_left": {
+     "full": 0.3,
+     "condensed": 1.18
+    },
+    "step": "enough",
+    "waiting_for_nas": 0
+   },
+   "lamp_w_m2": 20,
+   "warnings": [
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 20.6% of its images did not come, or came too late",
+    "the right eye: 22.8% of its images did not come, or came too late"
+   ]
+  }
+ },
+ {
+  "name": "20-set",
+  "request": {
+   "v": 1,
+   "id": 20,
+   "do": "set",
+   "who": "a tester",
+   "eye": "left",
+   "settings": {
+    "p4_min_snr": 9
+   }
+  },
+  "reply": {
+   "v": 1,
+   "id": 20,
+   "ok": true,
+   "why": "",
+   "waiting": [
+    {
+     "setting": "p4_min_snr",
+     "eye": "left",
+     "was": 8.0,
+     "is": 9.0,
+     "who": "a tester"
+    }
+   ]
+  }
+ },
+ {
+  "name": "21-set-outside-its-limits",
+  "request": {
+   "v": 1,
+   "id": 21,
+   "do": "set",
+   "who": "a tester",
+   "eye": "left",
+   "settings": {
+    "p4_min_snr": 99
+   }
+  },
+  "reply": {
+   "v": 1,
+   "id": 21,
+   "ok": false,
+   "why": "p4_min_snr (Dimmest fine reflection) is 5 to 40 x noise, not 99"
+  }
+ },
+ {
+  "name": "22-apply-at-a-pulse",
+  "request": {
+   "v": 1,
+   "id": 22,
+   "do": "apply",
+   "pulse": 1
+  },
+  "reply": {
+   "v": 1,
+   "id": 22,
+   "ok": true,
+   "why": "",
+   "changed": [
+    {
+     "setting": "p4_min_snr",
+     "eye": "left",
+     "was": 8.0,
+     "is": 9.0,
+     "who": "a tester"
+    }
+   ],
+   "number": 16,
+   "from": 1646
+  }
+ },
+ {
+  "name": "23-automatic",
+  "request": {
+   "v": 1,
+   "id": 23,
+   "do": "automatic",
+   "who": "a tester",
+   "on": false
+  },
+  "reply": {
+   "v": 1,
+   "id": 23,
+   "ok": true,
+   "why": "",
+   "on": false
+  }
+ },
+ {
+  "name": "24-video",
+  "request": {
+   "v": 1,
+   "id": 24,
+   "do": "video",
+   "who": "a tester",
+   "video": "condensed"
+  },
+  "reply": {
+   "v": 1,
+   "id": 24,
+   "ok": true,
+   "why": "",
+   "video": "condensed"
+  }
+ },
+ {
+  "name": "25-video-full-again",
+  "request": {
+   "v": 1,
+   "id": 25,
+   "do": "video",
+   "who": "a tester",
+   "video": "full"
+  },
+  "reply": {
+   "v": 1,
+   "id": 25,
+   "ok": false,
+   "why": "condensed video does not become full again: what was let go is gone"
+  }
+ },
+ {
+  "name": "26-lamp-in-a-session",
+  "request": {
+   "v": 1,
+   "id": 26,
+   "do": "lamp",
+   "who": "a tester",
+   "level_w_m2": 10
+  },
+  "reply": {
+   "v": 1,
+   "id": 26,
+   "ok": false,
+   "why": "the lamp's level is set between sessions, and a session is being recorded"
+  }
+ },
+ {
+  "name": "27-close",
+  "request": {
+   "v": 1,
+   "id": 27,
+   "do": "close",
+   "who": "a tester"
+  },
+  "reply": {
+   "v": 1,
+   "id": 27,
+   "ok": true,
+   "why": "",
+   "recording": 1,
+   "until": 1665
+  }
+ },
+ {
+  "name": "28-state-closed",
+  "request": {
+   "v": 1,
+   "id": 28,
+   "do": "state"
+  },
+  "reply": {
+   "v": 1,
+   "id": 28,
+   "ok": true,
+   "why": "",
+   "running": "running",
+   "reason": "",
+   "restarts": 0,
+   "run": 3113707578,
+   "rate_hz": 1000.0,
+   "newest_pulse": 1707,
+   "newest_age_ms": 0.209,
+   "clock": {
+    "trusted": false,
+    "error_us": null,
+    "arrival_time": true,
+    "cameras_apart": 0
+   },
+   "eyes": {
+    "left": {
+     "camera": "running",
+     "images": 1710,
+     "signal": "coarse",
+     "precise_lost_percent": 75.76,
+     "coarse_lost_percent": 21.37,
+     "dropped_percent": 21.37,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 929,
+       "pupil lost": 0,
+       "late": 106,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 106,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 365
+    },
+    "right": {
+     "camera": "running",
+     "images": 1710,
+     "signal": "coarse",
+     "precise_lost_percent": 78.22,
+     "coarse_lost_percent": 25.7,
+     "dropped_percent": 25.7,
+     "p1_percent": null,
+     "lost": {
+      "precise": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 897,
+       "pupil lost": 0,
+       "late": 180,
+       "not believable": 0,
+       "no image": 0
+      },
+      "coarse": {
+       "blink": 0,
+       "P1 lost": 0,
+       "P4 lost": 0,
+       "pupil lost": 0,
+       "late": 180,
+       "not believable": 0,
+       "no image": 0
+      }
+     },
+     "images_late": 440
+    }
+   },
+   "pulses_without_sample": 259,
+   "settings": {
+    "number": 16,
+    "left": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.498,
+      -0.4,
+      0.0,
+      -0.071,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 9.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    },
+    "right": {
+     "pupil_mm": [
+      1.5,
+      9.0
+     ],
+     "p4_model": [
+      0.46,
+      -0.4,
+      0.0,
+      -0.073,
+      0.0,
+      -0.4
+     ],
+     "p4_search_mm": 0.3,
+     "p4_min_snr": 8.0,
+     "p4_widest_mm": 0.06,
+     "p4_worst_misfit": 3.0,
+     "p4_edge_mm": 0.15,
+     "p4_from_p1_mm": 0.4,
+     "p4_patch_mm": 0.21,
+     "p1_patch_mm": 0.39,
+     "p1_reach_mm": 3.0,
+     "p1_full_mm": [
+      0.09,
+      0.45
+     ],
+     "p1_widest_mm": 0.05,
+     "p1_worst_misfit": 10.0,
+     "full_dn": 250.0,
+     "spot_sigma_mm": 0.035,
+     "edge_miss_mm": 0.035,
+     "edge_part": 0.3,
+     "pupil_rays": 64.0,
+     "shrink": 4.0,
+     "fit_steps": 6.0,
+     "speed_mm_per_ms": 0.12,
+     "lid_drop": 0.3,
+     "lid_drop_ms": 10.0,
+     "covered": 0.25,
+     "blink_ends_ms": 10.0,
+     "blink_longest_ms": 1000.0
+    }
+   },
+   "waiting": [],
+   "last_changes": [
+    {
+     "setting": "p4_min_snr",
+     "eye": "left",
+     "was": 8.0,
+     "is": 9.0,
+     "who": "a tester"
+    }
+   ],
+   "automatic": false,
+   "look": {
+    "stage": "ready",
+    "seconds_left": 0,
+    "suggestion": 1,
+    "back": false
+   },
+   "recording": null,
+   "last_recording": {
+    "session": "example-1",
+    "animal": "simulated",
+    "recording": 1,
+    "from": 1174,
+    "video": "condensed",
+    "given_up": [
+     {
+      "lab_ns": 1797118968360203667,
+      "run": 3113707578,
+      "pulse": 1649,
+      "event": "condensed",
+      "who": "a tester"
+     }
+    ],
+    "rows": 491,
+    "could_not_write": 0,
+    "trouble": "",
+    "whole": true
+   },
+   "storage": {
+    "free_gb": 325.0,
+    "hours_left": {
+     "full": 0.3,
+     "condensed": 1.18
+    },
+    "step": "enough",
+    "waiting_for_nas": 3
+   },
+   "lamp_w_m2": 20,
+   "warnings": [
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 21.4% of its images did not come, or came too late",
+    "the right eye: 25.7% of its images did not come, or came too late"
+   ]
+  }
+ },
+ {
+  "name": "29-no-such-command",
+  "request": {
+   "v": 1,
+   "id": 29,
+   "do": "reboot"
+  },
+  "reply": {
+   "v": 1,
+   "id": 29,
+   "ok": false,
+   "why": "no command is called \"reboot\""
+  }
+ },
+ {
+  "name": "30-restart-nobody",
+  "request": {
+   "v": 1,
+   "id": 30,
+   "do": "restart"
+  },
+  "reply": {
+   "v": 1,
+   "id": 30,
+   "ok": false,
+   "why": "who is missing"
+  }
+ },
+ {
+  "name": "31-restart",
+  "request": {
+   "v": 1,
+   "id": 31,
+   "do": "restart",
+   "who": "a tester"
+  },
+  "reply": {
+   "v": 1,
+   "id": 31,
+   "ok": true,
+   "why": ""
+  }
+ },
+ {
+  "name": "32-state-restarting",
+  "request": {
+   "v": 1,
+   "id": 32,
+   "do": "state"
+  },
+  "reply": {
+   "v": 1,
+   "id": 32,
+   "ok": true,
+   "why": "",
+   "running": "restarting",
+   "reason": "asked for by a tester",
+   "restarts": 0,
+   "run": null,
+   "newest_pulse": 1709,
+   "newest_age_ms": 0.683,
+   "recording": null,
+   "warnings": [
+    "the tracker is being started, and gives no positions yet: asked for by a tester"
+   ]
+  }
+ }
+]

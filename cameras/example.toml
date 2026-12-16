@@ -1,0 +1,16 @@
+# AN EXAMPLE, NOT A CHOICE: no camera is chosen. The design's example (its §3.1), for simulation and tests.
+name = "example"
+width_px = 800
+height_px = 620
+pixel_um = 9.0
+um_per_px = 30.0          # at the eye, with the lens
+rate_hz = 1000.0
+exposure_ms = 0.95
+bits = 8
+# pixel_format = "mono8"  # how they are sent, mono8 if left out: mono8, mono10p, mono12p or mono16 (docs/contracts/raw-video.md)
+read_noise_e = 4.7        # electrons, high conversion gain
+well_e = 19557.0          # electrons, the same mode
+dn_per_e = 0.1            # image steps per electron
+qe_850 = 0.20             # the part of the light at 850 nm that is caught
+camera_below_deg = 35.0   # below the line of sight
+lamp_below_deg = 25.0

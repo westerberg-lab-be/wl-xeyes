@@ -1,0 +1,455 @@
+"""Fine and coarse gaze join without a jump, and the fast rule fires soon and not in fixation.
+
+Every sample here is simulated or made up. The trials of the rules, the golden traces and their signals
+come from `tools/try_joining.py`."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from wl_xeyes import cameras, join, simeyes, simmotion
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOL = ROOT / "tools" / "try_joining.py"
+GOLDEN = ROOT / "tests" / "golden" / "join-v1"
+RECORDS = ROOT / "docs" / "measurements" / "simulation"
+NAN, INF = math.nan, math.inf
+OFF = (-1.5, 0.8)  # coarse reads this far off fine
+RATES = pytest.mark.parametrize("rate", [1000, 500])
+
+_spec = importlib.util.spec_from_file_location("try_joining", TOOL)
+trying = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(trying)
+
+
+def off(at, by=OFF):
+    return at[0] + by[0], at[1] + by[1]
+
+
+def nowhere(answer) -> bool:
+    return math.isnan(answer[0]) and math.isnan(answer[1]) and answer[2] is None
+
+
+def feed(joiner, times, fine=True, coarse=True, at=(3.0, 2.0)):
+    """Steps with the eye still at `at`: the last answer, and every signal's name."""
+    answer, names = None, []
+    for t in times:
+        answer = joiner.step(t, at if fine else None, off(at) if coarse else None)
+        names.append(answer[2])
+    return answer, names
+
+
+def ticks(start, seconds, rate=1000):
+    return [start + n / rate for n in range(round(seconds * rate))]
+
+
+# ------------------------------------------------------------------------------------- joining
+
+
+@RATES
+def test_no_jump_when_p4_goes(rate):
+    """With fixation's own drift and trembling, and noise on both signals."""
+    points = trying.fixation(1.0, rate, noise_deg=0.0065, seed=3)
+    joiner = join.Joiner()
+    noise = np.random.default_rng(4).normal(0, 0.0065, (len(points), 2))
+    for n, at in enumerate(points[:-1]):
+        last = joiner.step(n / rate, at, off(at, np.add(OFF, noise[n])))
+    assert last == (*points[-2], "fine")
+    n = len(points) - 1
+    x, y, name = joiner.step(n / rate, None, off(points[n]))
+    assert name == "coarse"
+    assert math.dist((x, y), last[:2]) < 0.05
+    assert joiner.shift == pytest.approx((1.5, -0.8), abs=0.01)
+
+
+@RATES
+def test_back_to_fine_after_50_ms_of_good(rate):
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.6, rate))
+    feed(joiner, ticks(0.6, 0.1, rate), fine=False)
+    _, names = feed(joiner, ticks(0.7, 0.02, rate))
+    assert set(names) == {"coarse"}, "a 20 ms flicker switched"
+    feed(joiner, ticks(0.72, 0.01, rate), fine=False)
+    # A day into the clock, where 50 ms is not exactly 50 ms.
+    for start in (0.73, 86_400.1):
+        feed(joiner, [start - 1 / rate], fine=False)
+        times = ticks(start, 0.06, rate)
+        _, names = feed(joiner, times)
+        first = names.index("fine")
+        assert times[first] - start == pytest.approx(0.050, abs=1e-9)
+        assert set(names[:first]) == {"coarse"} and set(names[first:]) == {"fine"}
+    joiner = join.Joiner()
+    feed(joiner, [0.0], fine=False)
+    assert feed(joiner, [1.0, 1.049, 1.050])[1] == ["coarse", "coarse", "fine"]
+
+
+def test_fine_never_seen_means_no_shift():
+    joiner = join.Joiner()
+    for t in ticks(0, 0.2):
+        assert joiner.step(t, None, (4.0, 1.0)) == (4.0, 1.0, "coarse")
+        assert joiner.shift is None, "unshifted, and must say so"
+
+
+def test_the_first_good_fine_is_given_at_once():
+    assert join.Joiner().step(0.0, (1.0, 2.0), None) == (1.0, 2.0, "fine")
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.1), fine=False)
+    assert feed(joiner, ticks(0.1, 0.01))[1] == ["coarse"] * 10, "coarse came first, so fine must wait"
+
+
+def test_the_shift_is_the_mean_of_the_last_half_second():
+    """The difference changes halfway: only the last 0.5 s count, 500 samples at 1000/s."""
+    joiner = join.Joiner()
+    for n in range(1000):
+        joiner.step(n / 1000, (0.0, 0.0), (-9.0, -9.0) if n < 500 else (-(n - 500) / 1000, 0.0))
+    joiner.step(1.0, None, (0.0, 0.0))
+    assert joiner.shift == pytest.approx((0.2495, 0.0), abs=1e-12)
+
+
+def test_the_shift_stands_still_while_coarse_is_in_use():
+    """Neither the wait nor a flicker may move it: a flicker's P4 may be a false one."""
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.6))
+    feed(joiner, ticks(0.6, 0.1), fine=False)
+    before = joiner.shift
+    for t in ticks(0.7, 0.02):
+        joiner.step(t, (9.0, 9.0), off((3.0, 2.0)))
+        assert joiner.shift == before
+    feed(joiner, ticks(0.72, 0.01), fine=False)
+    assert joiner.shift == before
+    feed(joiner, ticks(0.73, 0.051))
+    answer, _ = feed(joiner, [0.79], fine=False)
+    assert answer == (pytest.approx(3.0), pytest.approx(2.0), "coarse"), "the flicker was averaged in"
+
+
+def test_a_flicker_costs_nothing_learned_before_it():
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.1))
+    feed(joiner, [0.1], fine=False)
+    feed(joiner, ticks(0.101, 0.02))
+    feed(joiner, [0.121], fine=False)
+    for t in ticks(0.122, 0.051):
+        joiner.step(t, (3.0, 2.0), (3.0, 2.0))
+    joiner.step(0.173, None, (3.0, 2.0))
+    assert joiner.shift == pytest.approx((1.5 * 100 / 151, -0.8 * 100 / 151))
+
+
+def test_a_pupil_that_changes_size_on_coarse_alone_is_not_noticed():
+    """Nothing in the coarse signal tells it from an eye that moved. Fine puts it right, in one step."""
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.6))
+    for n, t in enumerate(ticks(0.6, 1.0)):
+        moved = 0.6 * n / 1000
+        answer = joiner.step(t, None, off((3.0 + moved, 2.0)))
+        assert answer == (pytest.approx(3.0 + moved), pytest.approx(2.0), "coarse")
+    for t in ticks(1.6, 0.051):
+        before, answer = answer, joiner.step(t, (3.0, 2.0), off((3.6, 2.0)))
+    assert answer == (3.0, 2.0, "fine")
+    assert before[0] - answer[0] == pytest.approx(0.6, abs=0.001)
+    answer = joiner.step(1.7, None, off((3.6, 2.0)))
+    assert answer[0] < 3.6, "what it learned since is in the new shift"
+
+
+def test_both_signals_missing_gives_nothing():
+    joiner = join.Joiner()
+    assert nowhere(joiner.step(0.0, None, None))
+    feed(joiner, ticks(0.001, 0.2))
+    assert nowhere(joiner.step(0.201, None, None))
+    assert joiner.step(0.202, (3.0, 2.0), None)[2] == "fine", "one image lost with both signals is not P4 lost"
+
+
+def test_after_a_blink_fine_waits():
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.6))
+    feed(joiner, ticks(0.6, 0.15), fine=False, coarse=False)
+    answer, names = feed(joiner, ticks(0.75, 0.06))
+    assert names == ["coarse"] * 50 + ["fine"] * 10
+    assert joiner.shift == pytest.approx((1.5, -0.8)), "the shift from before the blink"
+    # Just up to 50 ms without any signal is carried over; past it, not.
+    for gap, name in ((0.050, "fine"), (0.051, "coarse")):
+        joiner = join.Joiner()
+        feed(joiner, [0.0])
+        feed(joiner, [0.001], fine=False, coarse=False)
+        assert feed(joiner, [gap])[1] == [name]
+        joiner = join.Joiner()
+        feed(joiner, [0.0])
+        assert feed(joiner, [gap])[1] == [name], "the same when nobody stepped in between"
+
+
+def test_while_fine_waits_and_coarse_is_gone_nothing_is_given():
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.1))
+    feed(joiner, ticks(0.1, 0.1), fine=False)
+    _, names = feed(joiner, ticks(0.2, 0.06), coarse=False)
+    assert names == [None] * 50 + ["fine"] * 10
+
+
+@pytest.mark.parametrize("bad", [(NAN, 1.0), (1.0, NAN), (INF, 1.0), (1.0, -INF)])
+def test_a_number_that_is_none_is_a_lost_signal(bad):
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.1))
+    assert joiner.step(0.1, bad, off((3.0, 2.0)))[2] == "coarse"
+    assert nowhere(joiner.step(0.101, None, bad))
+    assert joiner.step(0.102, None, off((3.0, 2.0)))[:2] == pytest.approx((3.0, 2.0)), "it got into the mean"
+
+
+def test_a_time_that_does_not_go_forward_is_refused_and_counted():
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.1))
+    good = off((3.0, 2.0))
+    for n, t in enumerate((0.099, 0.05, NAN, INF, -INF), 1):
+        assert nowhere(joiner.step(t, (9.0, 9.0), good))
+        assert joiner.refused == n
+    assert joiner.step(0.1, None, good)[:2] == pytest.approx((3.0, 2.0)), "a refused sample was averaged in"
+
+
+def test_a_clock_set_back_starts_everything_over():
+    """More than 0.5 s back is a clock set anew: else one wild time would stop gaze for good."""
+    joiner = join.Joiner()
+    feed(joiner, ticks(10, 0.1))
+    joiner.step(10.2, None, (1.0, 1.0))
+    assert nowhere(joiner.step(9.7, None, (1.0, 1.0))) and joiner.refused == 1
+    assert joiner.step(9.6, None, (1.0, 1.0)) == (1.0, 1.0, "coarse")
+    assert joiner.shift is None and joiner.refused == 1
+    fast = join.Fast()
+    assert fired(fast, [(5 + n / 1000, float(n), 0.0) for n in range(4)]) == [5.003]
+    assert fired(fast, [(n / 1000, float(n), 0.0) for n in range(4)]) == [0.003]
+
+
+def test_settings_that_mean_nothing_are_refused():
+    for bad in ({"keep_s": 0}, {"keep_s": NAN}, {"keep_s": INF}, {"back_s": -0.001}, {"back_s": NAN}, {"back_s": INF}):
+        with pytest.raises(ValueError):
+            join.Joiner(**bad)
+    for bad in ({"speed_deg_s": 0}, {"speed_deg_s": NAN}, {"speed_deg_s": INF}, {"samples": 0}, {"samples": 2.5}):
+        with pytest.raises(ValueError):
+            join.Fast(**bad)
+    for bad in ((0, 0, 0, 0), (NAN, 0, 1, 0), (0, 0, INF, 0)):
+        with pytest.raises(ValueError):
+            join.Line(*bad)
+    with pytest.raises(ValueError):
+        join.Crossed(join.Line(0, 0, 1, 0), samples=0)
+
+
+# ------------------------------------------------------------------------------------- the fast rules
+
+
+def fired(rule, steps):
+    return [at for step in steps if (at := rule.step(*step)) is not None]
+
+
+def at_speeds(speeds, rate=1000, x=0.0):
+    """Steps along the horizontal at these speeds, the first standing at `x`."""
+    steps = [(0.0, x, 0.0)]
+    for n, speed in enumerate(speeds, 1):
+        x += speed / rate
+        steps.append((n / rate, x, 0.0))
+    return steps
+
+
+@pytest.mark.parametrize("rate,soonest,latest", [(1000, 7.0, 8.5), (500, 9.5, 11.5)])
+def test_the_fast_rule_fires(rate, soonest, latest):
+    """10° in 45 ms, beginning on a sample. Between samples it can be up to one sample later."""
+    (at,) = fired(join.Fast(), trying.saccade(10.0, 0.045, rate))
+    assert soonest <= 1000 * at <= latest
+
+
+@RATES
+def test_between_samples_the_fast_rule_fires_at_most_one_sample_later(rate):
+    begins = np.arange(20) / 20
+    late = [
+        1000 * (fired(join.Fast(), trying.saccade(10.0, 0.045, rate, begins=b / rate))[0] - b / rate)
+        for b in begins
+    ]
+    low, high = {1000: (7.2, 8.3), 500: (9.7, 11.8)}[rate]
+    assert low <= min(late) and max(late) <= high
+    assert max(late) - min(late) == pytest.approx(950 / rate, abs=1e-6)
+
+
+def test_three_speeds_above_the_line_not_two_and_not_three_at_it():
+    assert fired(join.Fast(), at_speeds([0, 61, 61, 0, 61, 61, 0])) == []
+    assert fired(join.Fast(), at_speeds([0, 61, 61, 61])) == [0.004]
+    assert fired(join.Fast(), at_speeds([0, 59.9, 59.9, 59.9, 59.9])) == []
+    assert fired(join.Fast(samples=1), at_speeds([0, 61])) == [0.002]
+
+
+def test_one_movement_fires_once():
+    """One slow speed in the middle of a saccade is noise; three running are its end."""
+    fast = [200.0] * 5
+    assert fired(join.Fast(), at_speeds(fast + [10] + fast + [10, 10] + fast)) == [0.003]
+    assert fired(join.Fast(), at_speeds(fast + [10, 10, 10] + fast)) == [0.003, 0.011]
+
+
+def test_a_lost_sample_restarts_the_count():
+    steps = at_speeds([200.0] * 8)
+    for lost in ((NAN, NAN), (NAN, 0.0), (0.0, NAN), (INF, 0.0)):
+        gone = [*steps[:3], (steps[3][0], *lost), *steps[4:]]
+        # 2 speeds before it. After it, one sample to stand on and three speeds.
+        assert fired(join.Fast(), gone) == [steps[7][0]]
+    # Nor does a loss count toward the end of a movement.
+    broken = at_speeds([200.0] * 5 + [0.0] * 6 + [200.0] * 4)  # two slow speeds, the loss, two slow speeds
+    broken[8] = (broken[8][0], NAN, NAN)
+    assert len(fired(join.Fast(), broken)) == 1
+    line = join.Line(5, 0, 1, 0)
+    xs = [0, 0, 6, NAN, 6, 6, 6]
+    assert fired(join.Crossed(line), [(n / 1000, x, 0) for n, x in enumerate(xs)]) == [0.005]
+
+
+def test_speed_is_true_visual_angle():
+    """At 30° to the side, a degree up on the screen's own scale is less than a degree of turning."""
+    def sweep(x, speed):
+        return [(n / 1000, x, n * speed / 1000) for n in range(6)]
+    assert len(fired(join.Fast(), sweep(0.0, 65.0))) == 1
+    assert fired(join.Fast(), sweep(30.0, 68.0)) == []  # 68 × cos 30° = 59
+    assert len(fired(join.Fast(), sweep(30.0, 70.5))) == 1
+    # The other axis and the sign are no different.
+    assert len(fired(join.Fast(), [(t, y, -x) for t, x, y in sweep(0.0, 65.0)])) == 1
+    assert fired(join.Fast(), [(n / 1000, 91.0 + n, 0.0) for n in range(6)]) == [], "no gaze is past 90°"
+
+
+def test_crossing_needs_two_past_the_line():
+    def crossings(xs, line=join.Line(5, 0, 1, 0), **kw):
+        return [round(1000 * at) for at in fired(join.Crossed(line, **kw), [(n / 1000, x, 0) for n, x in enumerate(xs)])]
+    assert crossings([0, 0, 6, 0, 6, 0]) == []
+    assert crossings([0, 0, 6, 6, 6]) == [3]
+    assert crossings([0, 0, 5, 5, 5]) == [], "on the line is not past it"
+    assert crossings([6, 6, 6]) == [], "nobody saw it on the near side"
+    assert crossings([6, 6, 0, 0, 6, 6, 0, 6, 6, 0, 0, 6, 6]) == [5, 12], "once, until it has gone back"
+    assert crossings([0, 0, 0, 6, 6, 6], samples=3) == [5]
+    assert crossings([0, 0, 6, 6, 6], samples=3) == [], "as many are needed on the near side"
+    assert crossings([0, 0, -6, -6], join.Line(-5, 0, -1, 0)) == [3]
+    up = join.Crossed(join.Line(0, 5, 0, 1))
+    assert fired(up, [(0, 9, 0), (1, 9, 0), (2, 0, 6), (3, 0, 6)]) == [3]
+
+
+def test_the_fast_rules_refuse_a_time_that_does_not_go_forward():
+    for rule in (join.Fast(), join.Crossed(join.Line(0.1, 0, 1, 0))):
+        steps = at_speeds([0.0] * 3 + [200.0] * 4)
+        again = [*steps[:6], steps[5], (steps[2][0], 50.0, 0.0), (NAN, 50.0, 0.0), *steps[6:]]
+        assert fired(rule, again) == fired(type(rule)(*_settings(rule)), steps) != []
+        assert rule.refused == 3
+
+
+def _settings(rule):
+    return (rule.line,) if isinstance(rule, join.Crossed) else ()
+
+
+def test_coming_back_to_fine_does_not_fire_the_fast_rule():
+    """The return puts a pupil's error right in one step: one speed, however great."""
+    joiner, fast = join.Joiner(), join.Fast()
+    at = (3.0, 2.0)
+    came = []
+    for n in range(1000):
+        moved = 0.0 if n < 300 else 2.0
+        x, y, name = joiner.step(n / 1000, None if 200 <= n < 600 else at, off((at[0] + moved, at[1])))
+        came.append(name)
+        assert fast.step(n / 1000, x, y) is None
+    assert came[649:651] == ["coarse", "fine"]
+
+
+# ------------------------------------------------------------------------------------- in fixation
+
+
+def test_the_simulated_gaze_is_simeyes_own():
+    """The tool turns states into degrees itself, for speed. The same numbers come from the truth."""
+    camera = cameras.load(ROOT / "cameras" / "example.toml")
+    eye = simeyes.Eye()
+    states = simmotion.trace(0.05, 1000, np.random.default_rng(1), saccades=False, blinks=False)
+    signal = np.array([np.subtract(t.p1, t.p4) for t in (simeyes.truth(camera, eye, s) for s in states)])
+    still = simeyes.truth(camera, eye, simeyes.State(0, 0, 5, 3.6, -4))
+    right = simeyes.truth(camera, eye, simeyes.State(1, 0, 5, 3.6, -4))
+    up = simeyes.truth(camera, eye, simeyes.State(0, 1, 5, 3.6, -4))
+    zero = np.subtract(still.p1, still.p4)
+    per_deg = np.subtract(right.p1, right.p4)[0] - zero[0], np.subtract(up.p1, up.p4)[1] - zero[1]
+    assert np.allclose((signal - zero) / per_deg, trying.fine_gaze(states), atol=1e-9)
+    coarse = [(t.pupil[0] - t.p1[0]) * camera.um_per_px / 1000 for t in (still, right)]
+    assert abs(coarse[1] - coarse[0]) == pytest.approx(trying.coarse_mm_per_deg(eye))
+
+
+def _quiet(minutes):
+    return trying.false_starts(trying.fixation(60 * minutes, 1000, noise_deg=0.0065, seed=minutes), 1000, 60.0)
+
+
+def test_the_fast_rule_is_quiet_in_fixation():
+    """One minute here, ten in the full check. At four times the noise they are counted, not hidden."""
+    assert _quiet(1) == 0
+    noisy = trying.fixation(60, 1000, noise_deg=4 * 0.0065, seed=1)
+    many = trying.false_starts(noisy, 1000, 60.0)
+    assert many > 100
+    assert trying.false_starts(noisy, 1000, 100.0) < many
+
+
+@pytest.mark.long
+def test_the_fast_rule_is_quiet_in_ten_minutes_of_fixation():
+    assert _quiet(10) == 0
+
+
+# ------------------------------------------------------------------------------------- golden traces
+
+
+def _number(value):
+    return NAN if value is None else float(value)
+
+
+def test_the_golden_traces():
+    """Each trace's answers are the reference's own, when its inputs are read back from the file."""
+    paths = sorted(GOLDEN.glob("*.json"))
+    assert [p.stem for p in paths] == sorted(trying.TRACES)
+    seen = set()
+    for path in paths:
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        joiner = join.Joiner(trace["keep_s"], trace["back_s"])
+        fast = join.Fast(trace["speed_deg_s"], trace["speed_samples"])
+        crossed = join.Crossed(join.Line(*trace["line"]), trace["line_samples"])
+        for t, fine, coarse, x, y, name, sped, past in trace["steps"]:
+            pair = [None if p is None else tuple(map(float, p)) for p in (fine, coarse)]
+            answer = joiner.step(float(t), *pair)
+            assert answer[2] == name, (path.stem, t)
+            assert answer[:2] == pytest.approx((_number(x), _number(y)), abs=1e-8, nan_ok=True), (path.stem, t)
+            assert fast.step(float(t), *answer[:2]) == sped, (path.stem, t)
+            assert crossed.step(float(t), *answer[:2]) == past, (path.stem, t)
+            seen |= {name, *(["fast"] if sped is not None else []), *(["crossed"] if past is not None else [])}
+    assert seen == {"fine", "coarse", None, "fast", "crossed"}
+
+
+def test_the_golden_files_are_the_tools_own(tmp_path):
+    def run(*args):
+        return subprocess.run([sys.executable, TOOL, "--golden", *args], capture_output=True, text=True)
+    came = run("--check")
+    assert came.returncode == 0, came.stdout + came.stderr
+    assert run("--dir", tmp_path).returncode == 0
+    (tmp_path / "other.json").write_text("{}")
+    changed = tmp_path / "blink_and_lost_image.json"
+    changed.write_text(changed.read_text().replace('"fine"', '"coarse"', 1))
+    (tmp_path / "fine_never_seen.json").unlink()
+    came = run("--check", "--dir", tmp_path)
+    assert came.returncode == 1
+    assert came.stdout.splitlines() == [
+        "differs: blink_and_lost_image.json", "missing: fine_never_seen.json", "not one of ours: other.json",
+    ]
+
+
+def _record():
+    records = sorted(RECORDS.glob("*-joining.md"))
+    assert records, "run tools/try_joining.py"
+    return records[-1].read_text(encoding="utf-8")
+
+
+def test_the_record_says_it_is_simulated_and_holds_what_the_code_gives():
+    assert "**This is a simulation, not a measurement.**" in _record()
+    for line in (*trying.pupil_table(), *trying.soonest_table()):
+        assert line in _record()
+
+
+@pytest.mark.long
+def test_the_record_holds_what_scattered_misses_cost():
+    """The record's hour-long counts of false starts are not redone here: `tools/try_joining.py` does."""
+    for line in trying.lost_table():
+        assert line in _record()

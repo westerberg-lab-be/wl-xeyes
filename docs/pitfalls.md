@@ -15,6 +15,26 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   labeled by hand.
 - **P4. A half-closed lid still shows a round dark patch.** The published method is fooled by half
   blinks (spike §7.5). *We:* blink marks come from the lids and the pupil's covered edge.
+- **P14. A small spot's brightest pixel depends on where it sits.** At 30 µm per pixel the same P4 is up to
+  1.23 times brighter centered on a pixel than on a corner. *We:* `p4_snr` always means the brightest
+  pixel of the picture at hand, so at one `p4_snr` the light differs a little from place to place.
+- **P16. The pupil moves without the eye.** Its center shifts as it changes size, about 0.6° of gaze for 1 mm in an
+  average person and 1.4° in the worst of ten. *We:* coarse is marked coarse, its shift is set at the moment fine
+  goes, and holds use fine only.
+- **P18. An uneven iris moves the pupil's edge.** On simulated eyes the iris's own pattern, not the camera's noise,
+  sets how well the pupil's center is placed: about 0.06 pixel against 0.01, and at worst 0.16. Averaging more images
+  does not help, since the pattern moves with the eye. *We:* the precise signal has no pupil in it.
+- **P19. What shines on a lid spoils the measuring of that lid.** A wide glint is brighter than the skin in the whole strip
+  the lid is looked for in, so the lid is put past the glint, and the glint then passes as P1. *We:* a spot is tested
+  against the lid to each side of it.
+- **P20. Near P1 there is no P4.** Where the eye looks so that the two lie within 0.4 mm, about 3° around one place in the
+  simulated person's gaze (5° right, 10° down), the precise signal is gone for as long as it looks there. *We:* P4
+  lost, coarse kept. Where that place is depends on lamp, camera and animal, so calibration must show it. Through the whole program
+  (2026-12-12) it runs from about 3 to 9° right and from 8 to 14° down: an answer to an object there is lost signal, and
+  wl-xcon ends that trial.
+- **P45. The pixels kept around P4 cannot say that there is no P4.** They were cut out where it was found or expected, so a P4 elsewhere, or a lid over
+  the pupil, is not in them. *We:* what is read again from patches and not found there is marked "not read again" (8), never "P4 lost" (3), unless a weak spot was
+  found and refused.
 
 ## In the arithmetic
 - **P5. A pixel is not a fixed number of arcminutes.** One of the camera studies took 7 arcmin per
@@ -30,6 +50,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   a 100,000-electron well do not belong together. *We:* ask for both numbers in the same mode, at the
   rate we need.
 - **P9. A color camera sees nothing at 850 nm.** It has an infrared-blocking filter. Order the mono.
+- **P15. A cornea is not a ball.** It flattens toward its edge, so P1 falls off it sooner than the simple
+  sum says: 76% of the screen against 83%. *We:* both numbers are written side by side, and an animal
+  gives the real one.
+- **P44. A trace whose numbers are too small looks quiet.** In pixels, and in degrees by one shared map, a program that gives 5% less for the same movement
+  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xeyes/compare.py`).
 
 ## In time
 - **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time
@@ -37,7 +62,114 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P11. Sample counts are durations in disguise.** Rules set as "8 samples" at 500/s mean half the
   time at 1000/s. *We:* durations are in ms everywhere here, and the neighbors are asked to follow.
 - **P12. A laptop's speed is not a rig's.** *We:* each measurement record names its machine.
+- **P17. A few scattered misses can cost most of the signal.** Each P4 missed means 50 ms on coarse, so at 1000/s misses
+  in 1% of images leave 40% of samples coarse. *We:* count the samples on coarse, not only the misses.
+
+- **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
+  counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
+  starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
+- **P22. A clock's error cannot be read off how quickly the answers came.** A cable with one way always 2 ms slower looks as steady as a
+  good one, and the offset is 1 ms wrong. *We:* the stated error is what causality alone proves, and is tested with one way slower.
+- **P23. An old answer vouches for a clock that has since been set.** The best of 10 s of answers may be 9 s old. *We:* the error rests
+  on one answer of the last second, and any two that cannot both be true drop everything.
+- **P24. How long an image takes to arrive cannot be learned from arrivals,** only how much longer than the quickest. *We:* it is
+  measured on the bench and stated in the camera's file. Without it every sample says "arrival time".
+- **P25. The monotonic clock is not steady.** It cannot be set, but a time service changes its rate. *We:* ask for a slow one
+  (`docs/asks/wl-stack.md`), and count every answer that disagrees. On a Mac, Python's `time.monotonic` and C++'s `steady_clock` are two
+  different clocks: a test that compares them needs `CLOCK_MONOTONIC_RAW`.
+
+- **P26. After a silence, one camera's next image is far ahead of the other eye.** In step it is read at once, 2 s before
+  the other eye gets there, and a recorder that follows the newest pulse has by then written those rows as "no image". *We:* an
+  image far ahead waits until the rows get near it, or something else is there too.
+- **P27. A pulse does not name an image.** When the pulse count starts over the same pulses come again. *We:* the files pair a pulse
+  with how often the count had started over (`restarts`), and an image with its camera's frame number or time. **Not with the
+  run number:** that changes in mid-count too, when the rig's clock turns out to be another.
+
+- **P30. A pupil's edge is met less exactly beside its middle.** There it runs steeply through the columns a lid is looked for in, so the dark seems to end
+  early, and P1 beside a small pupil's side was taken for a glint on a lid and lost (a 3 mm pupil, looking 10° aside: 143 of 1080 simulated images, 23 since). *We:* what counts as
+  "a lid cut the pupil short" grows toward the side, in both finders.
+
+- **P46. A simulated image that comes before its light is in.** The simulated cameras said their images were there as each exposure began, a
+  negative delay after its end, so every golden middle was 0.475 ms after its image's arrival, and no test asked. *We:* an image comes the moment its
+  exposure ends, a negative `image_delay` is refused, and `files.check()` names a row whose middle is after its arrival.
+- **P49. An arrival and a middle are two clocks.** An image comes half an exposure and the camera's delay after its exposure's middle, 1.7 ms
+  at 1000/s with a delay of 1.2 ms, so a sample with its middle after one with its arrival seemed earlier, and its time stood still: joining
+  refuses it. The tests ran at 200/s with no delay, where a period is longer than the gap, and could not see it (whole-build review,
+  2026-12-13). *We:* the time between two samples of different kinds is counted by their arrivals, every time moves on by at least 1 ns, and
+  `TrackerTime` runs at 1000/s with a 1.2 ms delay too.
+
+## In the console
+- **P31. A test of suggested settings that needs no suggestion.** The starting settings already measured most simulated eyes, so the first ten passed with
+  nothing suggested. *We:* each of the ten has its P4 where the starting settings do not look, and the test prints how many were measured before.
+- **P32. Two changes at once undo each other's proof.** A look that began before a change would have suggested settings for what is gone, or covered the
+  offer to go back. *We:* a change ends the look under way, and one change at a time waits for its pulse.
+- **P33. ZeroMQ drops a message over its size limit by ending the connection, without a word.** *We:* the limit is 1 MiB, and anything over 64 KiB is
+  read and answered with its reason.
+
+## In the files
+- **P28. A number without its mark gets used.** *We:* `fine_*` and `coarse_*` are numbers only where the mark is good, and what was
+  refused is in columns of its own, named so. And no column has a name that numpy's arrays use: `rows.flags` would be
+  numpy's own, without an error.
+- **P29. `jsonl` and fixed rows are cut in the middle when a program is killed.** *We:* a reader takes whole ones and `check()`
+  says how many bytes are left over. After a full disk the same row is finished, not begun again, or every later one would be shifted.
+
+- **P47. Whatever the session alone could see is gone by the next day.** Which camera, set how, how warm, which lens and focus, which eye
+  had the filter: a file of settings says what should have been, and nobody can say afterward what was. *We:* the recording asks the
+  hardware itself and writes its answer, null where it says nothing, never a copy of the settings; and an id for the optics that
+  changes with any of them, in every sample.
+- **P48. Video kept only where the tracker saw trouble cannot show the trouble it missed.** A P4 found in the wrong place, believed and smooth,
+  leaves no image behind in condensed video, so nobody can look. *We:* condensed also keeps images that the clock and the pulse count alone
+  choose, the same for both eyes: one each 100 ms and 2 s of every minute, and the events say which are which.
+
+## On the drives
+- **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the
+  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xeyes-copy --mark`), and the mark and the folder
+  are looked at again before each removal.
+- **P36. A copy read back at once comes from this PC's memory,** whatever became of it on the way. *We:* it is synced, let go of, and then
+  read. What a storage's own memory holds cannot be let go from here.
+- **P37. `closed: null` does not mean open.** A killed program leaves it behind for good. *We:* "open" is a lock that the system lets go with
+  the program. It is taken before the first file is written, or there is a moment in which a session looks abandoned.
+- **P38. A write that returns at once has gone to memory.** Hours at 0.99 GB/s fill what the system allows, and then every writer waits for
+  the drive at once. *We:* a second of images is held for that, and what does not fit is counted. Whether a second is enough, only the 8-hour run on
+  the real drives says (XY-028).
+- **P39. Asking a drive how much room it has can take for ever.** One that stands still answers nobody, and an answer to the console, an `open`
+  or the end of a recording then waits with it. *We:* only threads of their own look at drives. Whoever needs the number takes the last one, and
+  is told since when none came.
+
+## When something stops
+- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xeyes-run` has no camera, opens no
+  file, asks no drive, and writes a line only where it would not wait; the tracker has a process group of its own; what must outlive it is in memory that both share.
+- **P41. "Ended" is not "gone".** A program told to end may still hold its cameras: a drive that stands still keeps it for ever, and not even the system can end it.
+  *We:* another is started only after the system has said that this one is gone, and each tracker holds a lock on its cameras' names besides.
+- **P42. A program that answers may be the one that stands still.** The thread that answers is not the one that measures. *We:* only the samples count.
+- **P43. A start that fails leaves something each time.** A session that began its recording before its cameras were open would have left an empty one for each try.
+  *We:* after a restart the cameras come first.
 
 ## In the repository
 - **P13. A benchmark that looks like a claim.** Every speed in the design is a TARGET until a script
   in `tools/` has a record under `docs/measurements/`.
+- **P34. Raising CMake's floor changes how everything is built.** From 3.28 on C++20 sources are searched for modules, and clang then needs
+  `clang-scan-deps`, which Ubuntu's `clang` does not bring: g++ built and clang++ did not. *We:* the search is off, and every change of the floor is
+  built in an Ubuntu container with both compilers before a push.
+- **P50. g++ warns of a designated initializer that leaves members out, where the Mac's clang did not.** `-Wmissing-field-initializers` (in `-Wextra`)
+  fires on `T{.a = 1}` when `T` has a member without a default of its own, and `-Werror` makes it an error. Built only with clang on a Mac, the
+  suite never saw it; the first Linux CI did. *We:* every member of a struct that is built by designation has its own default (`{}`), and a
+  change is built with both compilers in an Ubuntu container before a push.
+- **P51. libstdc++'s `deque` allocates where libc++'s does not.** It takes a new block every few `push_back`s, and libc++ keeps a spare one: a
+  count of allocations that was exact on a Mac was off on Linux, in the test's own helper and not in the code it measured. *We:* a helper that
+  sits inside a counted stretch holds its things in a `list`, or in room taken before the count begins.
+- **P52. An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
+  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI runs 3.11. *We:* no backslash and no
+  reused quote inside braces: the value goes into a name first.
+- **P53. On GitHub's runners the clock is synchronized; on a Mac it is unknown, and in Docker's Linux on one, not synchronized.**
+  The lab's time and its error are this PC's own even under a stepped test clock. A test that took an unknown error for granted passed on
+  the Mac and in the Ubuntu container, and failed on the first real runner. Docker Desktop's VM reports its clock not synchronized, and
+  marks it so again each time it sets it. *We:* a test reads the recording's `lab_clock` lines and expects what they say. To try the
+  synchronized side in a container, mark the VM's clock synchronized once a second (`adjtimex` with `ADJ_STATUS`, privileged) for the
+  length of the run.
+- **P54. The kernel keeps only so many unread samples, and Linux keeps far fewer than a Mac.** The tests' console read the samples' UDP
+  socket only when a test asked, after up to a thousand. It asked for 4 MiB of buffer. A Mac grants that, and so does the Linux VM of the
+  Docker used here (its `net.core.rmem_max` is 7.5 MB). A stock Ubuntu kernel, as on GitHub's runners, cuts it to 208 KiB: room for 186
+  messages, and the rest were dropped. Two tests failed there with a missing pulse, and passed everywhere else. *We:* every sample
+  receiver in the tests is `sessions.Listener`, which a thread of its own empties as they come. To see a stock kernel in that container,
+  ask for 212992 bytes instead.

@@ -1,0 +1,196 @@
+{
+ "format": "xeyes-storage",
+ "version": 0,
+ "recording": "beaabf99a8a45658",
+ "session": null,
+ "number": 1,
+ "program": {
+  "name": "wl-xeyes",
+  "version": "0.0.1",
+  "commit": "c2a8657ff35e8c5c014c2e84049a8be40a17eaee",
+  "dirty": true,
+  "build": {
+   "type": "Release",
+   "compiler": "AppleClang 21.0.0.21000401",
+   "sanitizers": null
+  },
+  "libraries": {
+   "zstd": "1.5.7",
+   "libzmq": "4.3.5",
+   "cppzmq": "4.11.0",
+   "nlohmann_json": "3.12.0",
+   "tomlplusplus": "3.5.1"
+  },
+  "system": "Darwin 27.3.0"
+ },
+ "opened_lab_ns": 1799999999330499840,
+ "byte_order": "little",
+ "patches": {
+  "file": "patches.bin",
+  "bytes": 4648,
+  "columns": [
+   {
+    "name": "row",
+    "type": "u64",
+    "offset": 0,
+    "unit": null,
+    "clock": null,
+    "means": "which row of live.bin, from 0"
+   },
+   {
+    "name": "pulse",
+    "type": "u64",
+    "offset": 8,
+    "unit": null,
+    "clock": null,
+    "means": "that row's pulse"
+   },
+   {
+    "name": "run",
+    "type": "u32",
+    "offset": 16,
+    "unit": null,
+    "clock": null,
+    "means": "that row's run"
+   },
+   {
+    "name": "reserved",
+    "type": "u8",
+    "shape": [
+     4
+    ],
+    "offset": 20,
+    "unit": null,
+    "clock": null,
+    "means": "0"
+   },
+   {
+    "name": "left_p1_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 24,
+    "unit": "px",
+    "clock": null,
+    "means": "column and row in the image of the patch's first pixel; -1 no patch"
+   },
+   {
+    "name": "left_p4_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 28,
+    "unit": "px",
+    "clock": null,
+    "means": "the same, around P4"
+   },
+   {
+    "name": "right_p1_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 32,
+    "unit": "px",
+    "clock": null,
+    "means": "column and row in the image of the patch's first pixel; -1 no patch"
+   },
+   {
+    "name": "right_p4_at",
+    "type": "i16",
+    "shape": [
+     2
+    ],
+    "offset": 36,
+    "unit": "px",
+    "clock": null,
+    "means": "the same, around P4"
+   },
+   {
+    "name": "left_p1",
+    "type": "u16",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 40,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P1 as found"
+   },
+   {
+    "name": "left_p4",
+    "type": "u16",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 1192,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P4 as found"
+   },
+   {
+    "name": "right_p1",
+    "type": "u16",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 2344,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P1 as found"
+   },
+   {
+    "name": "right_p4",
+    "type": "u16",
+    "shape": [
+     24,
+     24
+    ],
+    "offset": 3496,
+    "unit": "gray level",
+    "clock": null,
+    "means": "24 rows of 24 pixels around P4 as found"
+   }
+  ],
+  "bits": {
+   "left": 10,
+   "right": 10
+  }
+ },
+ "closed": {
+  "lab_ns": 1800000001829499840,
+  "patches.bin": {
+   "bytes": 608888,
+   "crc32": "0xd17766cf"
+  },
+  "patches": 131,
+  "patches_lost": 0,
+  "images": {
+   "left": 680,
+   "right": 680
+  },
+  "images_lost": {
+   "left": 0,
+   "right": 0
+  }
+ },
+ "copied": {
+  "whole": true,
+  "lab_ns": 1797178751728533000,
+  "program": {
+   "name": "wl-xeyes",
+   "version": "0.0.1"
+  },
+  "patches.bin": {
+   "bytes": 608888,
+   "crc32": "0xd17766cf",
+   "blake3": "47787ee2616b2252037888ed2e1c4cc2e485ce64abe910fd3374eb296737920a",
+   "sum_taken": "while it was recorded"
+  }
+ }
+}
