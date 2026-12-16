@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "setting_facts.hpp"
@@ -22,7 +24,18 @@ inline constexpr SettingFact kLampDimBandFact{
 /// neither eye showing P1 at all is a warning of its own.
 constexpr bool lamp_looks_dim(double part, double dim, double band, bool said) noexcept { return part < dim + (said ? band : 0.0); }
 
-/// Why a threshold and a band cannot be used together, or nothing. The settings' file and the console both ask.
+/// Inside the console's limits, which hold for the settings' file too.
+constexpr bool lamp_dim_band_allowed(double band) noexcept { return band >= kLampDimBandFact.low && band <= kLampDimBandFact.high; }
+
+/// The widest band that still lets the warning end with P1 as bright as usual with this threshold: 1 - `dim`, and never below 0.
+inline double lamp_dim_band_most(double dim) {
+  double out = std::max(0.0, 1 - dim);
+  while (out > 0 && dim + out > 1) out = std::nextafter(out, 0.0);  // so that the sum is never more than 1 by a rounding
+  return out;
+}
+
+/// Why a threshold and a band cannot be used together, or nothing. The console and a restart's take-up ask; the settings' file narrows
+/// such a band to `lamp_dim_band_most` and says so.
 inline std::string lamp_dim_band_refused(double band, double dim) {
   if (!(band >= 0)) return "lamp_dim_band is less than 0";
   if (dim + band > 1) return "lamp_dim_part and lamp_dim_band come to more than all of it: the lamp's warning could not end with P1 as bright as usual";

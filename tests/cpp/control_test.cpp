@@ -1,6 +1,7 @@
 // What `control.cpp` stands on, by itself. The commands are in tests/test_control.py.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -129,6 +130,13 @@ TEST(LampDim, the_console_can_set_the_default_and_both_ends) {
   EXPECT_NE(lamp_dim_band_refused(std::numeric_limits<double>::quiet_NaN(), 0.7), "");
   EXPECT_NE(lamp_dim_band_refused(0.2, 0.9), "") << "it could not end with P1 as bright as usual";
   EXPECT_EQ(lamp_dim_band_refused(0, 1), "") << "a threshold the file allows, with no band, as before";
+  EXPECT_TRUE(lamp_dim_band_allowed(0) && lamp_dim_band_allowed(0.2) && !lamp_dim_band_allowed(0.21) && !lamp_dim_band_allowed(-0.01));
+  EXPECT_FALSE(lamp_dim_band_allowed(std::numeric_limits<double>::quiet_NaN()));
+  for (const double dim : {0.7, 0.8, 0.9, 0.96, 0.97, 0.99, 1.0, 1.0 / 3}) {
+    const double most = lamp_dim_band_most(dim);
+    EXPECT_EQ(lamp_dim_band_refused(most, dim), "") << dim << ": the widest the file is narrowed to is allowed";
+    EXPECT_NEAR(most, std::max(0.0, 1 - dim), 1e-12) << dim;
+  }
 }
 
 }  // namespace

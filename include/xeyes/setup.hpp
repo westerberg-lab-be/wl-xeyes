@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "xeyes/camera.hpp"
 #include "xeyes/finder.hpp"
@@ -28,7 +29,7 @@ namespace xeyes {
 ///     space_warn_hours = 1       # when to say that the drive fills, and what to give up then: `SpaceLimits`, and so the others
 ///     lab_clock_every_s = 60     # how often the recording says how this PC's calendar clock stands
 ///     lamp_dim_part = 0.7        # with P1 less bright than this part of what it was, the lamp is taken to be dim, and that is said
-///     lamp_dim_band = 0.05       # and it is said until P1 is back above that by this much: the console's `warn` changes it
+///     lamp_dim_band = 0.05       # and it is held until P1 is back above that by this much, 0 to 0.2; the console's `warn` changes it
 ///     p4_edge_mm = 0.15          # any field of `Settings` and `Limits`, under its own name
 ///     barcode_protocol = "wl-sync's barcode frame, version 1"   # what the line carries; left out, not stated
 ///     temperature_every_s = 60   # how often the recording says how warm each camera and this PC are
@@ -117,6 +118,9 @@ struct Setup {
   /// set it; it is re-set with a real lamp (XY-031). Why 0.05: a sixth of the 0.3 drop that 0.7 calls dim, so a lamp that comes back ends
   /// the warning as before, and only a reading that stays between 70% and 75% of the usual keeps it. Where the warning begins is unchanged.
   double lamp_dim_band = 0.05;
+  /// What the file asked for and was given otherwise, in words: the console shows each, and each recording has it (`not_taken_up`).
+  /// Today only a `lamp_dim_band` that would keep the lamp's warning with P1 as bright as usual, narrowed to `1 - lamp_dim_part`.
+  std::vector<std::string> notes;
   std::array<OneEye, 2> eyes;  ///< left, right
   std::optional<Facts> lamp = std::nullopt;  ///< nothing: the file has no `[lamp]`
 };

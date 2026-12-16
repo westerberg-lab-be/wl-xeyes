@@ -127,15 +127,40 @@ session had, or for 0 if that is not known**. `state`'s `lamp_w_m2` is the last 
 
 **Welfare item 2, the warning only (XY-072; the PI, 2026-12-16: "Yes, small dead band").** `warnings` says that the lamp looks dim, and the files
 get `lamp_dim`, when an eye's P1 is less bright than `lamp_dim_part` (0.7, in the settings' file) of what it was at this level of the lamp. **Once
-said, it is said until P1 is back at `lamp_dim_part` plus `lamp_dim_band` or above**, and only then does `fault_over` end it: a reading that hovers
-at the threshold does not turn the warning on and off. Where it begins does not change. `lamp_dim_band` is 0.05 unless the settings' file or a
-person says otherwise, and 0 is the rule without a band. **It changes nothing of the lamp**: no level, no cap, nothing the lamp is asked.
+said, it is held while P1 stays below `lamp_dim_part` plus `lamp_dim_band`**: a reading that hovers at the threshold does not turn the
+warning on and off. Where it begins does not change. `lamp_dim_band` is 0.05 unless the settings' file or a person says otherwise, and 0 is
+the rule without a band. **It changes nothing of the lamp**: no level, no cap, nothing the lamp is asked.
 
-`warn` sets it at once, between sessions or in one, since it changes no sample: from the next look or `state` on. A change in a session is
-recorded as `lamp_dim_band`, with `value` and `who` ([the files](xeyes-files.md#eventsjsonl-and-settingsjsonl)); a restarted program keeps it.
-`facts`' `warn` describes it as `settings` describes the finder's, and `state`'s `warn` has it as it is now. A band that would keep the warning
-with P1 as bright as usual, `lamp_dim_part` and the band together above 1, is refused. 0.05 is an engineering default, set on simulated eyes
-and measured on no real one (XY-031).
+**It ends, with `fault_over`, in these cases and no others:**
+- P1 is back at `lamp_dim_part` plus `lamp_dim_band` or above.
+- P1 was found in fewer than a quarter of that eye's images in the window, so its brightness cannot be judged. When neither eye shows it,
+  the `lamp_dim` without an eye says so.
+- That eye's camera is lost (`camera_lost`).
+- The lamp's level or the speed is set again, between sessions: the comparison begins anew.
+
+**A restart does not end it.** The restarted program keeps whether it was on, with P1's usual brightness, and holds it. While no image of
+that eye has come in the window, as just after a restart, nothing is judged and a warning that was on stays on. A new recording has its own
+`lamp_dim` at its first look or `state`, as with every fault already there when it begins.
+
+`warn` sets the band at once, between sessions or in one, since it changes no sample: from the next look or `state` on, also for a warning
+that is on. `facts`' `warn` describes it as `settings` describes the finder's, and `state`'s `warn` has it as it is now. A band that would keep
+the warning with P1 as bright as usual, `lamp_dim_part` and the band together above 1, is refused. 0.05 is an engineering default, set on
+simulated eyes and measured on no real one (XY-031).
+
+**Where a change is recorded** ([the files](xeyes-files.md#eventsjsonl-and-settingsjsonl)):
+- While a recording is open: at once, as `lamp_dim_band` with `value` and `who`.
+- While the session is open and not recorded since a restart: in the recording it goes on in, after `restarted`, with the time it was asked
+  in `why`. Closed before that, or where that recording has no room for it, it is written beside the recordings, as `session_over.json` is:
+  `lamp_dim_band.<lab_ns>.json`. If that cannot be written either, `warnings` says so. A `close` that `xeyes-run` answers while no tracker runs
+  does not write them yet (XY-078).
+- Between sessions: nowhere, and the band in force at a recording's start is not written yet (XY-077).
+
+**A restarted program keeps the band** a person set. One it cannot use with the settings' file it starts with (outside 0 to 0.2, or with
+`lamp_dim_part` above 1) leaves the file's band: `warnings` and the log say so, and every other setting is taken up as usual.
+
+**The settings' file** takes `lamp_dim_band` from 0 to 0.2, as the console does, and refuses another. Where it and `lamp_dim_part` come to more
+than 1, so with a `lamp_dim_part` above 0.95 and no band of its own, the band is narrowed to what is left of 1, at least 0: `warnings` and the
+log say so, and the program starts.
 
 ### Settings: `set`, `accept`, `automatic`, `apply`
 

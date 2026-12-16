@@ -128,8 +128,10 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
 
 1. **XY-072, the lamp warning's dead band, is built on branch `xy072-lamp-band`** (the PI said yes, 2026-12-16): once the lamp is said to be dim,
    it is said until P1 is back at 0.7 plus `lamp_dim_band` (0.05, an engineering default), set on the console with `warn`
-   ([control.md](contracts/control.md#the-lamps-warning-warn)). The warning only: the lamp's levels and cap are untouched. Welfare item 2, so it
-   goes to the PI as built, and merges on his word.
+   ([control.md](contracts/control.md#the-lamps-warning-warn)). The warning only: the lamp's levels and cap are untouched. Its review's six minor
+   findings are fixed in a second commit: the hold outlives a restart, every way it ends is written down, a kept or file band that cannot be used
+   is narrowed or dropped with a warning, and a `warn` while a session is not recorded is recorded. Welfare item 2, so it goes to the PI as
+   built, and merges on his word.
 2. **XY-076, the split wait**, with welfare item 1's review (`docs/contracts/faults.md`).
 3. Then the backlog's lines that wait on nothing. The file format is still version 0; it may become version 1 once wl-xpreproc has built its
    reader against `main` (its owner's go-ahead is pending).

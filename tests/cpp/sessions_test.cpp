@@ -92,10 +92,12 @@ struct Program {
   Json state() { return ask("state"); }
   /// So many pulses more, each with its sample.
   void images(std::uint64_t more) { images(more, picture); }
-  void images(std::uint64_t more, const Picture& shown) {
+  void images(std::uint64_t more, const Picture& shown) { images(more, shown, shown); }
+  /// Each eye its own.
+  void images(std::uint64_t more, const Picture& to_left, const Picture& to_right) {
     for (const std::uint64_t end = pulse + more; pulse < end;) {
       const std::int64_t arrived = 2'000'000'000 + static_cast<std::int64_t>(++pulse) * kMs;
-      left->give(pulse, arrived, shown), right->give(pulse, arrived, shown);
+      left->give(pulse, arrived, to_left), right->give(pulse, arrived, to_right);
       ASSERT_TRUE(cable.take(10));
     }
   }
@@ -493,6 +495,148 @@ TEST(Sessions, a_lamp_warning_without_a_band_goes_on_and_off_at_every_look) {
   EXPECT_EQ(hovered.lines, (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"},
                                               {"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}}));
   EXPECT_EQ(hovered.lamp_asked, 0);
+}
+
+/// The program with a window of 1 s, P1's usual brightness learned, and a session "name" open unless `name` is empty. Each look's window
+/// then holds the images given since the look before, and no other. With `kept`, what outlives it is kept there.
+struct Hovering {
+  CountingLamp lamp;
+  Program program;
+  explicit Hovering(const std::string& name, Kept* kept = nullptr) : program(kept, &lamp, nullptr, nullptr, false, 1) {
+    program.images(50);
+    look();  // how bright P1 is, at this level
+    if (!name.empty()) EXPECT_TRUE(program.open(name)["ok"]);
+    program.images(50);
+    look();
+    look();
+  }
+  void look() {  // the recording's own look comes at most once a real second, and only when the program is served
+    std::this_thread::sleep_for(1100ms);
+    program.control->serve(1ms);
+  }
+  /// P1 of that eye, in percent of its usual, as `state` says it now.
+  double percent(const Json& state, const char* eye) const { return state["eyes"][eye]["p1_percent"].get<double>(); }
+};
+
+/// **Each eye holds its own warning** (XY-072). The left eye dips below the threshold and comes back inside the band; the right eye stays
+/// inside the band all along, and so is never said to be dim: held for the left, it is not held for the right.
+TEST(Sessions, each_eye_holds_its_own_lamp_warning) {
+  Hovering hover("eyes");
+  Program& program = hover.program;
+  program.images(100, p1_at(0.66), p1_at(0.71));
+  hover.look();
+  Json state = program.state();
+  EXPECT_TRUE(hover.percent(state, "left") < 69.5 && hover.percent(state, "right") > 70.5 && hover.percent(state, "right") < 74.5) << state["eyes"];
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << state;
+  EXPECT_FALSE(says(state, "the right eye's bright reflection")) << state;
+  program.images(100, p1_at(0.71));
+  hover.look();
+  state = program.state();
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held: " << state;
+  EXPECT_FALSE(says(state, "the right eye's bright reflection")) << "never said, so not held: " << state;
+  program.images(100, p1_at(0.85));
+  hover.look();
+  EXPECT_FALSE(says(program.state(), "bright reflection"));
+  program.close();
+  EXPECT_EQ(lamp_lines(program.events("eyes")), (std::vector<Line>{{"lamp_dim", "left"}, {"fault_over", "left"}}));
+  EXPECT_EQ(hover.lamp.asked, 0);
+}
+
+/// **`state` holds the warning as the look does, with no session open** (XY-072). No look comes here: `state` alone judges the window
+/// growing since the last one. It says the lamp is dim below the threshold, holds it with P1 inside the band, and ends it past the band.
+TEST(Sessions, state_holds_the_lamp_warning_with_no_session_open) {
+  Hovering hover("");
+  Program& program = hover.program;
+  program.images(100, p1_at(0.66));
+  Json state = program.state();
+  EXPECT_LT(hover.percent(state, "left"), 69.5) << state["eyes"];
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << state;
+  program.images(300, p1_at(0.71));  // the window's P1 now near 72%: inside the band
+  state = program.state();
+  EXPECT_TRUE(hover.percent(state, "left") > 70.5 && hover.percent(state, "left") < 74.5) << state["eyes"];
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held by state itself: " << state;
+  program.images(200, p1_at(1.0));  // past the band
+  state = program.state();
+  EXPECT_GT(hover.percent(state, "left"), 76) << state["eyes"];
+  EXPECT_FALSE(says(state, "bright reflection")) << state;
+  EXPECT_EQ(state["recording"], nullptr);
+}
+
+/// **A band changed while the warning is on holds from the next judgement** (XY-072): the warning does not keep the band it began with.
+TEST(Sessions, a_band_changed_while_the_lamp_warning_is_on_holds_at_once) {
+  Hovering hover("changed");
+  Program& program = hover.program;
+  program.images(100, p1_at(0.66));
+  hover.look();
+  program.images(100, p1_at(0.71));
+  hover.look();
+  ASSERT_TRUE(says(program.state(), "the left eye's bright reflection")) << "held inside the usual band";
+  EXPECT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0}})["ok"]);
+  EXPECT_FALSE(says(program.state(), "bright reflection")) << "without a band, 72% is not dim";
+  EXPECT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.1}})["ok"]);
+  program.images(100, p1_at(0.66));
+  hover.look();
+  program.images(100, p1_at(0.76));  // past 0.75, inside 0.8
+  hover.look();
+  const Json state = program.state();
+  EXPECT_TRUE(hover.percent(state, "left") > 75.5 && hover.percent(state, "left") < 79.5) << state["eyes"];
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held inside the wider band, set before it began";
+  program.close();
+  EXPECT_EQ(lamp_lines(program.events("changed")),
+            (std::vector<Line>{{"lamp_dim", "left"}, {"lamp_dim", "right"}, {"fault_over", "left"}, {"fault_over", "right"}, {"lamp_dim", "left"},
+                               {"lamp_dim", "right"}}));
+  std::vector<std::pair<double, std::string>> bands;
+  for (const Json& one : program.events("changed")) {
+    if (one["event"] == "lamp_dim_band") bands.emplace_back(one["value"].get<double>(), one["who"].get<std::string>());
+  }
+  EXPECT_EQ(bands, (std::vector<std::pair<double, std::string>>{{0, "a tester"}, {0.1, "a tester"}}));
+  EXPECT_EQ(hover.lamp.asked, 0);
+}
+
+/// **A restart holds a lamp warning that was on** (XY-072), also before any image has come to judge it by, and ends it only past the band.
+TEST(Restarted, a_lamp_warning_that_was_on_is_held) {
+  Kept kept = Kept::made();
+  {  // said at a look, with no reply after it: kept as it was judged, not at the next reply
+    Hovering hover("", &kept);
+    hover.program.images(100, p1_at(0.66));
+    hover.look();
+  }
+  kept.starting({1, "it was killed", "", 1});
+  CountingLamp lamp;
+  Program program(&kept, &lamp, nullptr, nullptr, false, 1);
+  EXPECT_TRUE(says(program.state(), "the left eye's bright reflection")) << "no image yet: held";
+  program.images(100, p1_at(0.71));
+  Json state = program.state();
+  EXPECT_TRUE(state["eyes"]["left"]["p1_percent"].get<double>() > 70.5 && state["eyes"]["left"]["p1_percent"].get<double>() < 74.5) << state["eyes"];
+  EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "inside the band, after the restart: " << state;
+  program.images(300, p1_at(1.0));
+  EXPECT_FALSE(says(program.state(), "bright reflection"));
+  EXPECT_EQ(lamp.asked, 1) << "once, by the restart, for the level a person had set: none here";
+  EXPECT_EQ(lamp.level(), std::optional<int>(0)) << "nothing turns it up";
+}
+
+/// **A kept band that cannot be used costs only itself** (XY-072): after a restart whose kept band is not from 0 to 0.2, the settings' file's
+/// band holds, a person's other settings stay, and the console says so.
+TEST(Restarted, a_band_that_cannot_be_taken_up_leaves_the_other_settings) {
+  Kept kept = Kept::made();
+  {
+    Program program(&kept);
+    program.images(5);
+    ASSERT_TRUE(program.ask("set", {{"who", "a tester"}, {"eye", "both"}, {"settings", {{"p4_min_snr", 9}}}})["ok"]);
+    ASSERT_TRUE(program.ask("apply")["ok"]);
+    ASSERT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.1}})["ok"]);
+  }
+  Json was = Json::parse(*kept.text());
+  ASSERT_EQ(was["lamp_dim_band"], 0.1);
+  was["lamp_dim_band"] = 0.35;
+  ASSERT_TRUE(kept.keep(was.dump()));
+  kept.starting({1, "it was killed", "", 1});
+  Program program(&kept);
+  const Json state = program.state();
+  EXPECT_EQ(state["settings"]["left"]["p4_min_snr"], 9) << "a person's setting stays";
+  EXPECT_EQ(state["warn"]["lamp_dim_band"], 0.05) << "the settings' file's";
+  EXPECT_TRUE(says(state, "the lamp warning's band from before the restart, 0.35, could not be taken up")) << state["warnings"];
+  EXPECT_FALSE(says(state, "the settings from before the restart could not be taken up")) << state["warnings"];
 }
 
 /// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xeyes-run`

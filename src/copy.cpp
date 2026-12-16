@@ -1068,7 +1068,11 @@ CopyCounts copy_recordings(const CopyOptions& options) {
   }
 }
 
-std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
+namespace {
+
+/// One JSON file in a session's `xeyes/` folder, beside its recordings: whole or not at all, and on the drive before this returns. `said`
+/// is given the highest-numbered recording's folder there as it is written. Empty if it was written; otherwise why not.
+std::string write_beside(const std::string& folder, const std::string& name, const std::function<Json(std::uint32_t)>& said) noexcept {
   std::string part;
   int session = -1;
   try {
@@ -1076,25 +1080,43 @@ std::string write_session_over(const std::string& folder, const std::string& who
     if (!opened) return folder + ": " + in_words(errno);
     session = opened.get();
     std::uint32_t after = 0;  // every recording that has begun, and any whose folder is made: none can be begun after this
-    for (const std::string& name : names(session)) {
-      if (number(name) && name.size() <= 9) after = std::max(after, static_cast<std::uint32_t>(std::stoul(name)));
+    for (const std::string& one : names(session)) {
+      if (number(one) && one.size() <= 9) after = std::max(after, static_cast<std::uint32_t>(std::stoul(one)));
     }
-    const Json said{{"format", "xeyes-session-over"}, {"version", 0}, {"event", "session_over"}, {"who", who}, {"after", after},
-                    {"lab_ns", lab_now()}, {"by", by}};
-    const std::string text = said.dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
-    part = unfinished(kSessionOver);
+    const std::string text = said(after).dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
+    part = unfinished(name);
     const Descriptor file(openat(session, part.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644));
     std::string why;
     if (!file) why = in_words(errno);
     else if (const int error = write_to(file.get(), std::as_bytes(std::span(text))).second) why = in_words(error);
     else if (fsync(file.get()) != 0) why = in_words(errno);
-    else if (renameat(session, part.c_str(), session, kSessionOver) != 0) why = in_words(errno);
+    else if (renameat(session, part.c_str(), session, name.c_str()) != 0) why = in_words(errno);
     else part.clear();
     if (why.empty() && fsync(session) != 0 && errno != EINVAL && errno != ENOTSUP) why = in_words(errno);
     if (!part.empty()) unlinkat(session, part.c_str(), 0);
-    return why.empty() ? why : std::string(kSessionOver) + " cannot be written in " + folder + ": " + why;
+    return why.empty() ? why : name + " cannot be written in " + folder + ": " + why;
   } catch (const Over& over) {
     return folder + ": " + over.why;
+  } catch (const std::exception& e) {
+    return folder + ": " + e.what();
+  }
+}
+
+}  // namespace
+
+std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
+  return write_beside(folder, kSessionOver, [&](std::uint32_t after) {
+    return Json{{"format", "xeyes-session-over"}, {"version", 0}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
+  });
+}
+
+std::string write_unrecorded_warns(const std::string& folder, const std::string& changes_json) noexcept {
+  try {
+    const Json changes = Json::parse(changes_json);
+    const std::int64_t now = lab_now();
+    return write_beside(folder, "lamp_dim_band." + std::to_string(now) + ".json", [&](std::uint32_t after) {
+      return Json{{"format", "xeyes-lamp-dim-band"}, {"version", 0}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}, {"changes", changes}};
+    });
   } catch (const std::exception& e) {
     return folder + ": " + e.what();
   }

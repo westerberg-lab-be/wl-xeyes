@@ -52,7 +52,7 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 | **The two cameras are out of step** | Every sample, each eye as good as before; **flag bit 0 off**, so no vergence; the time is the one of arrival, bit 2 | `cameras_apart` in the files | Off from the first pulse whose two exposures differ by more than both errors and 20 µs, until they are seen together as sharply as that. Each needs the two cameras' clocks to be known well, which takes seconds. **Only where the cameras' files state `image_delay_ms`**: without, nobody here can tell |
 | **The link is cut** | Samples that nobody gets | Nothing: it goes on, and records | The same run number; the pulse count says how many were missed. The files have them all |
 | **wl-xcon is gone** | The same | The same. The session stays open | |
-| **The lamp is off or dim** | Samples, with P4 lost more often; "P1 lost" without light | Below 0.7 of what P1's brightness was in the first 10 s, `warnings` says so; `lamp_dim` in the files. Once said, it is said until P1 is back at 0.75 or above, 0.7 and a dead band of 0.05 that the console may change (`warn`, XY-072); then `fault_over`. **Nothing turns it up** | A person looks at the lamp. Its level set again begins the comparison anew |
+| **The lamp is off or dim** | Samples, with P4 lost more often; "P1 lost" without light | Below 0.7 of what P1's brightness was in the first 10 s, `warnings` says so; `lamp_dim` in the files. Once said, it is held while P1 stays below 0.75, 0.7 and a dead band of 0.05 that the console may change (`warn`, XY-072), and through a restart. `fault_over` when P1 is back at 0.75 or above, is found in fewer than a quarter of the images, or the camera is lost ([every end](control.md#the-lamps-warning-warn)). **Nothing turns it up** | A person looks at the lamp. Its level set again begins the comparison anew |
 | **The drive fills** | Every sample | Warned at 1 h; at 10 min full video becomes condensed, then video stops, then patches. Measurements never. Each step is an event | [The steps](xeyes-files.md#eventsjsonl-and-settingsjsonl) |
 | **The drive stands still or is gone** | Every sample | Said after 5 s. What cannot be written is counted | If the tracker is started again meanwhile, the session is **not recorded**, `warnings` says so, and it is tried again every 5 s |
 | **The lab's storage is gone** | Every sample | Files stay and wait; `waiting_for_nas` | |
@@ -81,7 +81,7 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 | Warning | In the files |
 |---|---|
 | A camera gone, images dropped, the lamp dim or off, the cameras out of step | `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart`, and `fault_over`: at each look and each `state` |
-| What a restart could not take up: the settings, the lamp's level | `not_taken_up`, at the start of every recording while it is shown |
+| What a restart could not take up: the settings, the lamp's level, the lamp warning's band; a band of the settings' file that was narrowed | `not_taken_up`, at the start of every recording while it is shown |
 | Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
 | The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
 | No sample has come yet | No row: nothing came to be written |

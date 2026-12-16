@@ -251,6 +251,10 @@ def test_the_lamps_warning_band_changes_when_it_ends_and_nothing_of_the_lamp(fol
         assert console.state()["warn"] == {"lamp_dim_band": 0.05}
         assert "more than all of it" in console.no("warn", who=WHO, lamp_dim_band=0.2)
         assert console.do("warn", who=WHO, lamp_dim_band=0.1)["lamp_dim_band"] == 0.1
+    with Console(folder, settings="lamp_dim_part = 0.97\n") as console:  # the usual band would keep the warning: narrowed, and said
+        state = console.state()
+        assert state["warn"]["lamp_dim_band"] == pytest.approx(0.03, abs=1e-12)
+        assert any("lamp_dim_part 0.97 and lamp_dim_band 0.05, more than all of it together" in w for w in state["warnings"]), state["warnings"]
 
 
 # ------------------------------------------------------------------------------------- settings
