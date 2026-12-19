@@ -4,10 +4,12 @@
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
@@ -21,6 +23,7 @@
 #include "allocations.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
+#include "record_files.hpp"
 #include "roomy.hpp"
 #include "rows.hpp"
 
@@ -578,6 +581,64 @@ TEST(Recorder, what_takes_nothing_more_is_closed_at_once) {
   ASSERT_NE(from, std::string::npos);
   EXPECT_EQ(rig.recorder.counts().patches, std::stoull(events.substr(from + 11))) << "each row measured before the stop has its patches";
   EXPECT_EQ(rig.recorder.counts().rows, 3000U);
+}
+
+/// A drive that refuses a log's first write while its file is open, as ext4 did the rows with room it held for live.bin itself,
+/// and gives the room once the file has been closed (P57). The descriptor it refused is marked, its close-on-exec taken away
+/// (a log opens its files with it), and is refused for good; one opened anew is not. With `refuse_all`, it refuses every write.
+std::atomic<int> drive_writes{0};
+bool refused = false, refuse_all = false;
+std::pair<std::size_t, int> held_room(int fd, std::span<const std::byte> bytes) noexcept {
+  ++drive_writes;
+  if (refuse_all) return {0, ENOSPC};
+  if (!refused) {
+    refused = true;
+    ::fcntl(fd, F_SETFD, 0);
+    return {0, ENOSPC};
+  }
+  if ((::fcntl(fd, F_GETFD) & FD_CLOEXEC) == 0) return {0, ENOSPC};  // the one refused
+  return write_to(fd, bytes);
+}
+
+/// A refused write is written once more on the file opened anew, and goes in; refused again, the log waits its turn as before,
+/// one retry for each refusal and no more, and goes on when there is room.
+TEST(Log, a_refused_write_is_tried_once_more_on_the_file_opened_anew) {
+  const Folder folder;
+  const std::string row(440, 'r');
+  {
+    Log log(folder.at, "live.bin", row.size(), 1 << 16, 0.001);
+    log.keep();
+    log.writes_with(held_room);
+    drive_writes = 0, refused = false, refuse_all = false;
+    ASSERT_TRUE(log.put(row) && log.put(row));
+    EXPECT_TRUE(log.pump());
+    EXPECT_EQ(drive_writes, 2) << "refused, then written on the file opened anew";
+    EXPECT_EQ(log.error(), 0);
+    EXPECT_EQ(log.items(), 2U);
+    ASSERT_TRUE(log.put(row));
+    EXPECT_TRUE(log.pump());
+    EXPECT_EQ(drive_writes, 3) << "the new descriptor is written at once";
+    log.finish();
+    EXPECT_TRUE(log.whole());
+  }
+  EXPECT_EQ(text(folder.at / "live.bin"), row + row + row) << "each row once, in order, at the file's end";
+  {
+    Log log(folder.at, "rows.bin", row.size(), 1 << 16, 0.001);
+    log.keep();
+    log.writes_with(held_room);
+    drive_writes = 0, refuse_all = true;
+    ASSERT_TRUE(log.put(row));
+    EXPECT_FALSE(log.pump());
+    EXPECT_EQ(drive_writes, 2) << "one retry for the refusal, not a loop";
+    EXPECT_EQ(log.error(), ENOSPC);
+    EXPECT_EQ(log.items(), 0U);
+    refuse_all = false;
+    EXPECT_TRUE(comes([&] { return log.pump() || log.items() == 1; }));
+    log.finish();
+    EXPECT_TRUE(log.whole());
+    EXPECT_EQ(log.error(), 0);
+  }
+  EXPECT_EQ(text(folder.at / "rows.bin"), row);
 }
 
 /// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,

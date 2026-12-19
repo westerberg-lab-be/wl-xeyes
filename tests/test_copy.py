@@ -913,11 +913,7 @@ def test_the_disk_filling(tmp_path):
     pulses, room = map(int, re.match(r"pulses (\d+), room (\d+)", run.stdout).groups())
     one_write = -(-rows.dtype.itemsize * 64 // block) * block  # 64 rows of 440 bytes, and a drive gives whole blocks
     # ext4 also keeps a block or two to itself: in 13 runs it refused this write four times with room for it, 7 or 8 blocks for 7.
-    # And on a loaded machine it may keep one free stretch for live.bin itself, the file it refuses (P57): each refused write
-    # sets the stretch aside as live.bin's preallocation and drops it again, and once the program has closed live.bin, live.bin
-    # takes all of it at once. Measured: in 39 of 673 Linux runs, up to 115 blocks (471,040 bytes), for that one file only.
-    held = 115 * block
-    assert patches["from_row"] < len(rows) < pulses and room <= one_write + 2 * block + held
+    assert patches["from_row"] < len(rows) < pulses and room <= one_write + 2 * block
     assert rows["pulse"].tolist() == list(range(len(rows))), "every row up to the last that had room"
     for eye, side in ((Eye.LEFT, "left"), (Eye.RIGHT, "right")):
         assert videos[eye].max() < video[f"{side}_from"] < patches["from_row"]
