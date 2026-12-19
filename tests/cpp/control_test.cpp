@@ -1,13 +1,18 @@
 // What `control.cpp` stands on, by itself. The commands are in tests/test_control.py.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
 #include "control_shape.hpp"
+#include "lamp_dim.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "xeyes/finder.hpp"
+#include "xeyes/setup.hpp"
 #include "xeyes/validity.hpp"
 
 namespace xeyes {
@@ -81,6 +86,57 @@ TEST(SettingFacts, every_setting_is_there_and_both_ends_can_be_used) {
     }
   }
   EXPECT_EQ(fact_of("shrinkage"), nullptr);
+}
+
+/// XY-072, welfare item 2, the lamp's warning only: where `lamp_dim` begins and ends, at the very edges. The threshold and the band are
+/// the defaults and others; "just below" is the next number down.
+TEST(LampDim, begins_below_the_threshold_and_ends_only_past_its_band) {
+  const auto below = [](double x) { return std::nextafter(x, -1.0); };
+  for (const double dim : {xeyes::Setup{}.lamp_dim_part, 0.5, 0.9}) {
+    for (const double band : {xeyes::Setup{}.lamp_dim_band, 0.01, 0.1}) {
+      const double end = dim + band;  // as the rule adds them
+      // Not said yet: it begins where it always did, whatever the band.
+      EXPECT_FALSE(lamp_looks_dim(dim, dim, band, false)) << dim << " " << band << ": at the threshold, not yet";
+      EXPECT_TRUE(lamp_looks_dim(below(dim), dim, band, false)) << dim << " " << band;
+      EXPECT_TRUE(lamp_looks_dim(dim - band, dim, band, false)) << dim << " " << band;
+      EXPECT_FALSE(lamp_looks_dim(below(end), dim, band, false)) << dim << " " << band << ": inside the band, not begun";
+      // Said: it holds at the threshold and inside the band, and ends at the threshold plus the band.
+      EXPECT_TRUE(lamp_looks_dim(dim - band, dim, band, true)) << dim << " " << band;
+      EXPECT_TRUE(lamp_looks_dim(dim, dim, band, true)) << dim << " " << band;
+      EXPECT_TRUE(lamp_looks_dim(below(end), dim, band, true)) << dim << " " << band << ": just inside the band, held";
+      EXPECT_FALSE(lamp_looks_dim(end, dim, band, true)) << dim << " " << band << ": at the threshold plus the band, over";
+      EXPECT_FALSE(lamp_looks_dim(1.0, dim, band, true)) << dim << " " << band;
+      // A P1 not seen in enough images is not dim by this rule, said or not.
+      EXPECT_FALSE(lamp_looks_dim(std::numeric_limits<double>::quiet_NaN(), dim, band, true));
+    }
+  }
+}
+
+/// A band of 0 is the rule before XY-072, for every reading and whether it was said or not.
+TEST(LampDim, a_band_of_0_is_the_rule_without_one) {
+  const double dim = xeyes::Setup{}.lamp_dim_part;
+  for (const double part : {0.0, 0.5, std::nextafter(dim, -1.0), dim, std::nextafter(dim, 2.0), 0.75, 1.0, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
+    for (const bool said : {false, true}) EXPECT_EQ(lamp_looks_dim(part, dim, 0, said), part < dim) << part << " " << said;
+  }
+}
+
+TEST(LampDim, the_console_can_set_the_default_and_both_ends) {
+  const SettingFact& fact = kLampDimBandFact;
+  EXPECT_TRUE(fact.low == 0 && fact.low < fact.high && fact.step > 0 && !fact.whole && !fact.label.empty() && fact.means.ends_with("."));
+  const double usual = xeyes::Setup{}.lamp_dim_band;
+  EXPECT_TRUE(usual > fact.low && usual < fact.high) << "a small band, inside what the console allows";
+  for (const double band : {fact.low, usual, fact.high}) EXPECT_EQ(lamp_dim_band_refused(band, xeyes::Setup{}.lamp_dim_part), "") << band;
+  EXPECT_NE(lamp_dim_band_refused(-0.01, 0.7), "");
+  EXPECT_NE(lamp_dim_band_refused(std::numeric_limits<double>::quiet_NaN(), 0.7), "");
+  EXPECT_NE(lamp_dim_band_refused(0.2, 0.9), "") << "it could not end with P1 as bright as usual";
+  EXPECT_EQ(lamp_dim_band_refused(0, 1), "") << "a threshold the file allows, with no band, as before";
+  EXPECT_TRUE(lamp_dim_band_allowed(0) && lamp_dim_band_allowed(0.2) && !lamp_dim_band_allowed(0.21) && !lamp_dim_band_allowed(-0.01));
+  EXPECT_FALSE(lamp_dim_band_allowed(std::numeric_limits<double>::quiet_NaN()));
+  for (const double dim : {0.7, 0.8, 0.9, 0.96, 0.97, 0.99, 1.0, 1.0 / 3}) {
+    const double most = lamp_dim_band_most(dim);
+    EXPECT_EQ(lamp_dim_band_refused(most, dim), "") << dim << ": the widest the file is narrowed to is allowed";
+    EXPECT_NEAR(most, std::max(0.0, 1 - dim), 1e-12) << dim;
+  }
 }
 
 }  // namespace

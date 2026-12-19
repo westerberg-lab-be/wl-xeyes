@@ -105,6 +105,28 @@ TEST(Setup, SaysHowOftenTheLabClockIsToldOf) {
   EXPECT_EQ(loaded(camera + "lab_clock_every_s = 5").lab_clock_every_s, 5);
 }
 
+/// The lamp's warning (XY-072): its threshold and the band it holds within, the band 0.05 if left out. The band has the console's limits;
+/// one that would keep the warning with P1 as bright as usual is narrowed to what is left of 1, and said, never refused.
+TEST(Setup, SaysWhenTheLampIsTakenToBeDim) {
+  const std::string camera = "camera = \"" + kCamera + "\"\n";
+  EXPECT_EQ(loaded(camera).lamp_dim_part, 0.7);
+  EXPECT_EQ(loaded(camera).lamp_dim_band, 0.05);
+  EXPECT_TRUE(loaded(camera).notes.empty());
+  EXPECT_EQ(loaded(camera + "lamp_dim_band = 0").lamp_dim_band, 0);
+  EXPECT_EQ(loaded(camera + "lamp_dim_part = 0.6\nlamp_dim_band = 0.2").lamp_dim_band, 0.2);
+  EXPECT_NE(why_not(camera + "lamp_dim_band = -0.1").find("lamp_dim_band is not a number from 0"), std::string::npos);
+  EXPECT_NE(why_not(camera + "lamp_dim_band = 0.3").find("lamp_dim_band is 0 to 0.2, as on the console"), std::string::npos);
+  for (const auto& [text, part] : {std::pair<std::string, double>{"lamp_dim_part = 0.9\nlamp_dim_band = 0.2", 0.9}, {"lamp_dim_part = 0.97", 0.97},
+                                   {"lamp_dim_part = 1", 1.0}}) {
+    const struct Setup narrowed = loaded(camera + text);
+    EXPECT_EQ(narrowed.lamp_dim_part, part) << text;
+    EXPECT_LE(narrowed.lamp_dim_part + narrowed.lamp_dim_band, 1) << text;
+    EXPECT_NEAR(narrowed.lamp_dim_band, 1 - part, 1e-12) << text;
+    ASSERT_EQ(narrowed.notes.size(), 1U) << text;
+    EXPECT_NE(narrowed.notes[0].find("more than all of it together: the band is"), std::string::npos) << narrowed.notes[0];
+  }
+}
+
 TEST(Setup, SaysTheOpticsAndTheLampAsAPersonWroteThem) {
   const std::string camera = "camera = \"" + kCamera + "\"\n";
   const struct Setup none = loaded(camera);

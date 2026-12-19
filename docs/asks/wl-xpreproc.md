@@ -197,3 +197,9 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     are taken, and one left beside a `DONE` that is there is taken away if it is the same file.
 15. **`packed.version` in a stored description is the version of the packing of its blocks**: 1 where the raw video is version 2, which is all the
     tracker writes now; 0 for version 1 (`xeyes-files.md`, "Packed video").
+16. **`<session>/xeyes/lamp_dim_band.<lab_ns>.json` may be there**, seldom (XY-072): a change of the lamp warning's band, asked on the console while
+    the session was open and not recorded since a restart, that no recording took. One file each time: `format` "xeyes-lamp-dim-band", `version` 0,
+    `event` "lamp_dim_band", `after` (the highest-numbered recording then), `lab_ns`, and the last band asked (`value`, `who`) with how many asks
+    it stands for (`asks`) between `first_lab_ns` and `last_lab_ns`. Taken by a recording, it is a `lamp_dim_band` line after `restarted` instead.
+    It says when the console's warning ends, never a measurement; `DONE` lists it like any other file, and never a half-written one
+    (`lamp_dim_band.<lab_ns>.json.<hex>.part`), which `xeyes-copy` takes away as in item 14.

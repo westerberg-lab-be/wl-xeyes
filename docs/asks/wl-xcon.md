@@ -104,6 +104,8 @@ first: `web.py`, for how its pages look and are built, on 2026-12-12.
 5. **The lamp's levels are `facts`' list, as a choice.** No field to type in, no slider. The level is welfare item 2.
 6. **Draw the small pictures from `left/small` and `right/small`**, and subscribe to a full one only while it is enlarged.
 7. **Build from `facts`' `settings`** the page of all settings: each has its name, meaning, unit, limits and step.
+   **And from `facts`' `warn`**, in the same shape, the lamp warning's dead band (`lamp_dim_band`, XY-072), set with `warn` and not with `set`: it
+   takes effect at once, also in a session, and changes no sample. It is welfare item 2's warning, never the lamp.
 8. **What the pages need that is not ours to give:** which dots each signal covered and the warning about a task's targets (wl-xcon's own
    calibration and task); false starts of the quick saccade rule (part 2 above); the history of the daily check and the date of the light meter
    (wl-xcon keeps them: `check` gives today's numbers only).

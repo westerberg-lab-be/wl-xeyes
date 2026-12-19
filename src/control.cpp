@@ -1,11 +1,14 @@
 #include "xeyes/control.hpp"
 
 #include <nlohmann/json.hpp>
+#include <poll.h>
+#include <unistd.h>
 #include <zmq.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <deque>
 #include <filesystem>
 #include <limits>
@@ -19,6 +22,7 @@
 #include "control_asked.hpp"
 #include "control_socket.hpp"
 #include "kept.hpp"
+#include "lamp_dim.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
@@ -68,7 +72,8 @@ struct Control::Work {
         motors(parts.motors ? *parts.motors : no_motors),
         clock(parts.options.clock) {
     const std::optional<std::string> was = parts.kept ? parts.kept->text() : std::nullopt;
-    if (was) take_up_settings(*was);
+    for (const std::string& one : setup.notes) note(one);
+    if (was) take_up_settings(*was), take_up_band();
     if (!parts.address.empty()) {
       preview = pictures();
       console.emplace(context, parts.address);
@@ -129,6 +134,9 @@ struct Control::Work {
       }
     }
     all["lamp_w_m2"] = lamp.level() && !lamp_asked ? Json(*lamp.level()) : Json(nullptr);
+    all["lamp_dim_band"] = setup.lamp_dim_band;
+    all["lamp_dim_said"] = dim_said;  // a restart holds a warning that was on (XY-072)
+    all["owed_warn"] = owed_warn;
     all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
     const bool open = recording && recording->stage == Recording::Stage::open;
     if (open || owed) {
@@ -173,10 +181,36 @@ struct Control::Work {
       for (std::size_t k = 0; k < 2; ++k) {
         if (const Json& usual = before.at("p1_usual").at(k); usual.is_number()) p1_usual[k] = usual.get<double>();
       }
+      // Whether the lamp's warning was on, with the brightness it is judged against: a restart does not end it (XY-072).
+      if (const auto said = before.find("lamp_dim_said"); said != before.end()) dim_said = said->get<std::array<bool, 2>>();
     } catch (const std::exception& e) {
       waiting.clear();
       not_taken_up.push_back(std::string("the settings from before the restart could not be taken up, and those of the settings' file hold: ") + e.what());
     }
+  }
+
+  /// The lamp warning's band as a person set it (`warn`), by itself: one that does not go with this settings' file leaves the file's band,
+  /// says so, and costs none of the other settings (XY-072).
+  void take_up_band() {
+    const auto band = before.is_object() ? before.find("lamp_dim_band") : before.end();
+    if (!before.is_object() || band == before.end()) return;
+    const double is = band->is_number() ? band->get<double>() : std::numeric_limits<double>::quiet_NaN();
+    const std::string why = !lamp_dim_band_allowed(is) ? "it is not from 0 to 0.2" : lamp_dim_band_refused(is, setup.lamp_dim_part);
+    if (why.empty()) {
+      setup.lamp_dim_band = is;
+      return;
+    }
+    note("the lamp warning's band from before the restart, " + band->dump() + ", could not be taken up (" + why + "): the settings' file's " +
+         short_(setup.lamp_dim_band) + " holds");
+  }
+  /// Said on the console, in every recording's first lines while it stands, and in the log if somebody takes it: **a reader that has
+  /// stopped reading must not stop this program**, which may not have asked the lamp for its level yet. As `xeyes-run`'s `say`.
+  void note(const std::string& words) {
+    not_taken_up.push_back(words);
+    const std::string line = "xeyes-track: " + words + "\n";
+    pollfd out{STDERR_FILENO, POLLOUT, 0};
+    if (::poll(&out, 1, 0) != 1 || !(out.revents & POLLOUT)) return;
+    [[maybe_unused]] const ssize_t wrote = ::write(STDERR_FILENO, line.data(), std::min<std::size_t>(line.size(), 1000));
   }
 
   /// **The lamp comes back only at the level that a person had set, or off if that cannot be known.** This asks for a level by
@@ -197,6 +231,7 @@ struct Control::Work {
     places.session_id = open.value("session", ""), places.animal = open.value("animal", ""), places.viewing = open.value("viewing", "");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     owed = Owed{places, open.value("video", "") == "full" ? Keep::full : Keep::condensed, "the drive that video goes to does not answer", 0};
+    if (const Json warn = before.value("owed_warn", Json()); warn.is_object()) owed_warn = warn;
     if (drive && drive->answers(1s)) try_to_go_on();
   }
   /// Why what waits for a session's end waits, while the session is owed.
@@ -207,6 +242,14 @@ struct Control::Work {
   void went_on() {
     const Kept::Start start = parts.kept->start();
     recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, 400), .value = static_cast<double>(start.restarts), .who = start.who});
+    // The `warn`s while the session was not recorded come now, after `restarted`, as their last; without room, beside the recordings.
+    if (owed_warn.is_object()) {
+      const std::string why = "asked while the session was not recorded since a restart: the last of " + owed_warn["asks"].dump() +
+                              ", asked from lab_ns " + owed_warn["first_lab_ns"].dump() + " to " + owed_warn["last_lab_ns"].dump();
+      const std::string who = owed_warn.value("who", "");
+      if (recording->recorder->event({.event = "lamp_dim_band", .why = why, .value = owed_warn.value("value", 0.0), .who = who})) owed_warn = nullptr;
+    }
+    write_owed_warn(owed->places.session);
     owed.reset();
   }
   /// One that could not go on yet is tried again, while the drive answers.
@@ -338,8 +381,10 @@ struct Control::Work {
         out.push_back({"images_dropped", side, eye + ": " + short_(std::round(dropped * 10) / 10) + "% of its images did not come, or came too late"});
       }
       const double part = p1_part(then, now, k);
-      if (part < setup.lamp_dim_part) {
+      if (lamp_looks_dim(part, setup.lamp_dim_part, setup.lamp_dim_band, dim_said[k])) {  // welfare item 2, the warning only (XY-072)
         out.push_back({"lamp_dim", side, eye + "'s bright reflection is at " + short_(std::round(100 * part)) + "% of what it was: the lamp is dimmer, or something is in its way. Nothing here turns it up"});
+      } else if (dim_said[k] && now.eyes[k].images == then.eyes[k].images && !gone(k)) {  // no image to judge by, as after a restart: it holds
+        out.push_back({"lamp_dim", side, eye + "'s bright reflection was dim at its last images, and none has come since: the lamp is still taken to be dim. Nothing here turns it up"});
       }
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
@@ -365,8 +410,19 @@ struct Control::Work {
     }
     told = now;
   }
+  /// What was judged is what the console shows, and the lamp's warning holds from it until P1 is back past its band (XY-072): judged at
+  /// the look and at every `state` alike, so neither ends a warning that the other would hold.
+  void judged(const std::vector<Wrong>& now) {
+    const std::array<bool, 2> was = dim_said;
+    for (std::size_t k = 0; k < 2; ++k) {
+      const Eye side = k == 0 ? Eye::left : Eye::right;
+      dim_said[k] = std::any_of(now.begin(), now.end(), [&](const Wrong& one) { return one.event == "lamp_dim" && one.eye == side; });
+    }
+    if (dim_said != was) keep();  // for a restart
+  }
   void tell_what_is_wrong() {
     const std::vector<Wrong> now = all_wrong(past.front().counts, tracker->counts());
+    judged(now);
     tell(now);
     wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
@@ -829,7 +885,7 @@ struct Control::Work {
         {"facts", &Work::do_facts},     {"open", &Work::do_open},       {"close", &Work::do_close},         {"speed", &Work::do_speed},
         {"lamp", &Work::do_lamp},       {"video", &Work::do_video},     {"suggest", &Work::do_suggest},     {"accept", &Work::do_accept},
         {"set", &Work::do_set},         {"automatic", &Work::do_automatic}, {"apply", &Work::do_apply},     {"check", &Work::do_check},
-        {"move", &Work::do_move},       {"state", &Work::do_state},     {"restart", &Work::do_restart}};
+        {"move", &Work::do_move},       {"state", &Work::do_state},     {"restart", &Work::do_restart},     {"warn", &Work::do_warn}};
     return all;
   }
 
@@ -849,13 +905,14 @@ struct Control::Work {
     out["speeds_hz"] = kSpeeds;
     out["lamp"] = {{"levels_w_m2", kLampLevels}, {"absent", lamp.absent()}};
     out["motors"] = {{"slides", {"focus left", "focus right", "sideways"}}, {"farthest_um", kFarthestMoveUm}, {"absent", motors.absent()}};
+    const auto said_fact = [](const SettingFact& fact, const std::vector<double>& usual) {
+      return Json{{"setting", fact.name}, {"label", fact.label}, {"means", fact.means}, {"unit", fact.unit}, {"low", fact.low}, {"high", fact.high},
+                  {"step", fact.step}, {"whole", fact.whole}, {"numbers", usual.size()}, {"usual", list(usual)}};
+    };
     Json settings = Json::array();
-    for (const SettingFact& fact : kSettingFacts) {
-      settings.push_back({{"setting", fact.name}, {"label", fact.label}, {"means", fact.means}, {"unit", fact.unit}, {"low", fact.low},
-                          {"high", fact.high}, {"step", fact.step}, {"whole", fact.whole}, {"numbers", value({}, {}, std::string(fact.name)).size()},
-                          {"usual", list(value({}, {}, std::string(fact.name)))}});
-    }
+    for (const SettingFact& fact : kSettingFacts) settings.push_back(said_fact(fact, value({}, {}, std::string(fact.name))));
     out["settings"] = settings;
+    out["warn"] = Json::array({said_fact(kLampDimBandFact, {Setup{}.lamp_dim_band})});
     out["marks"] = kMarkWords;
     const std::string at = preview ? preview->address() : "";
     out["pictures"] = {{"port", at.empty() ? Json(nullptr) : Json(port_of(at))}, {"per_second", parts.pictures_per_second}, {"topics", Preview::kTopics}};
@@ -918,6 +975,7 @@ struct Control::Work {
           !why.empty()) {
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why);
       }
+      write_owed_warn(owed->places.session);
       owed.reset();
       return {{"recording", nullptr}, {"until", nullptr}};
     }
@@ -989,7 +1047,7 @@ struct Control::Work {
       tracker->start();
     }
     heat_gate->to(tracker.get());
-    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};
+    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};
     snapshot();
     if (!why.empty()) throw No("the cameras did not start at that speed, and go on at the old one: " + why);
     setup = std::move(next);
@@ -1007,7 +1065,7 @@ struct Control::Work {
     const std::string why = set_lamp(lamp, level, recording.has_value() || owed.has_value());
     lamp_asked = false;
     if (!why.empty()) throw No(why);
-    past.clear(), changed.reset(), wrong.clear(), p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
+    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
     snapshot();
     return {{"level_w_m2", *lamp.level()}};
   }
@@ -1140,6 +1198,38 @@ struct Control::Work {
     return {{"on", automatic}};
   }
 
+  /// How the warnings hold: today the lamp's (welfare item 2, the warning only; XY-072). At once, in a session too: it changes no sample
+  /// and nothing of the lamp, only when `lamp_dim` begins and ends from the next look or `state` on.
+  Json do_warn(Asked& asked) {
+    const std::string who = asked.who();
+    const double band = Asked::number(asked.must("lamp_dim_band"), "lamp_dim_band");
+    asked.nothing_else();
+    const SettingFact& fact = kLampDimBandFact;
+    if (!(band >= fact.low && band <= fact.high)) {
+      throw No("lamp_dim_band (" + std::string(fact.label) + ") is " + short_(fact.low) + " to " + short_(fact.high) + ", not " + short_(band));
+    }
+    if (const std::string why = lamp_dim_band_refused(band, setup.lamp_dim_part); !why.empty()) throw No(why);
+    if (band != setup.lamp_dim_band && recording && recording->stage == Recording::Stage::open) {
+      if (!recording->recorder->event({.event = "lamp_dim_band", .value = band, .who = who})) throw No("the recorder had no room for it just now: ask again");
+    } else if (band != setup.lamp_dim_band && owed && !recording) {  // in the session's next recording, or beside its recordings (`went_on`, `do_close`)
+      // Only the last is kept, with how many it stands for: a slider's every step is not a line kept, nor a file written (XY-064, XY-069).
+      const std::int64_t now = lab_time(clock)(clock.now()).ns;
+      const bool before = owed_warn.is_object();
+      owed_warn = {{"value", band}, {"who", who}, {"asks", (before ? owed_warn["asks"].get<std::uint64_t>() : 0) + 1},
+                   {"first_lab_ns", before ? owed_warn["first_lab_ns"] : Json(now)}, {"last_lab_ns", now}};
+    }
+    setup.lamp_dim_band = band;
+    return said_warn();
+  }
+  Json said_warn() const { return {{"lamp_dim_band", setup.lamp_dim_band}}; }
+  /// The last `warn` of a session not recorded since a restart, if no recording took it: beside its recordings, where `session_over.json` goes.
+  /// Not written is said, and refuses nothing.
+  void write_owed_warn(const std::string& folder) {
+    if (!owed_warn.is_object()) return;
+    const Json change = std::exchange(owed_warn, nullptr);
+    if (const std::string why = write_unrecorded_warn(folder, change.dump()); !why.empty()) note("a change of the lamp warning's band was not recorded: " + why);
+  }
+
   Json do_apply(Asked& asked) {
     const Json* const pulse = asked.maybe("pulse");
     const auto newest = tracker->counts().now.pulse;
@@ -1228,6 +1318,7 @@ struct Control::Work {
     }
     const std::vector<Wrong> shown = all_wrong(then, now);
     for (const Wrong& one : shown) warnings.push_back(one.words);
+    judged(shown);
     tell(shown);  // shown, so recorded: also what comes and goes between two looks
     for (const std::string& one : not_taken_up) warnings.push_back(one);
     const Tracker::Counts& since = recording ? recording->at_start : zero;
@@ -1282,6 +1373,7 @@ struct Control::Work {
                       {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}};
     warn_of(there, warnings);
     out["lamp_w_m2"] = lamp.level() ? Json(*lamp.level()) : Json(nullptr);
+    out["warn"] = said_warn();
     out["warnings"] = warnings;
     return out;
   }
@@ -1352,6 +1444,8 @@ struct Control::Work {
   std::uint64_t heard_pulse = 0;   // the newest pulse then
   int told_gone = 0;               // which cameras were
   std::array<double, 2> p1_usual{kNotFound, kNotFound};
+  std::array<bool, 2> dim_said{};  // each eye's `lamp_dim`, as last judged: it holds within its band (XY-072)
+  Json owed_warn;  // the last `warn` while the session is not recorded since a restart, until a recording takes it: one, however many asks
 
   // After a restart.
   struct Owed {

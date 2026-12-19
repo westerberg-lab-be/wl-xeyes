@@ -6,7 +6,9 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <sstream>
 
+#include "lamp_dim.hpp"
 #include "setting_names.hpp"
 #include "toml_file.hpp"
 #include "xeyes/setup.hpp"
@@ -123,6 +125,7 @@ Setup load_setup(const std::string& path) {
                                      {"lab_clock_every_s", &out.lab_clock_every_s},
                                      {"temperature_every_s", &out.temperature_every_s},
                                      {"lamp_dim_part", &out.lamp_dim_part},
+                                     {"lamp_dim_band", &out.lamp_dim_band},
                                      {"condensed_every_ms", &out.condensed.every_ms},
                                      {"condensed_audit_s", &out.condensed.audit_s},
                                      {"condensed_audit_every_s", &out.condensed.audit_every_s}}) {
@@ -135,6 +138,15 @@ Setup load_setup(const std::string& path) {
   }
   if (space.condensed_part > 1) fail(path, "space_condensed_part is more than all of it");
   if (out.lamp_dim_part > 1) fail(path, "lamp_dim_part is more than all of it");
+  if (!lamp_dim_band_allowed(out.lamp_dim_band)) fail(path, "lamp_dim_band is 0 to 0.2, as on the console");
+  if (!lamp_dim_band_refused(out.lamp_dim_band, out.lamp_dim_part).empty()) {  // warned of, not refused: refusing would protect nothing
+    const double was = out.lamp_dim_band;
+    out.lamp_dim_band = lamp_dim_band_most(out.lamp_dim_part);
+    std::ostringstream words;
+    words << "the settings' file has lamp_dim_part " << out.lamp_dim_part << " and lamp_dim_band " << was
+          << ", more than all of it together: the band is " << out.lamp_dim_band << ", so that the lamp's warning can end with P1 as bright as usual";
+    out.notes.push_back(words.str());
+  }
   if (out.condensed.audit_every_s > 0 && out.condensed.audit_s > out.condensed.audit_every_s) {
     fail(path, "condensed_audit_s is longer than condensed_audit_every_s, which it is a part of");
   }
