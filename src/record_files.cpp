@@ -140,11 +140,7 @@ std::size_t Log::write_some() noexcept {
   const std::size_t size = std::min({waiting, ring_.size() - from, kAtOnce});
   if (size == 0) return 0;
   const auto bytes = std::span<const std::byte>(ring_).subspan(from, size);
-  auto [wrote, error] = gone_ ? std::pair{size, kGone} : writes_(file_.get(), bytes);
-  if (error == ENOSPC && reopen()) {  // once for each refusal; refused again, it waits its turn as before
-    const auto [more, again] = writes_(file_.get(), bytes.subspan(wrote));
-    wrote += more, error = again;
-  }
+  const auto [wrote, error] = gone_ ? std::pair{size, kGone} : write_to(file_.get(), bytes);
   if (!gone_) {
     crc_.add(bytes.first(wrote));
     const std::uint64_t before = bytes_;
@@ -172,23 +168,6 @@ bool Log::pump() noexcept {
   if (nothing_more_.load(std::memory_order_acquire) && taken_.load(std::memory_order_relaxed) == put_.load(std::memory_order_acquire)) {
     close_file();
   }
-  return false;
-}
-
-/// A drive may keep room for a file that is open and give it to no other, the file itself included: on ext4 the rows were refused
-/// with up to 512,000 bytes free, and once the program had ended live.bin took all of it at once (P57). Each refused write had
-/// set the last free stretch aside as live.bin's own preallocation and dropped it again. ext4's documentation: "Each large file
-/// will have its blocks allocated out of its own unique preallocation pool" (`mb_stream_req`,
-/// docs.kernel.org/admin-guide/ext4.html), and "When the file is closed, the unused speculative allocations are of course
-/// freed" (docs.kernel.org/filesystems/ext4/allocators.html), both as of 2026-12-19. So a refused file is closed, opened again
-/// by its name to add to its end, and written once more. Not if it was removed; if it cannot be opened again, it is as good as.
-bool Log::reopen() noexcept {
-  if (gone(file_.get())) return false;
-  ::fsync(file_.get());  // as at every close; on a full drive it may fail, and the close goes on all the same
-  file_.reset();
-  file_.reset(::open(path_.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC));
-  if (file_) return true;
-  gone_ = true, error_ = kGone;
   return false;
 }
 
