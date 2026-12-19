@@ -3,6 +3,45 @@
 These conventions bind every session (human- or AI-driven) working in this repository. They are
 wl-xcon's (its `CLAUDE.md`), as they apply to an eye tracker, plus the clean-room rule.
 
+## When you change what this package needs, or where it runs
+
+`wl.yaml` at the root of this repository is this package's own declaration to
+`wl-orchestrator`. You author it; nobody else does, and nothing generates it yet.
+
+Update it, then run:
+
+    pip install git+https://github.com/westerberg-lab-be/wl-manifest.git && wl-check
+
+`wl-check` reads only this repository's manifest and fails only on this
+repository's faults. It never reads another package, and once installed it
+never touches the network — the install is the only step that does.
+
+`wl-manifest` is public, so it needs no credential. It is not on PyPI, and that
+name is unclaimed, so `pip install wl-manifest` installs something else.
+
+The moments that require an edit:
+
+| You changed | Update |
+|---|---|
+| a dependency on software the lab does not write | `third_party` |
+| a dependency on another `wl-*` package | `requires` |
+| where this software is deployed | `runs_on` |
+| what a developer needs in order to work on it | `builds_on` |
+| the package's stage, or what it is doing now | `lifecycle`, `status` |
+
+`requires` is the only place an edge between two lab packages is written down
+where the other package can see it. The dependency itself lives in
+`pyproject.toml`, which nothing outside your repository reads.
+
+A pinned version needs a `why`. The constraint is recoverable from the code;
+the reason it exists is not, and it is the only part a future reader cannot
+reconstruct.
+
+`wlo stack <machine-class>` builds a real workstation from `runs_on`,
+`builds_on` and `third_party` across every package, so a wrong line here puts
+wrong software on a real machine. One of the eight original manifests declared
+tools its own specs said the repository does not use.
+
 ## Read order before touching code
 1. `docs/CHECKPOINT.md` — where the build is, what is next, and what to read. Believe it.
 2. `CLEANROOM.md` — what you may not open. Before anything else that searches the web.
