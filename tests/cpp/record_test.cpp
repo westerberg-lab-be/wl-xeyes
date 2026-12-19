@@ -509,13 +509,22 @@ TEST(Recorder, condensed_keeps_the_same_images_whatever_the_eyes_do) {
   EXPECT_EQ(well.kept[0], well.kept[1]);
 }
 
-/// Of these files, how many this program has open: each descriptor looked at once.
+/// Of these files, how many this program has open: each descriptor looked at once. On Linux by its name in /proc, not by the
+/// descriptor itself: the recorder's threads open and close theirs meanwhile, and ThreadSanitizer takes a look at a descriptor
+/// that another thread opens or closes for a race (the CI's long job runs this test under it; the Mac's runs do not).
 int open_here(const std::vector<fs::path>& paths) {
   std::vector<std::pair<dev_t, ino_t>> open;
+#ifdef __linux__
+  for (const fs::directory_entry& fd : fs::directory_iterator("/proc/self/fd")) {
+    struct stat one{};
+    if (::stat(fd.path().c_str(), &one) == 0) open.emplace_back(one.st_dev, one.st_ino);
+  }
+#else
   for (int fd = 0; fd < 4096; ++fd) {
     struct stat one{};
     if (::fstat(fd, &one) == 0) open.emplace_back(one.st_dev, one.st_ino);
   }
+#endif
   int out = 0;
   for (const fs::path& path : paths) {
     struct stat file{};
