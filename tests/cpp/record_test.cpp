@@ -5,11 +5,15 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
+#include <algorithm>
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -18,6 +22,7 @@
 #include "allocations.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
+#include "record_files.hpp"
 #include "roomy.hpp"
 #include "rows.hpp"
 
@@ -504,6 +509,210 @@ TEST(Recorder, condensed_keeps_the_same_images_whatever_the_eyes_do) {
   EXPECT_TRUE(has(well.every[0], 1000));
   EXPECT_FALSE(has(well.kept[0], 1000));
   EXPECT_EQ(well.kept[0], well.kept[1]);
+}
+
+/// Of these files, how many this program has open: each descriptor looked at once. On Linux by its name in /proc, not by the
+/// descriptor itself: the recorder's threads open and close theirs meanwhile, and ThreadSanitizer takes a look at a descriptor
+/// that another thread opens or closes for a race (the CI's long job runs this test under it; the Mac's runs do not).
+int open_here(const std::vector<fs::path>& paths) {
+  std::vector<std::pair<dev_t, ino_t>> open;
+#ifdef __linux__
+  for (const fs::directory_entry& fd : fs::directory_iterator("/proc/self/fd")) {
+    struct stat one{};
+    if (::stat(fd.path().c_str(), &one) == 0) open.emplace_back(one.st_dev, one.st_ino);
+  }
+#else
+  for (int fd = 0; fd < 4096; ++fd) {
+    struct stat one{};
+    if (::fstat(fd, &one) == 0) open.emplace_back(one.st_dev, one.st_ino);
+  }
+#endif
+  int out = 0;
+  for (const fs::path& path : paths) {
+    struct stat file{};
+    out += ::stat(path.c_str(), &file) == 0 && std::find(open.begin(), open.end(), std::pair{file.st_dev, file.st_ino}) != open.end();
+  }
+  return out;
+}
+bool open_here(const fs::path& path) { return open_here(std::vector{path}) == 1; }
+
+/// A file that takes nothing more is closed as soon as that is known, not at the session's end: a drive may hold room for a file
+/// that is open, and on a full one the rows were refused with room that only the end gave back (P57). Patches once the rows
+/// measured before they stopped are written, and video, every file of it, once it has stopped.
+TEST(Recorder, what_takes_nothing_more_is_closed_at_once) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.2, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 100, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 1000);
+  const fs::path patches = folder.storage() / "patches.bin", live = folder.session() / "live.bin";
+  const auto video_open = [&](bool every) {
+    std::vector<fs::path> files;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      const bool is_every = one.path().filename().string().find("-every-") != std::string::npos;
+      if (one.path().extension() == ".ximg" && (!every || is_every)) files.push_back(one.path());
+    }
+    return open_here(files);
+  };
+  ASSERT_TRUE(open_here(patches));
+  ASSERT_TRUE(comes([&] { return video_open(true) == 2; })) << video_open(true) << " files kept so often open: one for each eye";
+  // The stop is taken once what was given before it is, and the rows are written some hundreds of pulses behind the newest: with
+  // them the patches, and the images' fates.
+  rig.recorder.stop_patches("a test");
+  rig.feed.settled(folder.session().string());
+  rig.pulses(1000, 2000);
+  rig.feed.settled(folder.session().string());
+  EXPECT_TRUE(comes([&] { return !open_here(patches); })) << "the patches have stopped";
+  EXPECT_TRUE(open_here(live));
+  EXPECT_EQ(video_open(true), 2) << "the video goes on";
+  rig.recorder.stop_video("a test");
+  rig.feed.settled(folder.session().string());
+  rig.pulses(2000, 3000);
+  rig.feed.settled(folder.session().string());
+  EXPECT_TRUE(comes([&] { return video_open(false) == 0; })) << video_open(false) << " video files still open after the video stopped";
+  EXPECT_TRUE(open_here(live));
+  EXPECT_TRUE(rig.end());
+  EXPECT_EQ(rig.recorder.trouble(), "");
+  const std::string events = text(folder.session() / "events.jsonl");
+  const std::size_t from = events.find("\"from_row\":");
+  ASSERT_NE(from, std::string::npos);
+  EXPECT_EQ(rig.recorder.counts().patches, std::stoull(events.substr(from + 11))) << "each row measured before the stop has its patches";
+  EXPECT_EQ(rig.recorder.counts().rows, 3000U);
+}
+
+/// A drive as the test's ext4 was found to be near full (P57): a write with more than its room is refused whole, and smaller
+/// ones go in until the room is gone.
+std::size_t drive_room = 0;
+int drive_writes = 0;
+std::pair<std::size_t, int> refuses_whole(int fd, std::span<const std::byte> bytes) noexcept {
+  ++drive_writes;
+  if (bytes.size() > drive_room) return {0, ENOSPC};
+  drive_room -= bytes.size();
+  return write_to(fd, bytes);
+}
+
+/// What a write of whole rows had refused goes again row by row, to within one row of the drive's room, and the row the drive
+/// refuses is not tried again until the log's next turn: the rows end where the room does, and each is whole.
+TEST(Log, a_refused_write_goes_again_row_by_row_to_the_last_of_the_room) {
+  const Folder folder;
+  constexpr std::size_t kRow = 440;
+  const std::string row(kRow, 'r');
+  {
+    Log log(folder.at, "live.bin", kRow, 1 << 20, 0.001);
+    log.keep();
+    log.writes_with(refuses_whole);
+    drive_room = 100'000, drive_writes = 0;
+    for (int k = 0; k < 1000; ++k) ASSERT_TRUE(log.put(row));
+    EXPECT_TRUE(log.pump());
+    EXPECT_EQ(log.items(), 100'000 / kRow) << "every row the room has";
+    EXPECT_LT(drive_room, kRow);
+    EXPECT_EQ(drive_writes, 1 + 100'000 / kRow + 1) << "the write refused whole, each row that went in, and the one refused";
+    EXPECT_EQ(log.error(), ENOSPC);
+    std::this_thread::sleep_for(10ms);
+    EXPECT_FALSE(log.pump()) << "no room is no room";
+    EXPECT_EQ(drive_writes, 1 + 100'000 / kRow + 1 + 2) << "on its next turn: the write, and its first row";
+    log.finish();
+    EXPECT_EQ(log.lost(), 1000 - 100'000 / kRow);
+  }
+  EXPECT_EQ(fs::file_size(folder.at / "live.bin"), 100'000 / kRow * kRow);
+}
+
+/// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,
+/// and then no video at all. What was kept for now and was older than the session's last part by then held the drive until
+/// the session ended, and measurements that had found no room found it only then (XY-070).
+TEST(Recorder, condensed_lets_go_whatever_comes_after) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};  // nothing kept for good but the first part and near a loss
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2000);  // kept for now from 0.2 s on, the last of it to 1949
+  for (std::uint64_t p = 2000; p < 3000; ++p) {  // a second of blinks, kept for good: twice the last part
+    while (rig.recorder.behind()) std::this_thread::sleep_for(1ms);
+    rig.feed.pulse(p, 'b', 'b');
+  }
+  const auto for_now = [&] {
+    int files = 0;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      files += one.path().extension() == ".json" && text(one.path()).find("\"kept\": \"for now\"") != std::string::npos;
+    }
+    return files;
+  };
+  // Once images half a second past the last kept for now are written, none of that is in the session's last part.
+  EXPECT_TRUE(comes([&] {
+    const auto counts = rig.recorder.counts();
+    return counts.eyes[0].images >= 200 + 500 && counts.eyes[1].images >= 200 + 500 && for_now() == 0;
+  })) << for_now() << " files kept for now, with " << rig.recorder.counts().eyes[0].images << " images in the left eye's video";
+  EXPECT_TRUE(rig.end());
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (std::uint64_t p = 1950; p < 3000; ++p) kept.push_back(p);  // and those just before the first blink
+  EXPECT_EQ(kept_pulses(folder.storage(), "left", false), kept);
+  EXPECT_EQ(kept_pulses(folder.storage(), "right", false), kept);
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, kept.size());
+    EXPECT_EQ(eye.lost, 0U);
+  }
+}
+
+/// As above, on a drive with no room for video: the images kept for good near the loss are all refused. Each still shows how far
+/// the session has come, and what lets go of the files kept for now is what gives the next write its room (XY-070).
+TEST(Recorder, condensed_lets_go_though_the_drive_refuses) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05, limits.retry_s = 0.001;
+  limits.refuse_video = [](Eye, std::uint64_t pulse) { return pulse >= 1950; };  // all that is kept for good near the blinks
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2000);
+  for (std::uint64_t p = 2000; p < 3000; ++p) {
+    while (rig.recorder.behind()) std::this_thread::sleep_for(1ms);
+    rig.feed.pulse(p, 'b', 'b');
+  }
+  const auto for_now = [&] {
+    int files = 0;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      files += one.path().extension() == ".json" && text(one.path()).find("\"kept\": \"for now\"") != std::string::npos;
+    }
+    return files;
+  };
+  EXPECT_TRUE(comes([&] {
+    const auto counts = rig.recorder.counts();
+    return counts.eyes[0].lost >= 500 && counts.eyes[1].lost >= 500 && for_now() == 0;
+  })) << for_now() << " files kept for now, with " << rig.recorder.counts().eyes[0].lost << " of the left eye's images refused";
+  rig.end();
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (const char* eye : {"left", "right"}) EXPECT_EQ(kept_pulses(folder.storage(), eye, false), kept) << eye;
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, 200U);
+    EXPECT_EQ(eye.lost, 1050U);
+  }
+}
+
+/// At the edge: a session that ends exactly the last part after the last image of a file kept for now. That image is the first of
+/// the last part, so the file stays, cut to it, though every image after it lets go of what lies wholly before the last part.
+TEST(Recorder, condensed_keeps_the_first_image_of_the_last_part) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.5, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 0, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 2599);  // the session ends at 2599; its last part begins at 2099, the last image of the file of 2000 to 2099
+  EXPECT_TRUE(rig.end());
+  std::vector<std::uint64_t> kept(200);
+  std::iota(kept.begin(), kept.end(), 0);
+  for (std::uint64_t p = 2099; p < 2599; ++p) kept.push_back(p);
+  for (const char* eye : {"left", "right"}) EXPECT_EQ(kept_pulses(folder.storage(), eye, false), kept) << eye;
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, kept.size());
+    EXPECT_EQ(eye.lost, 0U);
+  }
 }
 
 TEST(Recorder, left_without_a_word_it_still_closes) {

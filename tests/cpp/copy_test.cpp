@@ -334,6 +334,49 @@ TEST(Space, a_drive_that_stands_still_does_not_keep_the_owner) {
   EXPECT_TRUE(recorder.closed());
 }
 
+/// What waits in memory to be written is counted as taken already: a drive shows it only once it is written, and a step decided
+/// before then left the rows less than their room (P56). Images whose fate is not to be written are not counted.
+TEST(Space, what_waits_to_be_written_counts_as_taken) {
+  const Folder folder;
+  constexpr double kFree = 1e12;
+  std::atomic<bool> stands{true};
+  RecordLimits limits;
+  limits.free_bytes = [](const std::string&) { return static_cast<std::uint64_t>(kFree); };
+  limits.refuse_video = [&](Eye, std::uint64_t) {  // a drive that stands still for video: its images wait in memory
+    while (stands) std::this_thread::sleep_for(1ms);
+    return false;
+  };
+  xeyes::Setup setup = plain_setup(1000, 32, 32);
+  setup.space.look_s = 0.001;
+  SteppedClock clock(1'000'000'000);
+  Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
+  Feed feed(recorder, clock, 1000, 32, 32);
+  constexpr double kImage = 72 + 32 * 32;
+  const auto comes_to = [&](double bytes) {
+    for (int ms = 0; ms < 10'000; ++ms, std::this_thread::sleep_for(1ms)) {
+      const Space space = recorder.space();
+      if (space.storage_bytes == bytes && space.session_bytes == bytes) return true;  // one drive: both see all of it
+    }
+    return false;
+  };
+  std::uint64_t pulse = 0;
+  for (; pulse < 50; ++pulse) feed.pulse(pulse, 'g', 'g');
+  EXPECT_TRUE(comes_to(kFree - 2 * 50 * kImage)) << "the rows and patches went to the drive, the images wait: " << recorder.space().storage_bytes;
+  recorder.stop_video("a test");
+  const auto said = [&] { return text(folder.session() / "events.jsonl").find("\"event\":\"video_stopped\"") != std::string::npos; };
+  for (int ms = 0; ms < 10'000 && !said(); ++ms) std::this_thread::sleep_for(1ms);
+  ASSERT_TRUE(said());
+  for (; pulse < 100; ++pulse) feed.pulse(pulse, 'g', 'g');
+  feed.settled(folder.session().string());
+  EXPECT_TRUE(comes_to(kFree - 2 * 50 * kImage)) << "those after the stop are never written: " << recorder.space().storage_bytes;
+  stands = false;
+  EXPECT_TRUE(comes_to(kFree)) << recorder.space().storage_bytes;
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  EXPECT_EQ(recorder.counts().eyes[0].images, 50U);
+}
+
 /// A day of filling in a moment, through a real recorder: each step once, in order, with its reason, and the rows go on.
 TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   const Folder folder;

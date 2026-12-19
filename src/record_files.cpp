@@ -140,7 +140,18 @@ std::size_t Log::write_some() noexcept {
   const std::size_t size = std::min({waiting, ring_.size() - from, kAtOnce});
   if (size == 0) return 0;
   const auto bytes = std::span<const std::byte>(ring_).subspan(from, size);
-  const auto [wrote, error] = gone_ ? std::pair{size, kGone} : write_to(file_.get(), bytes);
+  auto [wrote, error] = gone_ ? std::pair{size, kGone} : writes_(file_.get(), bytes);
+  // A drive with less room than one write may refuse all of it and then take smaller writes to the last of its room: on the
+  // test's ext4, a write of 512 KiB was refused whole with 299,008 bytes free, which 4 KiB appends then took (P57). So what a
+  // write of whole items had refused goes again one item at a time, the first finishing the item that was cut, until the drive
+  // refuses one; that one is not tried again here. Lines have no size of their own, and are left to the next try as before.
+  if (error == ENOSPC && item_ != 0) {
+    error = 0;
+    for (std::size_t piece = item_ - (bytes_ + wrote) % item_; wrote < size && error == 0; piece = item_) {
+      const auto [more, again] = writes_(file_.get(), bytes.subspan(wrote, std::min(piece, size - wrote)));
+      wrote += more, error = again;
+    }
+  }
   if (!gone_) {
     crc_.add(bytes.first(wrote));
     const std::uint64_t before = bytes_;
@@ -156,6 +167,7 @@ std::size_t Log::write_some() noexcept {
 }
 
 bool Log::pump() noexcept {
+  if (!file_) return false;  // closed, for nothing more comes
   const std::int64_t now = real_clock().now();
   if (now - synced_ns_ >= kSyncNs && !gone_) {
     synced_ns_ = now;
@@ -163,17 +175,25 @@ bool Log::pump() noexcept {
     if (unsynced_) ::fsync(file_.get());
     unsynced_ = false;
   }
-  return patience_.over() && write_some() > 0;
+  if (patience_.over() && write_some() > 0) return true;
+  if (nothing_more_.load(std::memory_order_acquire) && taken_.load(std::memory_order_relaxed) == put_.load(std::memory_order_acquire)) {
+    close_file();
+  }
+  return false;
+}
+
+void Log::close_file() noexcept {
+  if (!gone_ && gone(file_.get())) gone_ = true, error_ = kGone;
+  if (!gone_ && ::fsync(file_.get()) != 0 && error_ == 0 && errno != EINVAL) error_ = errno;
+  file_.reset();
 }
 
 void Log::finish() noexcept {
   const std::int64_t until = real_clock().now() + 3 * patience_.retry_ns();
-  while (put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
+  while (file_ && put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
     if (!patience_.over() || write_some() == 0) std::this_thread::sleep_for(kNap);
   }
-  if (!gone_ && gone(file_.get())) gone_ = true, error_ = kGone;
-  if (!gone_ && ::fsync(file_.get()) != 0 && error_ == 0 && errno != EINVAL) error_ = errno;
-  file_.reset();
+  if (file_) close_file();
   finished_ = true;
 }
 
@@ -245,6 +265,7 @@ void Video::decide(std::uint64_t place, const Fate& fate) noexcept {
   for (; told_ <= place; ++told_) {
     Slot& slot = slots_[told_ % slots_.size()];
     slot.fate = fate;
+    if (!fate.write) dropped_.fetch_add(1, std::memory_order_relaxed);
     slot.decided.store(told_ + 1, std::memory_order_release);
   }
 }
@@ -267,8 +288,16 @@ void Video::run() noexcept {
       if (slot.fate.write) {
         write(slot);
         if (slot.fate.every) write_every(slot);
-      } else if (open_) {
-        finish_file();  // nothing more is to come
+        // Whatever this image's fate, and whether the drive took it or not: the session has come this far, so what was kept
+        // for now and lies wholly before the last part up to here is never in the session's last part. Not only at the next
+        // image kept for now, which may come long after or never: until then it held room that the rows need (XY-070).
+        if (for_now_files_ > 0) let_go(slot.fate.at + 1 - plan_.last_part);
+      } else {
+        // Nothing more is to come: the video has stopped, and never starts again. Closed now, not at the end: a drive may hold room
+        // for a file that is open, and the rows need it (P57).
+        if (open_) finish_file();
+        if (every_open_) finish_every();
+        dropped_freed_.fetch_add(1, std::memory_order_relaxed);
       }
       freed_.store(place + 1, std::memory_order_release);
       continue;
@@ -330,7 +359,8 @@ void Video::write(const Slot& slot) noexcept {
     return;
   }
   const std::span<const std::byte> record(slot.record, record_bytes_);
-  const auto [wrote, error] = write_to(file_.get(), record);
+  const bool refused = plan_.refuse && plan_.refuse(plan_.eye, slot.header.pulse);
+  const auto [wrote, error] = refused ? std::pair<std::size_t, int>{0, ENOSPC} : write_to(file_.get(), record);
   if (error != 0) {
     // Back to the last whole image, so that the next one can be read.
     const auto whole = static_cast<off_t>(now_.images * record_bytes_);
@@ -352,7 +382,6 @@ void Video::write(const Slot& slot) noexcept {
     looked_ns_ = now;
     if (gone(file_.get())) finish_file();
   }
-  if (slot.fate.for_now) let_go(slot.fate.at + 1 - plan_.last_part);
 }
 
 /// The same image again, in the files of those kept so often: a minute's each, never only for now. What the drive refuses is
@@ -428,6 +457,7 @@ void Video::finish_file(bool on_drive) noexcept {
   }
   if (unsynced == 0) describe(now_);  // otherwise it is left without one, as a killed program's would be
   else failed(unsynced);
+  for_now_files_ += now_.for_now;
   files_.push_back(now_);
 }
 
@@ -463,6 +493,7 @@ void Video::let_go(std::int64_t before) noexcept {
     if (::unlink(path(file, ".ximg").c_str()) != 0 && errno != ENOENT) return false;
     ::unlink(path(file, ".json").c_str());
     images_ -= file.images;
+    --for_now_files_;
     return true;
   });
 }
@@ -476,6 +507,7 @@ void Video::keep_the_end(std::int64_t from) noexcept {
     file.for_now = false;
     if (synced(file)) describe(file);
   }
+  for_now_files_ = 0;
 }
 
 /// Its bytes on the drive, before a description says what it holds: it was finished during the recording, unsynced.

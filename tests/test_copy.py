@@ -913,7 +913,7 @@ def test_the_disk_filling(tmp_path):
     # Hours of video left as each was decided. A look comes a little after its moment, never before.
     assert 2 < low["value"] * 3600 < 4 and 1 < condensed["value"] * 3600 < 2 and video["value"] == 0
     pulses, room = map(int, re.match(r"pulses (\d+), room (\d+)", run.stdout).groups())
-    one_write = -(-432 * 64 // block) * block  # 64 rows, and a drive gives whole blocks
+    one_write = -(-rows.dtype.itemsize * 64 // block) * block  # 64 rows of 440 bytes, and a drive gives whole blocks
     # ext4 also keeps a block or two to itself: in 13 runs it refused this write four times with room for it, 7 or 8 blocks for 7.
     assert patches["from_row"] < len(rows) < pulses and room <= one_write + 2 * block
     assert rows["pulse"].tolist() == list(range(len(rows))), "every row up to the last that had room"

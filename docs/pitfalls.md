@@ -173,3 +173,39 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   messages, and the rest were dropped. Two tests failed there with a missing pulse, and passed everywhere else. *We:* every sample
   receiver in the tests is `sessions.Listener`, which a thread of its own empties as they come. To see a stock kernel in that container,
   ask for 212992 bytes instead.
+- **P55. What is let go only when the next one of its kind is written stays when none is.** Condensed video's files kept only for now
+  were removed as each later image kept for now was written. A stretch kept for good near a loss, and then no video at all, wrote none:
+  the files older than the session's last part held the drive to the session's end, and on a full drive the rows went without room
+  beside them. At the end they were let go, and the rows waiting in memory went in: `test_the_disk_filling` found a row for every pulse
+  in 12 of 155 runs on the Mac, and in Linux too (XY-070). Rarely, because its eyes are all good: only a row that had to be written
+  before its sample came makes such a stretch.
+  *We:* a cleanup is tied to what proves it due (here, any image's place in the session), not to the path that makes more of the same; a
+  test for it makes the rarer sequence on purpose (`Recorder.condensed_lets_go_whatever_comes_after`).
+- **P56. A drive's free space leaves out what is still on its way there.** Each space step was decided on `statvfs`'s free bytes. The
+  patches, rows and images given but not yet written are not in them, and they went to the drive after the step all the same. On the
+  disk-filling test's small drive, 10 s of rows (4.4 MB) are kept after `patches_stopped`, and up to 16 MB of patches waited in memory
+  when it was decided. In 12 Linux runs on a drive slowed to 40 MB/s, 1.2 to 16 MB were owed at the patches' stop, and the rows went on
+  for 1,388 to 5,172 more instead of about 10,000; the run that owed 16 MB never ended. On GitHub's runner the rows ended before the
+  stop's own row (`assert (18800 < 18497)`).
+  *We:* what waits in memory counts as taken (`Log::owed`, `Video::owed`, in `Work::space`), but not the images whose fate is not to
+  be written; `Space.what_waits_to_be_written_counts_as_taken` holds both.
+- **P57. A nearly full drive may refuse a large write whole, and take smaller ones after it.** With P56 fixed, patches stopped
+  well before the drive was full, and `patches.bin` and the video kept so often stayed open, idle, to the session's end. On ext4
+  the rows were then refused with 53 to 491 KB still free by `statvfs`, for 8 s and more, and once the program had ended the same
+  drive took 28 KB more of rows and a new 64 KB file: in 7 of 139 Linux runs at full speed and 10 of 42 slowed. Closing the idle
+  files took the slowed runs to 6 of 46, and that stays: ext4's documentation says "When the file is closed, the unused
+  speculative allocations are of course freed" (docs.kernel.org/filesystems/ext4/allocators.html, as of 2026-12-19). But that
+  was not what left the room (XY-081). Our measurement, in a Linux container (kernel 7.2) on the test's 120 MiB ext4 (`-m 0`):
+  with nothing else on the drive, one `write` of 512 KiB or of 1 MiB was refused whole, nothing written, with 299,008 bytes free,
+  and 4 KiB appends to the same open file then took all 299,008; a 64 KiB write went in. In a fill run left with 339,968 bytes,
+  ext4's tracepoints showed the refused write take 83 blocks one at a time, the 84th refused (`ext4_ext_map_blocks` returned
+  -28), and the 83 freed again with the failed write: the room. A loaded machine makes it: more rows wait, so each write is
+  larger. 0 of 236 runs left more than one write and 2 blocks with the machine idle, 12 of 37 with 16 busy loops beside them, up
+  to 512,000 bytes. Closing and opening the file again did not help (66483d2, reverted). We found no kernel documentation that
+  says this. *We:* a file that takes nothing more is closed when that is known: `patches.bin` once the rows measured before the
+  patches stopped are written (`Log::nothing_more`), and every video file once the video has stopped
+  (`Recorder.what_takes_nothing_more_is_closed_at_once`). And what a log of whole items had refused goes again item by item until
+  the drive refuses one, the first finishing an item that was cut (`Log::write_some`;
+  `Log.a_refused_write_goes_again_row_by_row_to_the_last_of_the_room`). Lines (`events.jsonl`, `settings.jsonl`) have no size of
+  their own and are left as before; video already writes one image's record at a time. `test_the_disk_filling` keeps its bound
+  of one write and 2 blocks.
