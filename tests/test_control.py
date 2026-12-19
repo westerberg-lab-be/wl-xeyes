@@ -19,7 +19,7 @@ from wl_xeyes import files
 from wl_xeyes.live import Mark
 
 LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 88]
-COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state", "restart"]
+COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state", "restart", "warn"]
 
 
 @pytest.fixture(scope="module")
@@ -50,8 +50,12 @@ def test_the_console_learns_what_there_is(running):
         usual = one["usual"] if isinstance(one["usual"], list) else [one["usual"]]
         assert len(usual) == one["numbers"] and all(one["low"] <= value <= one["high"] for value in usual)
         assert one["label"] and one["means"].endswith((".", ",")) and one["step"] > 0
+    [band] = facts["warn"]
+    assert (band["setting"], band["usual"], band["low"], band["high"], band["numbers"], band["whole"]) == ("lamp_dim_band", 0.05, 0, 0.2, 1, False)
+    assert band["label"] and band["means"].endswith(".") and band["step"] > 0
     state = running.state()
     assert state["running"] == "running" and state["rate_hz"] == 500 and state["settings"]["number"] == 14
+    assert state["warn"] == {"lamp_dim_band": 0.05}
     assert state["settings"]["left"] == state["settings"]["right"] and len(state["settings"]["left"]) == 27
     assert state["clock"]["trusted"] is False and any("clock is not asked for" in w for w in state["warnings"])
     assert state["recording"] is None
@@ -104,6 +108,7 @@ def test_wrong_values_are_refused_and_change_nothing(running):
         "set": {"who": WHO, "eye": "left", "settings": {"shrink": 4}}, "automatic": {"who": WHO, "on": False}, "apply": {"pulse": 1},
         "check": {"what": "model eye", "again": False, "seconds": 1}, "move": {"who": WHO, "slide": "sideways", "um": 1, "person_at_rig": True},
         "suggest": {"seconds": 1, "again": False}, "facts": {}, "state": {}, "restart": {"who": WHO},
+        "warn": {"who": WHO, "lamp_dim_band": 0},  # a whole 0, so that every number of another kind is one of the wrong ones
     }
     assert set(right) == set(COMMANDS)
     before = running.state()
@@ -124,7 +129,7 @@ def test_wrong_values_are_refused_and_change_nothing(running):
                 tried += 1
         running.no(command, **values, **{"more\n": 1})
     after = running.state()
-    for same in ("settings", "waiting", "automatic", "recording", "lamp_w_m2", "rate_hz", "run"):
+    for same in ("settings", "waiting", "automatic", "recording", "lamp_w_m2", "rate_hz", "run", "warn"):
         assert after[same] == before[same], same
     assert tried > 300
 
@@ -218,6 +223,38 @@ def test_without_a_lamp_or_motors_there_is_nothing_to_ask(folder):
         console.opened("moves")
         assert "recorded" in console.no("move", **move, person_at_rig=True)
         console.closed()
+
+
+def test_the_lamps_warning_band_changes_when_it_ends_and_nothing_of_the_lamp(folder):
+    """XY-072, welfare item 2, the lamp's warning only: `warn` is taken at once, in a session too, and recorded there with who asked. It
+    changes no setting of the samples and nothing of the lamp, and it is refused outside its limits, or where the warning could not end."""
+    with Console(folder, "--lamp", "simulated") as console:
+        console.do("lamp", who=WHO, level_w_m2=40)
+        before = console.state()
+        for band, says in [(0.25, "lamp_dim_band (Lamp warning: dead band) is 0 to 0.2, not 0.25"), (-0.01, "is 0 to 0.2, not -0.01"),
+                           (math.nan, "lamp_dim_band is not a finite number"), ("0.1", "lamp_dim_band is not a number")]:
+            assert says in console.no("warn", who=WHO, lamp_dim_band=band)
+        assert "automatic" in console.no("warn", who="automatic", lamp_dim_band=0.1)
+        assert console.do("warn", who=WHO, lamp_dim_band=0.1)["lamp_dim_band"] == 0.1
+        after = console.state()
+        assert after["warn"] == {"lamp_dim_band": 0.1}
+        assert (after["lamp_w_m2"], after["settings"], after["waiting"]) == (40, before["settings"], before["waiting"]), "nothing else changed"
+        console.opened("band")
+        assert console.do("warn", who="b", lamp_dim_band=0)["lamp_dim_band"] == 0
+        console.do("warn", who="b", lamp_dim_band=0)  # the same again: nothing to record
+        assert console.do("warn", who=WHO, lamp_dim_band=0.05)["lamp_dim_band"] == 0.05
+        assert console.state()["lamp_w_m2"] == 40
+        console.closed()
+    events = [e for e in files.open(folder / "band" / "xeyes" / "1").events if e["event"] == "lamp_dim_band"]
+    assert [(e["value"], e["who"]) for e in events] == [(0, "b"), (0.05, WHO)]
+    with Console(folder, settings="lamp_dim_part = 0.9\n") as console:
+        assert console.state()["warn"] == {"lamp_dim_band": 0.05}
+        assert "more than all of it" in console.no("warn", who=WHO, lamp_dim_band=0.2)
+        assert console.do("warn", who=WHO, lamp_dim_band=0.1)["lamp_dim_band"] == 0.1
+    with Console(folder, settings="lamp_dim_part = 0.97\n") as console:  # the usual band would keep the warning: narrowed, and said
+        state = console.state()
+        assert state["warn"]["lamp_dim_band"] == pytest.approx(0.03, abs=1e-12)
+        assert any("lamp_dim_part 0.97 and lamp_dim_band 0.05, more than all of it together" in w for w in state["warnings"]), state["warnings"]
 
 
 # ------------------------------------------------------------------------------------- settings

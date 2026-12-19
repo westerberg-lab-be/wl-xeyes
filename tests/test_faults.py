@@ -96,6 +96,7 @@ def killed(folder: Path) -> None:
         console.do("apply")
         console.do("set", who="b", eye="right", settings={"p4_min_snr": 10})
         console.do("automatic", who=WHO, on=True)
+        console.do("warn", who=WHO, lamp_dim_band=0.1)
         before = wait_for(lambda: (s := console.state())["recording"]["rows"] > 200 and s)
         pictures = console.do("facts")["pictures"]["port"]
         os.kill(process(console), signal.SIGKILL)
@@ -105,7 +106,7 @@ def killed(folder: Path) -> None:
         assert state["run"] != before["run"]
         assert state["settings"] == before["settings"] and state["settings"]["number"] == 15
         assert [(w["setting"], w["eye"], w["is"], w["who"]) for w in state["waiting"]] == [("p4_min_snr", "right", 10, "b")]
-        assert state["automatic"] is True and state["lamp_w_m2"] == 30
+        assert state["automatic"] is True and state["lamp_w_m2"] == 30 and state["warn"] == {"lamp_dim_band": 0.1}
         assert (state["recording"]["session"], state["recording"]["recording"], state["recording"]["video"]) == ("killed", 2, "full")
         assert console.do("facts")["pictures"]["port"] == pictures, "whoever watches goes on watching"
         wait_for(lambda: console.state()["recording"]["rows"] > 100)
@@ -329,6 +330,70 @@ def lamp_dim(folder: Path) -> None:
     assert [e["value"] for e in events if e["event"] == "lamp_level"] == [40], "asked for once, by a person"
 
 
+def in_light(one: Record, part: float) -> Record:
+    """The same eye, with so much of the light from everything in it."""
+    state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+    return replace(one, pixels=simeyes.expose(CAMERA, part * simeyes.light(CAMERA, simeyes.Eye(), state), np.random.default_rng(5)).tobytes())
+
+
+def lamp_dim_held_across_a_restart(folder: Path) -> None:
+    """XY-072, welfare item 2, the lamp's warning only. P1 dips below the threshold and comes back inside the band, and the tracker is
+    killed: the next one holds the warning that was on. The first recording has its `lamp_dim` and no end; the second its own `lamp_dim`
+    once, and its `fault_over` only once P1 is past the band. Nothing turns the lamp up."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", "--lamp", "simulated", run=BY_HAND, rate_hz=1000, clock="stepped",
+                                       **hand.sources) as console:
+        hand.connect()
+        hand.to(50)
+        console.do("lamp", who=WHO, level_w_m2=40)
+        console.opened("held")
+        bright = list(hand.images)
+
+        def state() -> dict:
+            hand.to(hand.at + 20)
+            return console.state()
+
+        def warned(s: dict) -> bool:
+            return any("the left eye's bright reflection" in w for w in s["warnings"])
+
+        def lines(number: int) -> list[str]:
+            path = folder / "held" / "xeyes" / str(number) / "events.jsonl"
+            return [e["event"] for line in path.read_bytes().split(b"\n")[:-1]
+                    if (e := json.loads(line))["event"] in ("lamp_dim", "fault_over") and e.get("eye") == "left"] if path.exists() else []
+
+        wait_for(lambda: state()["eyes"]["left"]["p1_percent"])
+        hand.images = [in_light(one, 0.62) for one in bright]  # about 63% of the usual
+        wait_for(lambda: warned(state()) and lines(1) == ["lamp_dim"])
+        hand.images = [in_light(one, 0.70) for one in bright]  # about 71%: inside the band
+        inside = wait_for(lambda: (s := state()) and 70.3 < (s["eyes"]["left"]["p1_percent"] or 0) < 74.5 and s)
+        assert warned(inside), inside["warnings"]
+        time.sleep(1.2)  # a look of the recording's own, inside the band
+        assert warned(state()) and lines(1) == ["lamp_dim"]
+        before = process(console)
+        os.kill(before, signal.SIGKILL)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        hand.to(hand.at + 50)
+        after = back(console)
+        assert after["lamp_w_m2"] == 40
+        wait_for(lambda: console.state()["recording"])
+        again = wait_for(lambda: (s := state()) and 70.3 < (s["eyes"]["left"]["p1_percent"] or 0) < 74.5 and s)
+        assert warned(again), ("held across the restart", again["warnings"])
+        wait_for(lambda: lines(2) == ["lamp_dim"])
+        time.sleep(1.2)
+        assert warned(state()) and lines(2) == ["lamp_dim"], "not said again, and not ended"
+        hand.images = bright
+        wait_for(lambda: not warned(state()) and lines(2) == ["lamp_dim", "fault_over"])
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+        assert console.state()["lamp_w_m2"] == 40
+    session = files.whole(folder / "held" / "xeyes", folder / "storage", session="held")
+    left = [[e["event"] for e in one.events if e["event"] in ("lamp_dim", "fault_over") and e.get("eye") == "left"] for one in session.recordings]
+    assert left == [["lamp_dim"], ["lamp_dim", "fault_over"]]
+    assert [e["value"] for one in session.recordings for e in one.events if e["event"] == "lamp_level"] == [40, 40], "a person's, then the restart's"
+
+
 def cameras_out_of_step(folder: Path) -> None:
     """One pulse's number, and two moments: the two eyes together are not to be used, and each by itself is as good as before."""
     with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", delay_ms=(0.5, 0.52),
@@ -360,7 +425,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 
@@ -485,6 +550,57 @@ def test_a_session_said_over_before_a_restart_has_recorded_it_again_gets_its_don
     assert [one.about["closed"] is None for one in recordings] == [True], "the killed one, and no other"
     assert not any(e["event"] == "session_over" for e in recordings[0].events)
     copied_with_done(folder, "owed")
+
+
+def test_a_band_set_while_the_session_is_not_recorded_comes_with_its_next_recording(folder):
+    """XY-072: the `warn`s while the session is open and not recorded since a restart are recorded when the session goes on, after
+    `restarted`: the last band, who asked it, and how many asks it stands for between which times."""
+    storage = folder / "storage" / "owedwarn"
+    with Console(folder, run=("--again-after", "0")) as console:
+        console.opened("owedwarn")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        storage.chmod(0o500)
+        try:
+            os.kill(process(console), signal.SIGKILL)
+            back(console)
+            said(console, "session owedwarn IS NOT RECORDED since the restart")
+            console.do("warn", who=WHO, lamp_dim_band=0.15)
+            assert console.do("warn", who="b", lamp_dim_band=0.1)["lamp_dim_band"] == 0.1
+        finally:
+            storage.chmod(0o755)
+        wait_for(lambda: console.state()["recording"])
+        console.closed()
+    recordings = files.recordings(folder / "owedwarn" / "xeyes", folder / "storage")
+    second = [e["event"] for e in recordings[1].events]
+    assert second.index("restarted") < second.index("lamp_dim_band")
+    [band] = [e for e in recordings[1].events if e["event"] == "lamp_dim_band"]
+    assert (band["value"], band["who"]) == (0.1, "b") and "not recorded since a restart: the last of 2, asked from lab_ns " in band["why"]
+    assert not list((folder / "owedwarn" / "xeyes").glob("lamp_dim_band.*.json")), "taken by the recording"
+
+
+def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_so(folder):
+    """XY-072: closed before it is recorded again, the session's last `warn` is written beside its recordings, where `session_over.json`
+    goes, with how many it stands for, and the copy takes it with its DONE."""
+    storage = folder / "storage" / "owedshut"
+    with Console(folder, run=("--again-after", "0")) as console:
+        console.opened("owedshut")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        storage.chmod(0o500)
+        try:
+            os.kill(process(console), signal.SIGKILL)
+            back(console)
+            said(console, "session owedshut IS NOT RECORDED since the restart")
+            console.do("warn", who="b", lamp_dim_band=0)
+            console.do("warn", who=WHO, lamp_dim_band=0.15)
+            assert console.do("close", who=WHO, over=True)["recording"] is None
+        finally:
+            storage.chmod(0o755)
+    [written] = (folder / "owedshut" / "xeyes").glob("lamp_dim_band.*.json")
+    kept = json.loads(written.read_text(encoding="utf-8"))
+    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 0, "lamp_dim_band", 1)
+    assert (kept["value"], kept["who"], kept["asks"]) == (0.15, WHO, 2)
+    assert 0 < kept["first_lab_ns"] <= kept["last_lab_ns"] <= kept["lab_ns"]
+    copied_with_done(folder, "owedshut")
 
 
 def test_a_restart_never_reopens_a_closed_file(folder):

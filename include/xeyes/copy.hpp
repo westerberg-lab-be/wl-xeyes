@@ -59,6 +59,14 @@ std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& r
 /// written. Whole or not at all, and on the drive before this returns. Empty if it was written; otherwise why not.
 std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept;
 
+/// **A change of the lamp warning's band that no recording took** (XY-072, welfare item 2's warning): the last `warn` sent while a session
+/// was not recorded since a restart, when it is closed before it is recorded again, or when the recording it goes on in has no room for it.
+/// `lamp_dim_band.<lab_ns>.json` in the session's `xeyes/` folder, as `session_over.json` is written; `change_json` is the JSON object
+/// `{value, who, asks, first_lab_ns, last_lab_ns}`: the last band asked, by whom, and how many asks it stands for between those times.
+/// A killed run's unfinished one is taken away by `xeyes-copy` before DONE, as `session_over.json`'s is. Empty if it was written; otherwise
+/// why not.
+std::string write_unrecorded_warn(const std::string& folder, const std::string& change_json) noexcept;
+
 /// Says, once and by a person, that this folder is the lab's storage: writes `xeyes-lab-storage.json` there. **A drive that is
 /// not mounted is an empty folder with the right name**, and a copy into it would stay on this PC. Throws `CopyError`.
 void mark_lab_storage(const std::string& folder);

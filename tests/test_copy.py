@@ -833,12 +833,14 @@ def test_done_is_never_written_again(over):
 def test_what_a_killed_copy_left_unfinished_is_never_in_done(over):
     """Its unfinished files are taken away before the sums, and one left beside its DONE, the same file, after it."""
     folder = session_of(over)
-    for name in ("DONE.1a2b3c4d.part", "recordings.json.0badcafe.part", "session_over.json.12345678.part"):
+    for name in ("DONE.1a2b3c4d.part", "recordings.json.0badcafe.part", "session_over.json.12345678.part",
+                 "lamp_dim_band.1765900000123456789.json.89abcdef.part"):  # the tracker's, killed while writing it (XY-072)
         (folder / name).write_text("left by a run that was killed\n")
     (folder / "notes.part").write_text("not the copy's\n")
     assert over.copy("--session", folder).returncode == 0
     assert sorted(p.name for p in folder.glob("*.part")) == ["notes.part"]
     assert files.check_done(folder, over.lab) == []
+    assert "lamp_dim_band" not in (folder / "DONE").read_text(encoding="utf-8")
     # Killed between DONE's second name and taking the first away: the first is taken away by the next run, and only that.
     os.link(folder / "DONE", folder / "DONE.feedf00d.part")
     (folder / "DONE.0000beef.part").write_text("another file\n")
