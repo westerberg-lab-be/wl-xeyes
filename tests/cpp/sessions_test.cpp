@@ -436,6 +436,13 @@ struct CountingLamp final : Lamp {
 
 /// P1 at so much of its usual brightness, in the eye `eye()` draws: 7000 is the usual.
 Picture p1_at(double part) { return eye(200, 170, 7000 * part); }
+/// What `p1_at` gives as `p1_percent` is not the same on every platform: 0.66 is 67.4 % with Apple clang and 64.8 % with g++ on Ubuntu,
+/// 0.72 is 74.2 and 71.0, 0.79 about 81 and 77.8 (measured 2026-12-19). These are chosen to fall inside the same band on both.
+constexpr double kDim = 0.66;          // below 0.7
+constexpr double kInsideBand = 0.72;   // above 0.7 and below 0.75
+constexpr double kInsideWide = 0.79;   // above 0.75 and below 0.85
+/// Inside the band of 0.05 above the threshold of 0.7, as `state` rounds it.
+bool inside_band(double percent) { return percent > 70.0 && percent < 75.0; }
 
 /// How one recording's lamp warnings go while P1 hovers at the threshold (0.7): a little below it, a little above it, below, above,
 /// and at last well above, each for a look of its own, with `state` asked after each. `band`: the `warn` that a person gave first.
@@ -464,7 +471,8 @@ Hovered hovering(double band) {
   look();  // each look's window now holds the images given since the look before, and no other
   // Below, inside the band, below, inside, and past it. Each `p1_percent` is checked, so that a finder that measures P1 otherwise
   // cannot make this test pass by hovering elsewhere.
-  for (const auto& [part, low, high] : {std::tuple{0.66, 66.0, 69.5}, {0.71, 70.5, 74.5}, {0.66, 66.0, 69.5}, {0.71, 70.5, 74.5}, {0.85, 80.0, 90.0}}) {
+  for (const auto& [part, low, high] : {std::tuple{kDim, 60.0, 70.0}, {kInsideBand, 70.0, 75.0}, {kDim, 60.0, 70.0}, {kInsideBand, 70.0, 75.0},
+                                        {0.85, 80.0, 90.0}}) {
     program.images(100, p1_at(part));
     look();
     const Json state = program.state();
@@ -507,7 +515,9 @@ struct Hovering {
   explicit Hovering(const std::string& name, Kept* kept = nullptr) : program(kept, &lamp, nullptr, nullptr, false, 1) {
     program.images(50);
     look();  // how bright P1 is, at this level
-    if (!name.empty()) EXPECT_TRUE(program.open(name)["ok"]);
+    if (!name.empty()) {
+      EXPECT_TRUE(program.open(name)["ok"]);
+    }
     program.images(50);
     look();
     look();
@@ -525,13 +535,13 @@ struct Hovering {
 TEST(Sessions, each_eye_holds_its_own_lamp_warning) {
   Hovering hover("eyes");
   Program& program = hover.program;
-  program.images(100, p1_at(0.66), p1_at(0.71));
+  program.images(100, p1_at(kDim), p1_at(kInsideBand));
   hover.look();
   Json state = program.state();
-  EXPECT_TRUE(hover.percent(state, "left") < 69.5 && hover.percent(state, "right") > 70.5 && hover.percent(state, "right") < 74.5) << state["eyes"];
+  EXPECT_TRUE(hover.percent(state, "left") < 70 && inside_band(hover.percent(state, "right"))) << state["eyes"];
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << state;
   EXPECT_FALSE(says(state, "the right eye's bright reflection")) << state;
-  program.images(100, p1_at(0.71));
+  program.images(100, p1_at(kInsideBand));
   hover.look();
   state = program.state();
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held: " << state;
@@ -549,15 +559,15 @@ TEST(Sessions, each_eye_holds_its_own_lamp_warning) {
 TEST(Sessions, state_holds_the_lamp_warning_with_no_session_open) {
   Hovering hover("");
   Program& program = hover.program;
-  program.images(100, p1_at(0.66));
+  program.images(10, p1_at(0.60));
   Json state = program.state();
-  EXPECT_LT(hover.percent(state, "left"), 69.5) << state["eyes"];
+  EXPECT_LT(hover.percent(state, "left"), 70) << state["eyes"];
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << state;
-  program.images(300, p1_at(0.71));  // the window's P1 now near 72%: inside the band
+  program.images(900, p1_at(kInsideBand));  // the window's P1 now inside the band: few dim images, many inside it
   state = program.state();
-  EXPECT_TRUE(hover.percent(state, "left") > 70.5 && hover.percent(state, "left") < 74.5) << state["eyes"];
+  EXPECT_TRUE(inside_band(hover.percent(state, "left"))) << state["eyes"];
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held by state itself: " << state;
-  program.images(200, p1_at(1.0));  // past the band
+  program.images(600, p1_at(1.0));  // past the band
   state = program.state();
   EXPECT_GT(hover.percent(state, "left"), 76) << state["eyes"];
   EXPECT_FALSE(says(state, "bright reflection")) << state;
@@ -568,20 +578,20 @@ TEST(Sessions, state_holds_the_lamp_warning_with_no_session_open) {
 TEST(Sessions, a_band_changed_while_the_lamp_warning_is_on_holds_at_once) {
   Hovering hover("changed");
   Program& program = hover.program;
-  program.images(100, p1_at(0.66));
+  program.images(100, p1_at(kDim));
   hover.look();
-  program.images(100, p1_at(0.71));
+  program.images(100, p1_at(kInsideBand));
   hover.look();
   ASSERT_TRUE(says(program.state(), "the left eye's bright reflection")) << "held inside the usual band";
   EXPECT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0}})["ok"]);
-  EXPECT_FALSE(says(program.state(), "bright reflection")) << "without a band, 72% is not dim";
-  EXPECT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.1}})["ok"]);
-  program.images(100, p1_at(0.66));
+  EXPECT_FALSE(says(program.state(), "bright reflection")) << "without a band, above 70% is not dim";
+  EXPECT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.15}})["ok"]);
+  program.images(100, p1_at(kDim));
   hover.look();
-  program.images(100, p1_at(0.76));  // past 0.75, inside 0.8
+  program.images(100, p1_at(kInsideWide));  // past 0.75, inside 0.85
   hover.look();
   const Json state = program.state();
-  EXPECT_TRUE(hover.percent(state, "left") > 75.5 && hover.percent(state, "left") < 79.5) << state["eyes"];
+  EXPECT_TRUE(hover.percent(state, "left") > 75.0 && hover.percent(state, "left") < 85.0) << state["eyes"];
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "held inside the wider band, set before it began";
   program.close();
   EXPECT_EQ(lamp_lines(program.events("changed")),
@@ -591,7 +601,7 @@ TEST(Sessions, a_band_changed_while_the_lamp_warning_is_on_holds_at_once) {
   for (const Json& one : program.events("changed")) {
     if (one["event"] == "lamp_dim_band") bands.emplace_back(one["value"].get<double>(), one["who"].get<std::string>());
   }
-  EXPECT_EQ(bands, (std::vector<std::pair<double, std::string>>{{0, "a tester"}, {0.1, "a tester"}}));
+  EXPECT_EQ(bands, (std::vector<std::pair<double, std::string>>{{0, "a tester"}, {0.15, "a tester"}}));
   EXPECT_EQ(hover.lamp.asked, 0);
 }
 
@@ -600,16 +610,16 @@ TEST(Restarted, a_lamp_warning_that_was_on_is_held) {
   Kept kept = Kept::made();
   {  // said at a look, with no reply after it: kept as it was judged, not at the next reply
     Hovering hover("", &kept);
-    hover.program.images(100, p1_at(0.66));
+    hover.program.images(100, p1_at(kDim));
     hover.look();
   }
   kept.starting({1, "it was killed", "", 1});
   CountingLamp lamp;
   Program program(&kept, &lamp, nullptr, nullptr, false, 1);
   EXPECT_TRUE(says(program.state(), "the left eye's bright reflection")) << "no image yet: held";
-  program.images(100, p1_at(0.71));
+  program.images(100, p1_at(kInsideBand));
   Json state = program.state();
-  EXPECT_TRUE(state["eyes"]["left"]["p1_percent"].get<double>() > 70.5 && state["eyes"]["left"]["p1_percent"].get<double>() < 74.5) << state["eyes"];
+  EXPECT_TRUE(inside_band(state["eyes"]["left"]["p1_percent"].get<double>())) << state["eyes"];
   EXPECT_TRUE(says(state, "the left eye's bright reflection")) << "inside the band, after the restart: " << state;
   program.images(300, p1_at(1.0));
   EXPECT_FALSE(says(program.state(), "bright reflection"));
