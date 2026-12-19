@@ -195,4 +195,14 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   of rows and a new 64 KB file: in 7 of 139 Linux runs at full speed and 10 of 42 slowed, against none of 70 at full speed before
   P56's fix, when the patches went on writing to the end. Closing them took the slowed runs to 6 of 46. *We:* a file that takes nothing more is closed when that is known: `patches.bin` once
   the rows measured before the patches stopped are written (`Log::nothing_more`), and every video file once the video has stopped;
-  `Recorder.what_takes_nothing_more_is_closed_at_once`. With the session's own logs still open it still happens, less often (XY-081).
+  `Recorder.what_takes_nothing_more_is_closed_at_once`. It still happened after that, less often (XY-081).
+  What was left is held for `live.bin` itself, the file being refused, not for the logs. In a Linux container (kernel 7.2) on the
+  test's 120 MiB ext4, 0 of 236 runs left more than 36,864 bytes with the machine idle and 12 of 37 with 16 busy loops beside them
+  (the earlier 27 of 400 ran on a loaded machine). With ext4's preallocation tracepoints on, the refused writes each set the last
+  free stretch aside as `live.bin`'s preallocation (`ext4_mb_new_inode_pa`, 48 and 16 blocks for rooms of 48 and 17) and drop it
+  again, and `sra_exceeded_retry_limit` grew by 4 to 8 in every run that ended with room (0 where none was left). Once the
+  program had ended, `live.bin` took all the room at once in 10 of 10 runs, 4 KiB at a time. Over 673 runs the most held was 115
+  blocks (471,040 bytes). The kernel's documentation describes it: "Each large file will have its blocks allocated out of its own
+  unique preallocation pool" (`mb_stream_req`, docs.kernel.org/admin-guide/ext4.html), and "When the file is closed, the unused
+  speculative allocations are of course freed" (docs.kernel.org/filesystems/ext4/allocators.html), both as of 2026-12-19.
+  *We:* `test_the_disk_filling` allows that one file's measured most, 115 blocks, beside the one write and ext4's 2 blocks.
