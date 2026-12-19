@@ -140,7 +140,18 @@ std::size_t Log::write_some() noexcept {
   const std::size_t size = std::min({waiting, ring_.size() - from, kAtOnce});
   if (size == 0) return 0;
   const auto bytes = std::span<const std::byte>(ring_).subspan(from, size);
-  const auto [wrote, error] = gone_ ? std::pair{size, kGone} : write_to(file_.get(), bytes);
+  auto [wrote, error] = gone_ ? std::pair{size, kGone} : writes_(file_.get(), bytes);
+  // A drive with less room than one write may refuse all of it and then take smaller writes to the last of its room: on the
+  // test's ext4, a write of 512 KiB was refused whole with 299,008 bytes free, which 4 KiB appends then took (P57). So what a
+  // write of whole items had refused goes again one item at a time, the first finishing the item that was cut, until the drive
+  // refuses one; that one is not tried again here. Lines have no size of their own, and are left to the next try as before.
+  if (error == ENOSPC && item_ != 0) {
+    error = 0;
+    for (std::size_t piece = item_ - (bytes_ + wrote) % item_; wrote < size && error == 0; piece = item_) {
+      const auto [more, again] = writes_(file_.get(), bytes.subspan(wrote, std::min(piece, size - wrote)));
+      wrote += more, error = again;
+    }
+  }
   if (!gone_) {
     crc_.add(bytes.first(wrote));
     const std::uint64_t before = bytes_;

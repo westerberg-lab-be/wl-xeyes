@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include "allocations.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
+#include "record_files.hpp"
 #include "roomy.hpp"
 #include "rows.hpp"
 
@@ -578,6 +580,43 @@ TEST(Recorder, what_takes_nothing_more_is_closed_at_once) {
   ASSERT_NE(from, std::string::npos);
   EXPECT_EQ(rig.recorder.counts().patches, std::stoull(events.substr(from + 11))) << "each row measured before the stop has its patches";
   EXPECT_EQ(rig.recorder.counts().rows, 3000U);
+}
+
+/// A drive as the test's ext4 was found to be near full (P57): a write with more than its room is refused whole, and smaller
+/// ones go in until the room is gone.
+std::size_t drive_room = 0;
+int drive_writes = 0;
+std::pair<std::size_t, int> refuses_whole(int fd, std::span<const std::byte> bytes) noexcept {
+  ++drive_writes;
+  if (bytes.size() > drive_room) return {0, ENOSPC};
+  drive_room -= bytes.size();
+  return write_to(fd, bytes);
+}
+
+/// What a write of whole rows had refused goes again row by row, to within one row of the drive's room, and the row the drive
+/// refuses is not tried again until the log's next turn: the rows end where the room does, and each is whole.
+TEST(Log, a_refused_write_goes_again_row_by_row_to_the_last_of_the_room) {
+  const Folder folder;
+  constexpr std::size_t kRow = 440;
+  const std::string row(kRow, 'r');
+  {
+    Log log(folder.at, "live.bin", kRow, 1 << 20, 0.001);
+    log.keep();
+    log.writes_with(refuses_whole);
+    drive_room = 100'000, drive_writes = 0;
+    for (int k = 0; k < 1000; ++k) ASSERT_TRUE(log.put(row));
+    EXPECT_TRUE(log.pump());
+    EXPECT_EQ(log.items(), 100'000 / kRow) << "every row the room has";
+    EXPECT_LT(drive_room, kRow);
+    EXPECT_EQ(drive_writes, 1 + 100'000 / kRow + 1) << "the write refused whole, each row that went in, and the one refused";
+    EXPECT_EQ(log.error(), ENOSPC);
+    std::this_thread::sleep_for(10ms);
+    EXPECT_FALSE(log.pump()) << "no room is no room";
+    EXPECT_EQ(drive_writes, 1 + 100'000 / kRow + 1 + 2) << "on its next turn: the write, and its first row";
+    log.finish();
+    EXPECT_EQ(log.lost(), 1000 - 100'000 / kRow);
+  }
+  EXPECT_EQ(fs::file_size(folder.at / "live.bin"), 100'000 / kRow * kRow);
 }
 
 /// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,

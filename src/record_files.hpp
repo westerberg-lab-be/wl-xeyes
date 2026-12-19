@@ -41,6 +41,8 @@ std::string reason(int error);
 
 /// Writes what it can. How many bytes, and what stopped it, or 0.
 std::pair<std::size_t, int> write_to(int fd, std::span<const std::byte> bytes) noexcept;
+/// What a log writes with: `write_to`, or a test's own drive.
+using Writes = std::pair<std::size_t, int> (*)(int fd, std::span<const std::byte> bytes) noexcept;
 bool gone(int fd) noexcept;
 
 /// A whole file at once: under another name first, so that nobody ever reads half of one. 0 or `errno`.
@@ -87,6 +89,9 @@ class Log {
   /// Writes the rest, for as long as it goes, and closes the file.
   void finish() noexcept;
 
+  /// For tests: what it writes with, before the writing thread begins.
+  void writes_with(Writes writes) noexcept { writes_ = writes; }
+
   // Anyone's.
   const std::string& name() const noexcept { return name_; }
   int error() const noexcept { return error_; }
@@ -115,6 +120,7 @@ class Log {
   const std::size_t item_;
   std::vector<std::byte> ring_;
   Descriptor file_;
+  Writes writes_ = write_to;
   Patience patience_;
   Crc32 crc_;
   std::uint64_t bytes_ = 0;

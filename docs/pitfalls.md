@@ -189,20 +189,23 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   stop's own row (`assert (18800 < 18497)`).
   *We:* what waits in memory counts as taken (`Log::owed`, `Video::owed`, in `Work::space`), but not the images whose fate is not to
   be written; `Space.what_waits_to_be_written_counts_as_taken` holds both.
-- **P57. A drive may keep room for a file that is open, and give it to no other.** With P56 fixed, patches stopped well before the
-  drive was full, and `patches.bin` and the video kept so often stayed open, idle, to the session's end. On ext4 the rows were then
-  refused with 53 to 491 KB still free by `statvfs`, for 8 s and more, and once the program had ended the same drive took 28 KB more
-  of rows and a new 64 KB file: in 7 of 139 Linux runs at full speed and 10 of 42 slowed, against none of 70 at full speed before
-  P56's fix, when the patches went on writing to the end. Closing them took the slowed runs to 6 of 46. *We:* a file that takes nothing more is closed when that is known: `patches.bin` once
-  the rows measured before the patches stopped are written (`Log::nothing_more`), and every video file once the video has stopped;
-  `Recorder.what_takes_nothing_more_is_closed_at_once`. It still happened after that, less often (XY-081).
-  What was left is held for `live.bin` itself, the file being refused, not for the logs. In a Linux container (kernel 7.2) on the
-  test's 120 MiB ext4, 0 of 236 runs left more than 36,864 bytes with the machine idle and 12 of 37 with 16 busy loops beside them
-  (the earlier 27 of 400 ran on a loaded machine). With ext4's preallocation tracepoints on, the refused writes each set the last
-  free stretch aside as `live.bin`'s preallocation (`ext4_mb_new_inode_pa`, 48 and 16 blocks for rooms of 48 and 17) and drop it
-  again, and `sra_exceeded_retry_limit` grew by 4 to 8 in every run that ended with room (0 where none was left). Once the
-  program had ended, `live.bin` took all the room at once in 10 of 10 runs, 4 KiB at a time. Over 673 runs the most held was 115
-  blocks (471,040 bytes). The kernel's documentation describes it: "Each large file will have its blocks allocated out of its own
-  unique preallocation pool" (`mb_stream_req`, docs.kernel.org/admin-guide/ext4.html), and "When the file is closed, the unused
-  speculative allocations are of course freed" (docs.kernel.org/filesystems/ext4/allocators.html), both as of 2026-12-19.
-  *We:* `test_the_disk_filling` allows that one file's measured most, 115 blocks, beside the one write and ext4's 2 blocks.
+- **P57. A nearly full drive may refuse a large write whole, and take smaller ones after it.** With P56 fixed, patches stopped
+  well before the drive was full, and `patches.bin` and the video kept so often stayed open, idle, to the session's end. On ext4
+  the rows were then refused with 53 to 491 KB still free by `statvfs`, for 8 s and more, and once the program had ended the same
+  drive took 28 KB more of rows and a new 64 KB file: in 7 of 139 Linux runs at full speed and 10 of 42 slowed. Closing the idle
+  files took the slowed runs to 6 of 46, and that stays: ext4's documentation says "When the file is closed, the unused
+  speculative allocations are of course freed" (docs.kernel.org/filesystems/ext4/allocators.html, as of 2026-12-19). But that
+  was not what left the room (XY-081). Our measurement, in a Linux container (kernel 7.2) on the test's 120 MiB ext4 (`-m 0`):
+  with nothing else on the drive, one `write` of 512 KiB or of 1 MiB was refused whole, nothing written, with 299,008 bytes free,
+  and 4 KiB appends to the same open file then took all 299,008; a 64 KiB write went in. In a fill run left with 339,968 bytes,
+  ext4's tracepoints showed the refused write take 83 blocks one at a time, the 84th refused (`ext4_ext_map_blocks` returned
+  -28), and the 83 freed again with the failed write: the room. A loaded machine makes it: more rows wait, so each write is
+  larger. 0 of 236 runs left more than one write and 2 blocks with the machine idle, 12 of 37 with 16 busy loops beside them, up
+  to 512,000 bytes. Closing and opening the file again did not help (66483d2, reverted). We found no kernel documentation that
+  says this. *We:* a file that takes nothing more is closed when that is known: `patches.bin` once the rows measured before the
+  patches stopped are written (`Log::nothing_more`), and every video file once the video has stopped
+  (`Recorder.what_takes_nothing_more_is_closed_at_once`). And what a log of whole items had refused goes again item by item until
+  the drive refuses one, the first finishing an item that was cut (`Log::write_some`;
+  `Log.a_refused_write_goes_again_row_by_row_to_the_last_of_the_room`). Lines (`events.jsonl`, `settings.jsonl`) have no size of
+  their own and are left as before; video already writes one image's record at a time. `test_the_disk_filling` keeps its bound
+  of one write and 2 blocks.
