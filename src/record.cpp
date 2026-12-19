@@ -891,9 +891,14 @@ struct Recorder::Work final : RowsTell {
     out.one_drive = together(folder.session, folder.storage);
     return out;
   }
-  /// From any thread.
+  /// From any thread. What is given and not yet written counts as taken: the drive shows it only once it is written, and a step
+  /// decided before then on the room it seems to leave finds that room gone (P56).
   Space space() const noexcept {
-    Space out{.needs = needs, .limits = space_limits, .storage_bytes = drives.free(0), .session_bytes = drives.free(1)};
+    const auto owed = [](const auto&... all) { return (0.0 + ... + static_cast<double>(all.owed())); };
+    const double on_storage = owed(patches, left, right), on_session = owed(live_bin, events, settings, exchanges);
+    const double one = needs.one_drive ? 1 : 0;
+    Space out{.needs = needs, .limits = space_limits, .storage_bytes = std::max(0.0, drives.free(0) - on_storage - one * on_session),
+              .session_bytes = std::max(0.0, drives.free(1) - on_session - one * on_storage)};
     const std::int64_t since = condensed_ns;
     if (since != kNotYet) out.for_now_there = needs.video * static_cast<double>(clock.now() - since) / 1e9;
     out.state = std::max(given_up.load(), out.calls_for(since == kNotYet ? Keep::full : Keep::condensed));
@@ -1238,6 +1243,8 @@ struct Recorder::Work final : RowsTell {
       line["from_row"] = live_bin_rows + rows.measured_and_open();  // the first row without
       rows.no_patches();
       no_patches = true;
+      patches_until = line["from_row"].get<std::uint64_t>();
+      mind_the_patches_end();
     }
     if (note.kind != NoteWord::Kind::event || note.name.text() == kSpaceLow) {
       const std::lock_guard hold(given_up_mutex);
@@ -1262,6 +1269,16 @@ struct Recorder::Work final : RowsTell {
 
   // What the rows tell.
   void write(Open& open) override {
+    write_row(open);
+    mind_the_patches_end();
+  }
+  /// Once the rows measured before patches stopped are written, so are their patches: nothing more goes to patches.bin.
+  void mind_the_patches_end() {
+    if (!patches_until || live_bin_rows < *patches_until) return;
+    patches.nothing_more();
+    patches_until.reset();
+  }
+  void write_row(Open& open) {
     Row& row = open.row;
     if (hardware.box) {
       const BoxPulse box = hardware.box->at(row.pulse);
@@ -1422,6 +1439,7 @@ struct Recorder::Work final : RowsTell {
 
   std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
+  std::optional<std::uint64_t> patches_until;  // once patches have stopped: the first row without
   std::array<std::uint64_t, 2> next_image{};  // after the last pulse of which an image came
   std::array<Ahead, 2> ahead{};
   std::array<Strays, 2> strays{};

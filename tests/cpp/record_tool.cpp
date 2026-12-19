@@ -123,7 +123,8 @@ int fill(const std::vector<std::string>& a) {
   std::uint64_t pulse = 0, room = 0;  // what is free as the first row is refused: at its end the recorder lets go of some
   for (int more = 2; more > 0 && pulse < 10'000'000;) {
     for (int k = 0; k < 100; ++k) to.pulse(pulse++, 'g', 'g');
-    while (recorder.behind()) std::this_thread::sleep_for(1ms);
+    // Not for good: on a full drive what waits may never go, and once rows are refused the end has come all the same.
+    while (recorder.behind() && recorder.trouble().find("live.bin") == std::string::npos) std::this_thread::sleep_for(1ms);
     std::this_thread::sleep_for(3ms);  // stepped time would outrun the looks at the drive
     if (recorder.trouble().find("live.bin") == std::string::npos) continue;
     if (more-- == 2) room = room_in(a[0]).value();

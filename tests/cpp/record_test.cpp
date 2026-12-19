@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
@@ -505,6 +507,68 @@ TEST(Recorder, condensed_keeps_the_same_images_whatever_the_eyes_do) {
   EXPECT_TRUE(has(well.every[0], 1000));
   EXPECT_FALSE(has(well.kept[0], 1000));
   EXPECT_EQ(well.kept[0], well.kept[1]);
+}
+
+/// Of these files, how many this program has open: each descriptor looked at once.
+int open_here(const std::vector<fs::path>& paths) {
+  std::vector<std::pair<dev_t, ino_t>> open;
+  for (int fd = 0; fd < 4096; ++fd) {
+    struct stat one{};
+    if (::fstat(fd, &one) == 0) open.emplace_back(one.st_dev, one.st_ino);
+  }
+  int out = 0;
+  for (const fs::path& path : paths) {
+    struct stat file{};
+    out += ::stat(path.c_str(), &file) == 0 && std::find(open.begin(), open.end(), std::pair{file.st_dev, file.st_ino}) != open.end();
+  }
+  return out;
+}
+bool open_here(const fs::path& path) { return open_here(std::vector{path}) == 1; }
+
+/// A file that takes nothing more is closed as soon as that is known, not at the session's end: a drive may hold room for a file
+/// that is open, and on a full one the rows were refused with room that only the end gave back (P57). Patches once the rows
+/// measured before they stopped are written, and video, every file of it, once it has stopped.
+TEST(Recorder, what_takes_nothing_more_is_closed_at_once) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.start_s = 0.2, limits.end_s = 0.2, limits.for_now_s = 0.1, limits.around_s = 0.05;
+  struct Setup setup = plain_setup(1000, kSmall, kSmall);
+  setup.condensed = {.every_ms = 100, .audit_s = 0, .audit_every_s = 0};
+  Rig rig(folder, limits, Keep::condensed, setup);
+  rig.pulses(0, 1000);
+  const fs::path patches = folder.storage() / "patches.bin", live = folder.session() / "live.bin";
+  const auto video_open = [&](bool every) {
+    std::vector<fs::path> files;
+    for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
+      const bool is_every = one.path().filename().string().find("-every-") != std::string::npos;
+      if (one.path().extension() == ".ximg" && (!every || is_every)) files.push_back(one.path());
+    }
+    return open_here(files);
+  };
+  ASSERT_TRUE(open_here(patches));
+  ASSERT_TRUE(comes([&] { return video_open(true) == 2; })) << video_open(true) << " files kept so often open: one for each eye";
+  // The stop is taken once what was given before it is, and the rows are written some hundreds of pulses behind the newest: with
+  // them the patches, and the images' fates.
+  rig.recorder.stop_patches("a test");
+  rig.feed.settled(folder.session().string());
+  rig.pulses(1000, 2000);
+  rig.feed.settled(folder.session().string());
+  EXPECT_TRUE(comes([&] { return !open_here(patches); })) << "the patches have stopped";
+  EXPECT_TRUE(open_here(live));
+  EXPECT_EQ(video_open(true), 2) << "the video goes on";
+  rig.recorder.stop_video("a test");
+  rig.feed.settled(folder.session().string());
+  rig.pulses(2000, 3000);
+  rig.feed.settled(folder.session().string());
+  EXPECT_TRUE(comes([&] { return video_open(false) == 0; })) << video_open(false) << " video files still open after the video stopped";
+  EXPECT_TRUE(open_here(live));
+  EXPECT_TRUE(rig.end());
+  EXPECT_EQ(rig.recorder.trouble(), "");
+  const std::string events = text(folder.session() / "events.jsonl");
+  const std::size_t from = events.find("\"from_row\":");
+  ASSERT_NE(from, std::string::npos);
+  EXPECT_EQ(rig.recorder.counts().patches, std::stoull(events.substr(from + 11))) << "each row measured before the stop has its patches";
+  EXPECT_EQ(rig.recorder.counts().rows, 3000U);
 }
 
 /// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,

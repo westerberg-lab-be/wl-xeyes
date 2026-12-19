@@ -156,6 +156,7 @@ std::size_t Log::write_some() noexcept {
 }
 
 bool Log::pump() noexcept {
+  if (!file_) return false;  // closed, for nothing more comes
   const std::int64_t now = real_clock().now();
   if (now - synced_ns_ >= kSyncNs && !gone_) {
     synced_ns_ = now;
@@ -163,17 +164,25 @@ bool Log::pump() noexcept {
     if (unsynced_) ::fsync(file_.get());
     unsynced_ = false;
   }
-  return patience_.over() && write_some() > 0;
+  if (patience_.over() && write_some() > 0) return true;
+  if (nothing_more_.load(std::memory_order_acquire) && taken_.load(std::memory_order_relaxed) == put_.load(std::memory_order_acquire)) {
+    close_file();
+  }
+  return false;
+}
+
+void Log::close_file() noexcept {
+  if (!gone_ && gone(file_.get())) gone_ = true, error_ = kGone;
+  if (!gone_ && ::fsync(file_.get()) != 0 && error_ == 0 && errno != EINVAL) error_ = errno;
+  file_.reset();
 }
 
 void Log::finish() noexcept {
   const std::int64_t until = real_clock().now() + 3 * patience_.retry_ns();
-  while (put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
+  while (file_ && put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
     if (!patience_.over() || write_some() == 0) std::this_thread::sleep_for(kNap);
   }
-  if (!gone_ && gone(file_.get())) gone_ = true, error_ = kGone;
-  if (!gone_ && ::fsync(file_.get()) != 0 && error_ == 0 && errno != EINVAL) error_ = errno;
-  file_.reset();
+  if (file_) close_file();
   finished_ = true;
 }
 
@@ -245,6 +254,7 @@ void Video::decide(std::uint64_t place, const Fate& fate) noexcept {
   for (; told_ <= place; ++told_) {
     Slot& slot = slots_[told_ % slots_.size()];
     slot.fate = fate;
+    if (!fate.write) dropped_.fetch_add(1, std::memory_order_relaxed);
     slot.decided.store(told_ + 1, std::memory_order_release);
   }
 }
@@ -271,8 +281,12 @@ void Video::run() noexcept {
         // for now and lies wholly before the last part up to here is never in the session's last part. Not only at the next
         // image kept for now, which may come long after or never: until then it held room that the rows need (XY-070).
         if (for_now_files_ > 0) let_go(slot.fate.at + 1 - plan_.last_part);
-      } else if (open_) {
-        finish_file();  // nothing more is to come
+      } else {
+        // Nothing more is to come: the video has stopped, and never starts again. Closed now, not at the end: a drive may hold room
+        // for a file that is open, and the rows need it (P57).
+        if (open_) finish_file();
+        if (every_open_) finish_every();
+        dropped_freed_.fetch_add(1, std::memory_order_relaxed);
       }
       freed_.store(place + 1, std::memory_order_release);
       continue;

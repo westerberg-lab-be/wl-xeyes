@@ -537,7 +537,8 @@ TEST(Storage, the_console_is_told_what_still_fits_and_what_was_given_up) {
   ASSERT_TRUE(program.open("a")["ok"]);
   EXPECT_EQ(program.state()["recording"]["given_up"], Json::array());
   const std::vector<std::pair<std::uint64_t, std::pair<std::string, std::string>>> steps{
-      {room_for(needs(), 1800), {"low", "the drive has room for only 0.5 h of full video"}},
+      // A little more than half an hour: what waits in memory to be written counts as taken (P56), and the hours are shown cut down.
+      {room_for(needs(), 1800) + (1 << 20), {"low", "the drive has room for only 0.5 h of full video"}},
       {room_for(needs(), 300), {"condensed", "only condensed video is kept from here on: room for less than 10 minutes more of full video"}},
       {room_for(needs(), 0) - 1'000'000'000, {"no video", "no video is kept any more: what room is left is for 4 h of patches and measurements"}},
       {static_cast<std::uint64_t>(needs().rows * 7 * 3600), {"no patches", "only measurements are kept any more: what room is left is for 8 h of measurements"}}};

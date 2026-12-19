@@ -181,3 +181,18 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   before its sample came makes such a stretch.
   *We:* a cleanup is tied to what proves it due (here, any image's place in the session), not to the path that makes more of the same; a
   test for it makes the rarer sequence on purpose (`Recorder.condensed_lets_go_whatever_comes_after`).
+- **P56. A drive's free space leaves out what is still on its way there.** Each space step was decided on `statvfs`'s free bytes. The
+  patches, rows and images given but not yet written are not in them, and they went to the drive after the step all the same. On the
+  disk-filling test's small drive, 10 s of rows (4.4 MB) are kept after `patches_stopped`, and up to 16 MB of patches waited in memory
+  when it was decided. In 12 Linux runs on a drive slowed to 40 MB/s, 1.2 to 16 MB were owed at the patches' stop, and the rows went on
+  for 1,388 to 5,172 more instead of about 10,000; the run that owed 16 MB never ended. On GitHub's runner the rows ended before the
+  stop's own row (`assert (18800 < 18497)`).
+  *We:* what waits in memory counts as taken (`Log::owed`, `Video::owed`, in `Work::space`), but not the images whose fate is not to
+  be written; `Space.what_waits_to_be_written_counts_as_taken` holds both.
+- **P57. A drive may keep room for a file that is open, and give it to no other.** With P56 fixed, patches stopped well before the
+  drive was full, and `patches.bin` and the video kept so often stayed open, idle, to the session's end. On ext4 the rows were then
+  refused with 53 to 491 KB still free by `statvfs`, for 8 s and more, and once the program had ended the same drive took 28 KB more
+  of rows and a new 64 KB file: in 7 of 139 Linux runs at full speed and 10 of 42 slowed, against none of 70 at full speed before
+  P56's fix, when the patches went on writing to the end. Closing them took the slowed runs to 6 of 46. *We:* a file that takes nothing more is closed when that is known: `patches.bin` once
+  the rows measured before the patches stopped are written (`Log::nothing_more`), and every video file once the video has stopped;
+  `Recorder.what_takes_nothing_more_is_closed_at_once`. With the session's own logs still open it still happens, less often (XY-081).

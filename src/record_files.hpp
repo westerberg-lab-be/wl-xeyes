@@ -77,6 +77,10 @@ class Log {
   bool put(std::span<const std::byte> bytes) noexcept;
   bool put(std::string_view line) noexcept { return put(std::as_bytes(std::span(line))); }
 
+  /// Nothing more is put. Once what waits is written the file is synced and closed: a drive may hold room for a file that is open,
+  /// and others need it (P57). The giving thread's, after its last `put`.
+  void nothing_more() noexcept { nothing_more_.store(true, std::memory_order_release); }
+
   // The writing thread's.
   /// Writes some of what waits. Whether it did.
   bool pump() noexcept;
@@ -89,9 +93,11 @@ class Log {
   /// Items in the file.
   std::uint64_t items() const noexcept { return gone_ ? 0 : done_.load(); }
   std::uint64_t lost() const noexcept;
-  bool crowded() const noexcept {
+  bool crowded() const noexcept { return owed() > ring_.size() / 2; }
+  /// Bytes given and not yet written. The drive does not show them as taken until they are, and they will take their room.
+  std::uint64_t owed() const noexcept {
     const std::uint64_t taken = taken_;  // first, so that the other can only be ahead of it
-    return put_ - taken > ring_.size() / 2;
+    return put_ - taken;
   }
 
   // Once the writing thread has ended.
@@ -101,6 +107,7 @@ class Log {
 
  private:
   std::size_t write_some() noexcept;
+  void close_file() noexcept;
 
   const std::string name_;
   const std::filesystem::path path_;
@@ -116,7 +123,7 @@ class Log {
   alignas(64) std::atomic<std::uint64_t> put_{0}, given_{0}, refused_{0};
   alignas(64) std::atomic<std::uint64_t> taken_{0}, done_{0};
   std::atomic<int> error_{0};
-  std::atomic<bool> gone_{false}, finished_{false};
+  std::atomic<bool> gone_{false}, finished_{false}, nothing_more_{false};
 };
 
 /// A thread that writes some logs until told that nothing more comes.
@@ -177,9 +184,13 @@ class Video {
   // Anyone's.
   Recorder::EyeCounts counts() const noexcept { return {images_, lost_}; }
   int error() const noexcept { return error_; }
-  bool crowded() const noexcept {
-    const std::uint64_t freed = freed_;
-    return put_ - freed > slots_.size() - slots_.size() / 8;
+  bool crowded() const noexcept { return held() > slots_.size() - slots_.size() / 8; }
+  /// Bytes in memory that are still to go to the drive: every image held but those whose fate is not to be written. One of
+  /// which nothing is decided yet may be written, and counts.
+  std::uint64_t owed() const noexcept {
+    const std::uint64_t dropped_freed = dropped_freed_;  // first, so that the other can only be ahead of it
+    const std::uint64_t held_not = dropped_ - dropped_freed, all = held();
+    return (all > held_not ? all - held_not : 0) * record_bytes_;
   }
   /// Once it has ended: whether every file has its description.
   bool whole() const noexcept;
@@ -204,6 +215,10 @@ class Video {
     bool described = false;
   };
 
+  std::uint64_t held() const noexcept {
+    const std::uint64_t freed = freed_;  // first, so that the other can only be ahead of it
+    return put_ - freed;
+  }
   void run() noexcept;
   void write(const Slot& slot) noexcept;
   void write_every(const Slot& slot) noexcept;
@@ -226,6 +241,7 @@ class Video {
   alignas(64) std::atomic<std::uint64_t> put_{0};
   alignas(64) std::atomic<std::uint64_t> freed_{0};
   std::uint64_t told_ = 0;  // the deciding thread's: places before this one have their fate
+  std::atomic<std::uint64_t> dropped_{0}, dropped_freed_{0};  // images decided not to be written, and of those freed: for `owed`
   std::atomic<std::uint64_t> images_{0}, lost_{0};
   std::atomic<int> error_{0};
   std::atomic<bool> ending_{false};
