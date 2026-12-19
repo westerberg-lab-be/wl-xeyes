@@ -110,8 +110,9 @@ bool Kept::keep(std::string_view text) noexcept {
   const Block::Slot* const newest = block_->newest();
   const std::uint64_t number = newest ? newest->number.load(std::memory_order_relaxed) + 1 : 1;
   Block::Slot& to = block_->slots[newest == &block_->slots[0] ? 1 : 0];
-  to.number.store(0, std::memory_order_release);
-  std::atomic_thread_fence(std::memory_order_seq_cst);  // seen as empty before any of it is written over
+  // Seen as empty before any of it is written over. A read-modify-write rather than a store and a fence: what follows cannot be
+  // moved before its acquiring half, and the thread sanitizer follows that, where g++ refuses a fence under it.
+  to.number.exchange(0, std::memory_order_seq_cst);
   std::copy(text.begin(), text.end(), to.text.begin());
   to.bytes = text.size();
   to.number.store(number, std::memory_order_release);
