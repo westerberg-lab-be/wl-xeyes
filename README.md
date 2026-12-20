@@ -34,7 +34,7 @@ a calibrated meter on yours.
 
 ## Working on it
 
-Needs a C++20 compiler and Python 3.11 or newer. CMake and Ninja come with the `dev` extra if the
+Needs a C++20 compiler and Python 3.13 or newer. CMake and Ninja come with the `dev` extra if the
 system has none. The first configure downloads GoogleTest, toml++, nlohmann/json, libzmq, cppzmq and zstd, pinned by hash.
 
 ```sh
