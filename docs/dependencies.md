@@ -21,7 +21,7 @@ closed licenses also need the PI's yes.
 - **CMake** (`>=3.28`) — the usual C++ build tool, and the one GoogleTest and Aravis' users meet most. 3.28, which Ubuntu 24.04 has, for leaving libzmq's own programs out of our build (`EXCLUDE_FROM_ALL` of `FetchContent_Declare`). License: `Apache-2.0 AND BSD-3-Clause`, the `License-Expression` of the cmake 4.5.1 wheel, read 2026-12-12.
 - **Ninja** — runs the build; optional, any CMake generator works. License: Apache-2.0, the `License-Expression` of the ninja 1.13.2 wheel, read 2026-12-12.
 - **GoogleTest** (`1.18.0`, pinned by SHA-256) — the C++ tests. Chosen because CTest finds its tests by itself and it is widely kept up; released 2026-08-10. License: the three-clause BSD text in its `LICENSE`, read from the release archive 2026-12-12.
-- **Python** (`>=3.11`) — simulation, the reference finder, tests, `compare`; never in a session. License: Python Software Foundation License Version 2, as wl-xonline's record of 2026-12-06 says.
+- **Python** (`>=3.13`) — simulation, the reference finder, tests, `compare`; never in a session. License: Python Software Foundation License Version 2, as wl-xonline's record of 2026-12-06 says.
 - **setuptools** (`>=77`) — builds the Python package; 77 for the `license` expression. License: MIT, the `license_expression` PyPI shows for 84.2.1, read 2026-12-12.
 - **pytest** (`>=8`) — the Python tests. License: MIT, the `License-Expression` of the 9.2.0 wheel, read 2026-12-12.
 - **PyYAML** (`>=6`) — a test reads `wl.yaml`, and `files.done` and the tests read `DONE`, which is YAML in wl-xpreproc's DoneMarker shape (`xeyes-copy` itself writes it by hand: no C++ YAML library). License: MIT, the `License` field of the 6.0.4 wheel, read 2026-12-12.

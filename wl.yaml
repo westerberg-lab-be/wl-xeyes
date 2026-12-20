@@ -80,7 +80,7 @@ third_party:
       The sums in a session's DONE, written by xeyes-copy. Fetched by hash; its
       reference C implementation built from three of its sources, under CC0 1.0.
   - name: python
-    constraint: ">=3.11"
+    constraint: ">=3.13"
     why: >-
       Simulated eyes, the reference finder, tests and the comparison report.
       The floor wl-xcon has. Nothing in Python runs during a session.

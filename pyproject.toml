@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "wl-xeyes"
 description = "The lab's own dual-Purkinje eye tracker: the Python side (simulation, tests, comparison)"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dynamic = ["version"]

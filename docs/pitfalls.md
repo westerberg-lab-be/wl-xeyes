@@ -158,8 +158,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P51. libstdc++'s `deque` allocates where libc++'s does not.** It takes a new block every few `push_back`s, and libc++ keeps a spare one: a
   count of allocations that was exact on a Mac was off on Linux, in the test's own helper and not in the code it measured. *We:* a helper that
   sits inside a counted stretch holds its things in a `list`, or in room taken before the count begins.
-- **P52. An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
-  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI runs 3.11. *We:* no backslash and no
+- **P52. (No longer applies, 2026-12-20: the lab runs Python 3.13 only, so 3.11 is gone.) An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
+  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI ran 3.11. *We:* no backslash and no
   reused quote inside braces: the value goes into a name first.
 - **P53. On GitHub's runners the clock is synchronized; on a Mac it is unknown, and in Docker's Linux on one, not synchronized.**
   The lab's time and its error are this PC's own even under a stepped test clock. A test that took an unknown error for granted passed on

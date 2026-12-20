@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { cxx: g++, python: "3.11", sanitize: "ON" }
+          - { cxx: g++, python: "3.13", sanitize: "ON" }
           - { cxx: clang++, python: "3.13", sanitize: "OFF" }
     steps:
       - uses: actions/checkout@v7
