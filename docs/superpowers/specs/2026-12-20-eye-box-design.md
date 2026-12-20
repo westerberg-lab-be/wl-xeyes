@@ -2,7 +2,9 @@
 
 **Status: written 2026-12-20 for the PI's review. Nothing is ordered, and no code changes.** It writes up the decisions the PI made about the eye box on 2026-12-20, and the earlier ones it rests on (2026-12-14, 2026-12-19). It replaces §3.3 of the [2026-12-12 design](2026-12-12-wl-xeyes-design.md) once approved. That design is not edited here; §15 lists the amendments it needs.
 
-**Labels.** **PI, date** = the PI decided. **[call]** = an engineering choice made in the design discussion without asking the PI, as the discussion's notes mark it. **[call, this document]** = a choice made while writing this document; the PI was not asked, and a builder may revisit it with a reason. TARGET = what we aim for, not measured. ARITH = calculated here. ESTIMATE = judgment. INFERENCE = a reasoned step. MAKER = a maker's own page or data sheet. SECONDARY = a copy or excerpt of a maker's page, not the page itself. UNVERIFIED = not confirmed. **No timing or noise figure of this box has been measured.** Every timing figure below is a maker's, and says so.
+**Revised the same day** with the PI's answers on a box restart mid-session, the mains entry and the eye lamp driver's place, quoted where they apply, and with engineering calls made in the review of the first draft: earthing, one box per rig, the setup number per position, the USB 3 cables, the behavior-camera outputs and the motor relay.
+
+**Labels.** **PI, date** = the PI decided. **[call]** = an engineering choice made without asking the PI: in the design discussion, as its notes mark it, or in the review of this document's first draft. **[call, this document]** = a choice made while writing this document; the PI was not asked, and a builder may revisit it with a reason. TARGET = what we aim for, not measured. ARITH = calculated here. ESTIMATE = judgment. INFERENCE = a reasoned step. MAKER = a maker's own page or data sheet. SECONDARY = a copy or excerpt of a maker's page, not the page itself. UNVERIFIED = not confirmed. **No timing or noise figure of this box has been measured.** Every timing figure below is a maker's, and says so.
 
 **Sources, short names.**
 - *Notes*: the design discussion with the PI, 2026-12-20 (wl-xcon's working notes, not public).
@@ -17,14 +19,14 @@
 
 ## 1. What it is, and why
 
-The eye box is one shielded metal box inside the recording booth. It:
+The eye box is one shielded metal box inside the recording booth, one per rig ([call]: one plate serves both positions, so one box serves it). It:
 1. makes the pulse that starts both eye cameras, and every 5th (at 500/s) or 10th (at 1000/s) pulse for the four behavior cameras;
 2. powers both eye cameras, their two fiber extenders, the four behavior cameras, both lamp sets and the motors;
 3. sets the eye lamp's level once at setup, and switches the behavior lamps on for the session;
 4. cuts the motors' power while recording;
 5. passes the left eye camera's exposure to the sync box, and brings the sync box's barcode to all six cameras;
 6. counts both eye cameras' exposures against its pulses and reports any difference;
-7. reads the setup number of the camera plate;
+7. reads the setup number of the position the camera plate sits in;
 8. talks to the tracker PC over its own fiber pair, which can also reset it and load new firmware.
 
 **Why it exists.** One pulse starting both eye cameras is what keeps vergence honest (Design §2). wl-sync makes no trigger, so the box does. Since 2026-12-14 the box is also the camera hub (PI, 2026-12-14): the behavior cameras' fiber carries no power, so something inside the booth must power and trigger them.
@@ -36,9 +38,10 @@ The eye box is one shielded metal box inside the recording booth. It:
 **Goals**
 - Both eye cameras start from one pulse. TARGET: both exposures start within 5 µs (Design §1), proved on a scope, then by one flash seen by both.
 - The behavior cameras' pulse comes from the same pulse train, in hardware, and keeps running through a tracker restart (PI; xcamacq §3.3).
-- Clean power for 8 h sessions from booth mains, with no battery to change.
-- The box adds as little noise near the animal, the headstage and the microphones as a mains device can: one shielded, earthed enclosure, short shielded cables, fiber out.
+- Clean power for 8 h sessions from booth mains, through a bought, certified supply, with no battery to change.
+- The box adds as little noise near the animal, the headstage and the microphones as a mains-fed device can: one shielded, earthed enclosure, short shielded cables, fiber out.
 - Every fault leaves the box in its safe state: lamps dark, motors unpowered and braked.
+- A box restart mid-session is handled as a tracker restart is (PI, 2026-12-20; §6).
 
 **Non-goals**
 - It does not time anything on the lab clock. The sync box records the exposure edges; the box's own counts only check that no pulse went missing.
@@ -50,6 +53,7 @@ The eye box is one shielded metal box inside the recording booth. It:
 - No path by which the box, its firmware or the PC raises a lamp past its sealed cap.
 - No motor power while recording.
 - No copper through the booth wall, and no power over fiber.
+- No mains wiring in anything the lab builds: only low-voltage DC enters the eye box (PI, 2026-12-20; §5.1).
 - No fan [call, this document]: a fan makes sound the booth microphones record. The builder checks the temperature rise of the closed box instead (§16).
 
 ## 3. Constraints
@@ -57,9 +61,10 @@ The eye box is one shielded metal box inside the recording booth. It:
 - **Cameras.** The eye cameras are a Teledyne Blackfly S pair, BFS-U3-04S2M, at 500/s (PI, 2026-12-19). Each reaches the tracker PC through its own Newnex FireNEX-5000H+ USB 3 fiber extender. The booth unit runs on the box's 12-24 V, and the camera runs on 12 V GPIO power (PI, 2026-12-19, Fiber brief).
 - **Behavior cameras** follow the eye camera's maker (PI; xcamacq §3.1). With the eye camera now Teledyne's, that camera is not yet chosen. xcamacq §3.1's table has no Teledyne row. The box's outputs for them are built once it is chosen.
 - **The booth wall.** Only dielectric fiber crosses it: no armored fiber, no hybrid cables (Booth survey §2.4). Power never goes over fiber (PI, 2026-12-14). The booth has mains inside, its isolation and filtering unknown (Booth survey, PI's ruling 2026-12-14).
+- **Mains.** Mains enters only a bought, certified supply; nothing the lab builds carries it (PI, 2026-12-20, "Certified supply, DC into box").
 - **Exposure and barcode fibers** use the coding wl-sync set (wl-sync 2026-12-19; §8).
 - **Welfare.** The box carries the hardware of two of the four welfare items (Design §7): **item 2, the lamp**, now with both lamp sets and one shared IR budget (PI, 2026-12-19, answer to xcamacq §13), and **item 4, the motors near the face**. **This document changes no welfare code and no item's rules.** It says only where those items' hardware lives (§9, §10). Firmware that sets the lamp or the motor relay is welfare code under the same items: it stays in a small module of its own and is reviewed by the PI before any animal.
-- **The IR budget.** Changing a lamp's power source after the budget measurement means measuring again, since the power path is part of what was measured (Booth survey §3.10, INFERENCE). This binds the supply fallback in §5.
+- **The IR budget.** Changing a lamp's power source after the budget measurement means measuring again, since the power path is part of what was measured (Booth survey §3.10, INFERENCE). This binds the supply fallback in §5.3.
 - **The repository's rules.** No timing claim without a measurement; every outside fact cited or UNVERIFIED; the clean room (CLAUDE.md).
 
 ## 4. Approaches, and the choices
@@ -67,21 +72,46 @@ The eye box is one shielded metal box inside the recording booth. It:
 | # | Question | Chosen | Weighed against | Reason | Who |
 |---|---|---|---|---|---|
 | 1 | Where the box sits | **The whole box in the booth**, next to the cameras, reached from outside by a control fiber that also resets it and updates its firmware | Outside, in the rack (the Booth survey §3.5 suggested it) | In the booth, six fiber crossings serve all six cameras. The PI asked whether a microcontroller near the animal is a real concern. Answer: minor. The cameras and the two fiber extenders dominate, and the sensor hub, the Juicer and the Shook already have microcontrollers inside | PI, 2026-12-20 |
-| 2 | Power | **Clean mains**: a medical-grade, low-leakage supply. The board takes plain DC, so the supply can be swapped | An NP-F battery bank (two packs in series), first kept as the fallback | After the camera-hub load was added (#7), the box draws about 40-55 W. 8 h of that is about 10 NP-F970 packs (ARITH, §5), so a battery is no longer realistic. The noise fallback is a quieter linear supply in the same box | PI, 2026-12-20; the fallback changed after the correction in #7 |
-| 3 | Enclosure | **One shielded metal box**: supply, board and both fiber extenders inside, bonded to the booth's one earth point; a filtered mains inlet; fibers through small metal tubes; short shielded cables to cameras, lamps and motors, shields bonded at the box. The cameras stay outside it, in their own metal housings | No alternative recorded in the notes | One enclosure and one bond point keep mains noise contained | PI, 2026-12-20 |
+| 2 | Power | **Clean mains through a bought, certified medical-grade power brick** (100-240 V; the rigs run on 230 V in Belgium) in its own small metal shield on the booth wall. Only low-voltage DC enters the eye box, through a filtered feed-through. The board takes plain DC, so the supply can be swapped | An NP-F battery bank (two packs in series), first kept as the fallback; then a supply inside the eye box | After the camera-hub load was added (#7), the box draws about 40-55 W. 8 h of that is about 10 NP-F970 packs (ARITH, §5.3), so a battery is no longer realistic. The PI's answer, "Certified supply, DC into box", moved the supply out of the box: no mains wiring goes in anything the lab builds, so the box needs no approval of its own. The noise fallback is a quieter linear supply, which under that rule is also a bought, certified unit (INFERENCE) | PI, 2026-12-20 (both); the fallback changed after the correction in #7 |
+| 3 | Enclosure | **One shielded metal box**: board and both fiber extenders inside (the supply has moved out, #2), bonded to the booth's one earth point; a filtered DC feed-through (a filtered mains inlet until #2); fibers through small metal tubes; short shielded cables to cameras, lamps and motors, shields bonded at the box. The cameras stay outside it, in their own metal housings | No alternative recorded in the notes | One enclosure and one bond point keep the box's noise contained | PI, 2026-12-20 |
 | 4 | Shielding beyond the box | **Speakers now, monitor ready** (§13.3) | Enclosing the monitor now | The PI asked whether the monitor and speakers could be enclosed without affecting what the animal sees and hears. Speakers cost nothing visible; the monitor's cover is fitted only if a test shows it is needed | PI, 2026-12-20 |
 | 5 | Control link | **Its own ST fiber pair** to a USB-UART adapter at the tracker PC, independent of the camera links | A USB device on a spare port of a FireNEX booth unit, riding a camera's link | Independent of the camera links: a camera-link fault leaves the box reachable. Whether a slow USB device may share a FireNEX with a SuperSpeed camera is not stated by Newnex (UNVERIFIED, Power research) | PI, 2026-12-20 |
 | 6 | Microcontroller | **RP2350**, as in the sensor hub | — | PIO state machines make the pulses and count exposures in hardware; one toolchain and shared PIO code with the hub (Hub §7) | [call] |
 | 7 | Camera hub | The box also powers the four behavior cameras and switches both lamp sets | — | The behavior cameras' fiber carries no power (xcamacq §3.1). Told to the PI on 2026-12-20 as a correction to the first power estimate | PI, 2026-12-14 |
 | 8 | Eye lamp level | The LEDD1B's MOD input, 0-5 V, under the two sealed limits; 0 V or nothing connected means dark. The PI's level steps and toggles apply | — | Already Design §3.3 item 6; welfare item 2 | Design §3.3; the steps PI, 2026-12-19 (XY-085) |
 | 9 | Motor brakes | **Power-off (fail-safe) brakes**: cutting the relay while recording locks the slides | Brakes held by power (about 8.4 W for one example stage, Power research) | Fail safe, and no hold power | [call] |
-| 10 | Mounting | **On the booth frame, low, away from the head.** One shielded cable bundle runs to the camera plate through **one keyed connector**, which also carries the plate's setup number | — | Keeps the box's mains and supply away from the head; one connector to plug when the plate moves | PI, 2026-12-20 |
+| 10 | Mounting | **On the booth frame, low, away from the head.** One shielded cable bundle runs to the camera plate through **one keyed connector**, which also carries the plate's setup number | — | Keeps the box away from the head; one connector to plug when the plate moves | PI, 2026-12-20 |
+| 11 | A box restart mid-session | **"Same as tracker restart"**: the tracker re-sends the session's lamp level (never above it, under the sealed cap) and restarts the pulses by itself. The gap is recorded and warned on the console. Motor power stays off for the rest of the session | — | Welfare items 2 and 4 (§6) | PI, 2026-12-20 |
+| 12 | Where the eye lamp's driver sits | **"Yes, in the eye box"**: the LEDD1B and the second sealed current limit in the box under a sealed cover; one shielded pair carries the LED current to the plate | At the lamp, on the plate | Proposed in the first draft to keep the switching driver inside the shield. Welfare item 2, location only (§10) | PI, 2026-12-20 |
+| 13 | Earthing | The enclosure bonded to the booth's one earth point; DC 0 V tied to the enclosure at one point inside; the camera plate on insulating mounts, its only earth path through the bundle; no galvanic isolation on outputs to the cameras | — | One earth path for each part. The at-rig noise test checks it (§5.2) | [call] |
+| 14 | Setup number | **Per position**: a coding contact in each position's fixed pin block, read through the plate's keyed connector | Per plate, as the notes word it | One plate serves both positions, and Design §3.4 keys settings and maps to the position (§12) | [call] |
+| 15 | USB 3 cables | Straight into the cameras, bypassing the keyed connector | Through the keyed connector (#10) | A SuperSpeed pair through a general multi-pin connector is a signal-integrity risk (INFERENCE; §12) | [call] |
+| 16 | Behavior-camera outputs | **Generic, level-selectable and isolated** | Built for the chosen camera | The first board need not wait for wl-xcamacq's camera choice (§9) | [call] |
+| 17 | Motor relay during a session | **Refused while a session is open**, as lamp changes are. A move needs a person at the rig (Design §3.4) | — | Welfare item 4 (§11) | [call] |
 
-## 5. Power
+## 5. Placement, shielding and power
 
-**Supply.** A medical-grade (IEC 60601-1) low-leakage mains supply inside the box (PI, 2026-12-20), fed through a filtered mains inlet. Why low leakage: a supply's Y-capacitors couple mains into its DC output, and Class II supplies with little Y-capacitance inject less (Booth survey §5, INFERENCE, practice not measured). The mains wiring inside the box is done and checked by a qualified person under the institute's rules.
+### 5.1 Placement and shielding
 
-**One DC input [call, this document].** The supply's output enters the board through one plain DC connector. The board makes every other rail. So a quieter linear supply can replace the first one by a cable swap (PI, 2026-12-20, the fallback). **After any swap, the IR budget is measured again** (§3).
+- **One box per rig** ([call]). One plate serves both positions (Design §3.4), so one box serves the plate.
+- **Where:** on the booth frame, low, away from the head, near the camera plate (PI, 2026-12-20).
+- **Inside the box:** the board with the RP2350; both FireNEX booth units; the LEDD1B and the second sealed current limit under a sealed cover (PI, 2026-12-20; §10); the motor controllers and relay (§11).
+- **The enclosure** (PI, 2026-12-20): one shielded metal box. Fibers enter through small metal tubes. Short shielded cables go to the cameras, the lamps and the motors, their shields bonded at the box. The cameras stay outside it, in their own metal housings.
+- **The supply sits outside the box** (PI, 2026-12-20, "Certified supply, DC into box"). It is a bought, certified medical-grade power brick, 100-240 V (the rigs run on 230 V in Belgium), in its own small metal shield on the booth wall. **Only low-voltage DC enters the eye box, through a filtered feed-through.** No mains wiring goes in anything the lab builds, so the box needs no approval of its own.
+
+### 5.2 Earthing ([call])
+
+- The enclosure is bonded to the booth's one earth point, where the booth outlets' protective earth, the cage and the rack meet (Booth survey §5).
+- The box's DC 0 V is tied to the enclosure at one point inside.
+- The camera plate is isolated from the booth frame and the chair by insulating mounts, so its only earth path runs through the bundle to the box.
+- Outputs to the cameras need no galvanic isolation. The behavior-camera outputs are isolated anyway, so that they suit any camera (§9).
+- The at-rig noise test, each mains device on one at a time (Booth survey §6), checks all of this.
+
+### 5.3 Power
+
+**Supply** (PI, 2026-12-20): the certified medical-grade brick of §5.1. Why low leakage: a supply's Y-capacitors couple mains into its DC output, and Class II supplies with little Y-capacitance inject less (Booth survey §5, INFERENCE, practice not measured).
+
+**One DC input [call, this document].** The brick's output enters through the filtered feed-through to one plain DC connector on the board. The board makes every other rail. So a quieter linear supply can replace the brick by a cable swap (PI, 2026-12-20, the fallback). Under the PI's rule, it too is a bought, certified unit (INFERENCE). **After any swap, the IR budget is measured again** (§3).
 
 **Rails, and why** (each from the loads' own figures):
 
@@ -110,7 +140,7 @@ The eye box is one shielded metal box inside the recording booth. It:
 | At the mains, at 90% supply efficiency | | | about 55 | ESTIMATE |
 
 - **At setup**, the relay is on and the motors may move. The steppers' and brake coils' draw was not read (UNVERIFIED). Size the supply for this.
-- **Supply rating [call, this document]: at least twice the recording total**, about 100 W, to cover motor moves and the rows marked ESTIMATE or UNVERIFIED.
+- **The brick's rating [call, this document]: at least twice the recording total**, about 100 W, to cover motor moves and the rows marked ESTIMATE or UNVERIFIED.
 - **Why not a battery** (ARITH): about 50 W for 8 h is 400 Wh. At 47.4 Wh per NP-F970 (SECONDARY, Sony's stated figure via a search summary, Power research) and 90% conversion, that is about 9.4 packs, so about 10. Power research's first sum (16.6-25 W, before the camera-hub load) gave 3.4 to 5.7 h from two packs, depending on the brake and the converter.
 
 ## 6. The control link and the microcontroller
@@ -120,7 +150,7 @@ The eye box is one shielded metal box inside the recording booth. It:
 - **Coding [call, this document]: dark = UART idle (mark).** The 2412TZ's output is open collector with no internal pull-up; light pulls it LOW, dark leaves it to the pull-up, HIGH (MAKER, AV02-0176EN). So a dark, unpowered or pulled fiber reads as idle: silence, never a stream of garbage. This matches the Juicer status line's coding (Booth survey §4).
 - **Rate:** the builder's choice within the parts' DC to 5 MBd (MAKER, AV02-0176EN).
 - **Fiber:** 50/125 µm, OM2 to OM4 (Booth survey, correction of 2026-12-16). The 1414TZ into 50/125 µm launches −18.8 dBm typical and −21.8 dBm minimum at 60 mA and 25 °C, against the receiver's −24 dBm for LOW, about 2 dB at the minimum (MAKER figures, ARITH, Booth survey §2.1). That margin is thin. The builder uses the launch figures the Booth survey's correction names (wl-juicer's fiber draft) and checks each link's received power once installed.
-- **Watchdog [call, this document].** If no valid message arrives for a set time, the box drops the motor relay. It keeps the pulses running and the lamps as they are, since the PI's rule is that the cameras keep running through a tracker restart (xcamacq §3.3), and wl-xeyes' contract keeps the session's lamp and speed through one (`docs/contracts/control.md`).
+- **Watchdog [call, this document].** If no valid message arrives for a set time, the box drops the motor relay (it is already open during a session, §11). It keeps the pulses running and the lamps as they are, since the PI's rule is that the cameras keep running through a tracker restart (xcamacq §3.3), and wl-xeyes' contract keeps the session's lamp and speed through one (`docs/contracts/control.md`).
 - **Reset and firmware [call, this document], as the PI asked (#1).** A held break, the PC's line lit for much longer than any character, resets the RP2350 through a small timing circuit that does not depend on firmware. Firmware arrives over the same link, either through the RP2350's boot ROM (whether its boot ROM can load from a UART is UNVERIFIED: read the RP2350 data sheet) or through a small loader in flash that checks an image before switching to it. The builder chooses one.
 - **What the box reports:** its firmware version, a boot count and the last reset's cause; the pulse count and both eye cameras' exposure counts (§7); the setup number (§10); the lamp level and the behavior lamps' state as set; the relay's state; each output's fault flag where the hardware gives one.
 - **The protocol** is a new contract in `docs/contracts/` [call, this document], written before the firmware, with golden files both ends test against, as the live sample's are.
@@ -128,6 +158,9 @@ The eye box is one shielded metal box inside the recording booth. It:
 **The microcontroller.** RP2350 ([call]), the family the sensor hub uses (Hub §7, which picks the RP2354A).
 - **PIO** makes the pulse train and the behavior divider, and counts edges (§7). Pulses come from the PIO and its clock, never from a timer interrupt.
 - A **watchdog** resets a hung box. After any reset the box comes up in its safe state (§10, §11) and waits for the PC.
+- **A box restart mid-session** (PI, 2026-12-20: "Same as tracker restart"). The tracker re-sends the session's lamp level (never above it, under the sealed cap) and restarts the pulses by itself. The gap is recorded and warned on the console. Motor power stays off for the rest of the session. This is welfare items 2 and 4.
+  - **How the box takes the session up again [call, this document]:** the tracker's session-open command carries the session's lamp level; the box sets that level, then refuses any lamp change or relay closing until the session closes (§10, §11). The behavior lamps come back on with it, as the session had them.
+  - The boot count in the box's report (above) is how the tracker tells a restart from a quiet link.
 - **Language:** compiled, chosen by the builder. The hub's Rust would share its PIO code (Hub §7); this repository's C++20 would match the tracker. Recorded in the contract.
 - **Sim first:** the command parser, the counters' report and the safe-state logic run as host tests against a simulated link before any hardware exists.
 
@@ -137,8 +170,8 @@ The eye box is one shielded metal box inside the recording booth. It:
 
 - **Fan-out.** One output, buffered to six separate drivers, one per camera [call, this document], so a short at one camera stops only that camera. The two eye drivers are matched and their cables equal in length. The 5 µs TARGET (§2) is checked on a scope.
 - **Eye camera input.** Line 2, the non-isolated input, at 3.3 V (Design §3.1's table: "3.3 V trigger; barcode isolated"). Teledyne also allows Line 0, the opto input; pin 1 cannot be used, since it doubles as Line 3 and carries VAUX (MAKER, [GPIO connector](https://softwareservices.flir.com/BFS-U3-04S2/latest/40-Installation/GPIOConnector.htm), accessed 2026-12-19, Fiber brief). Connect OPTO_GND first (same source).
-- **Behavior camera inputs:** levels follow the chosen camera; built once it is chosen (xcamacq §3.3).
-- **Start and stop.** The PC starts and stops the train and sets its rate. Once started, it runs until told to stop or the box resets: through a tracker restart and through a silent control link (PI, xcamacq §3.3).
+- **Behavior camera inputs:** generic, level-selectable, isolated outputs ([call]; §9).
+- **Start and stop.** The PC starts and stops the train and sets its rate. Once started, it runs until told to stop or the box resets: through a tracker restart and through a silent control link (PI, xcamacq §3.3). After a box restart mid-session, the tracker restarts it (PI, 2026-12-20; §6).
 
 **Counting.** The box counts its own pulses and each eye camera's exposure edges, each on its own PIO counter, and reports the three counts together ([call, this document]: every report carries all three as read at one instant). A difference means a missed trigger or a missed exposure (Design §3.3 item 4). wl-xeyes compares the counts with its frame numbers.
 
@@ -155,7 +188,7 @@ Both fibers end at the sync box. wl-sync set the coding (wl-sync 2026-12-19).
 | **Barcode in** | HFBR-2412TZ receiver, with the box's pull-up | HFBR-1414TZ transmitter | **UNVERIFIED**: which barcode level light stands for is not in the sources read. Ask wl-sync (§13.1) | constant level: no barcode. The decoder sees no code and says so | wl-sync 2026-12-19 for the parts |
 
 - **The exposure passes in hardware [call, this document].** The left camera's exposure output drives the 1414TZ through a buffer, with no firmware in the path. The RP2350 counts the same signal (§7). The old design's isolator (Design §3.3 item 3) is no longer needed: the fiber isolates.
-- **The barcode fans out** from the box's receiver to six buffered drivers, one per camera input: Line 0 (the opto input) on each eye camera (Design §3.1's table), and the input each behavior camera reads per frame (xcamacq §3.3). The behavior drivers are built once that camera is chosen.
+- **The barcode fans out** from the box's receiver to six buffered drivers, one per camera input: Line 0 (the opto input) on each eye camera (Design §3.1's table), and the input each behavior camera reads per frame (xcamacq §3.3). For the behavior cameras these are the generic, isolated, level-selectable outputs of §9 ([call]).
 - **The parts' own delay** (MAKER, AV02-0176EN, read 2026-12-14, Booth survey §2.1): tPLH 72 ns and tPHL 46 ns typical, 26 ns pulse-width distortion, at 1 m, −21 dBm and 25 °C, plus 5 ns per meter of fiber. Broadcom specifies no jitter; the delay shifts slowly with received power. These are the maker's figures, not ours. The edge's delay through the camera, the box and the link is measured at the rig, against the timed light pulse (Design §1).
 - **The HFBR-2412TZ unpowered:** its transistor is expected to be off, leaving the line to the pull-up (INFERENCE; Broadcom does not specify it at zero supply, UNVERIFIED). Check on the bench.
 
@@ -163,8 +196,9 @@ Both fibers end at the sync box. wl-sync set the coding (wl-sync 2026-12-19).
 
 - **Four cameras** (xcamacq §3.1): face left and right, hands and body left and right; mono, about 2 MP, 100/s, 940 nm. Their maker follows the eye camera's (PI), and is not yet chosen.
 - **From the box, each gets:** power, its trigger (§7) and the barcode (§8), over a short shielded cable with its shield bonded at the box (PI, 2026-12-20).
-- **Power:** 4.5 W each is budgeted (§5); the voltage follows the camera. Their own data links cross the wall on their own fibers. Those are wl-xcamacq's and do not pass through the box.
-- **What waits for the camera:** the output stages for trigger and barcode, the power connector, and the cable. A camera needing more than 4.5 W changes §5's total.
+- **Outputs: generic, level-selectable and isolated** ([call]), so the first board need not wait for wl-xcamacq's camera choice. Each trigger and barcode output is galvanically isolated, and its level is set per camera. The range of levels covers the inputs of the candidates the Camera survey lists [call, this document]; the builder reads them from each maker.
+- **Power:** 4.5 W each is budgeted (§5.3). Each power output is selectable between 12 V and 24 V [call, this document], so it too need not wait. Their own data links cross the wall on their own fibers. Those are wl-xcamacq's and do not pass through the box.
+- **What still waits for the camera:** its connector and cable, the level each output is set to, and its draw. A camera needing more than 4.5 W changes §5.3's total.
 - **Not here:** no link to the behavior-camera PC, and no exposure counting (xcamacq §3.3).
 
 ## 10. Lamps (welfare item 2)
@@ -176,8 +210,8 @@ Both lamp sets are switched by the box, inside welfare item 2, under one shared 
 - **The two sealed current limits and the ND filter stay the cap** (Design §3.2). MOD only chooses a level below them. With the MOD input at 5 V, the LED runs at the sealed limit, never above it.
 - **Fail dark:** the box's MOD output has a pull-down, so an unpowered, resetting or unplugged box leaves 0 V on MOD (Booth survey §3.10's requirement). The level output is made from the 5 V rail, so it cannot exceed 5 V [call, this document].
 - **Levels:** only those on the program's list (`docs/contracts/control.md`). The PI's steps of 5 from 0 to 85, then 88 W/m², starting at 20, with the auto-optimize toggle at setup (PI, 2026-12-19, XY-085), still need his review of the code. The voltage for each level comes from the meter reading at setup (Design §3.2). Where that table is kept is left to the software design, under item 2.
-- **Set once at setup, never during a session** (Design §3.3 item 6). As a second guard behind the program's own refusal, the box refuses a level change while the PC has told it a session is open [call, this document].
-- **Where the driver sits [call, this document]:** the LEDD1B and the second current limit sit inside the eye box, under a sealed inner cover. The LED current runs to the plate in the shielded bundle (§12), and the ND filter stays sealed at the LED. So both seals are part of item 2's "who may open the cover". The Booth survey §3.10 wanted the driver inside the booth so no LED current crosses the wall; inside the box satisfies that. **For the PI's welfare review: a location, not a rule.**
+- **Set once at setup, never during a session** (Design §3.3 item 6). As a second guard behind the program's own refusal, the box refuses a level change while the PC has told it a session is open [call, this document]. After a box restart mid-session, the tracker re-sends the session's level, never above it (PI, 2026-12-20; §6).
+- **Where the driver sits** (PI, 2026-12-20: "Yes, in the eye box"). The LEDD1B and the second sealed current limit sit inside the eye box under a sealed cover. One shielded pair carries the LED current to the plate (§12), and the ND filter stays sealed at the LED. So both seals are part of item 2's "who may open the cover". Welfare item 2, location only. The Booth survey §3.10 wanted the driver inside the booth so no LED current crosses the wall; inside the box satisfies that.
 
 **The behavior lamps** (940 nm, two, xcamacq §3.2).
 - **On for the session, off otherwise** (PI, xcamacq §3.2). The box drives each lamp's trigger input. The LM75 in continuous-mode wiring follows its trigger for as long as it is held; its PNP input turns on above +4 V (24 V at most) and draws 17.6 mA at 24 V (S0 §7.7, SVL data sheet rev. 09/25/26, for the 850 nm model; the 940 nm model UNVERIFIED). A logic buffer cannot drive it safely (S0 §7.4's arithmetic), so each lamp gets its own high-side stage [call, this document].
@@ -193,6 +227,7 @@ Both lamp sets are switched by the box, inside welfare item 2, under one shared 
 
 - **The slides:** one sideways slide carrying both cameras, one focus slide per camera; NEMA 17 steppers; Pololu Tic T500 controllers (Motors §7.5, option A).
 - **Brakes: the power-off kind** ([call]). Cutting power engages them, so dropping the relay locks the focus slides. The sideways slide is level, so gravity does not move it (Motors §7.5).
+- **The relay is refused while a session is open** ([call]), as lamp changes are (§10): between the session's open and close, the box will not close it. A move needs a person at the rig (Design §3.4). After a box restart mid-session, motor power stays off for the rest of the session (PI, 2026-12-20; §6).
 - **The relay** sits in the box and feeds the controllers' motor supply and the brake coils. **Its contacts are open unless the RP2350 holds the coil** [call, this document]. So the relay drops on the PC's command, on the control link's watchdog (§6), on a box reset, and on power loss.
 - **The controllers sit in the box [call, this document]**, so only motor, brake and end-switch wires go to the plate. The RP2350 commands them over a serial line, since the box's only path out is the control fiber. Whether the Tic takes commands on a logic-level serial input is UNVERIFIED: read Pololu's Tic user guide.
 - **Hard ends:** the end switches stop a slide without the box's firmware [call, this document]: through the controllers' limit inputs if they have them (UNVERIFIED), else as a contact in that motor's supply.
@@ -201,19 +236,19 @@ Both lamp sets are switched by the box, inside welfare item 2, under one shared 
 
 ## 12. The plate connector and the setup number
 
-**One shielded bundle, one keyed connector** at the plate (PI, 2026-12-20). The box sits low on the booth frame, so the bundle is short. Its shield is bonded at the box (PI, 2026-12-20).
+**One shielded bundle, one keyed connector** at the plate (PI, 2026-12-20). The box sits low on the booth frame, so the bundle is short. Its shield is bonded at the box (PI, 2026-12-20). The plate sits on insulating mounts, so the bundle is its only earth path ([call]; §5.2).
 
 **What runs through the keyed connector** [call, this document, for the list]:
 - each eye camera's GPIO lines: VAUX at 12 V, ground, trigger, barcode, exposure out, OPTO_GND;
-- the eye lamp's LED current, a pair sized for at least 1.2 A, the LEDD1B's maximum (Power research);
+- the eye lamp's LED current, on one shielded pair (PI, 2026-12-20) sized for at least 1.2 A, the LEDD1B's maximum (Power research);
 - the three motors' phases, the two brakes, the end switches;
 - the setup-number pins, and a loop that tells the box a plate is connected.
 
-**What does not [call, this document]:** the two USB 3 cables from the FireNEX booth units to the cameras. They run inside the bundle's overall shield but plug straight into the cameras with their own locking connectors, because a SuperSpeed pair through a general multi-pin connector is a signal-integrity risk (INFERENCE). If the PI wants them through the keyed connector too, it needs a connector rated for USB 3. Whether one fits is UNVERIFIED. **This departs from "one keyed connector" for the two USB cables: flagged for the PI.** The USB 3 cables' longest working length with this camera is UNVERIFIED; keep them short.
+**What does not** ([call]): the two USB 3 cables from the FireNEX booth units to the cameras. They run inside the bundle's overall shield but plug straight into the cameras with their own locking connectors, bypassing the keyed connector, because a SuperSpeed pair through a general multi-pin connector is a signal-integrity risk (INFERENCE). The USB 3 cables' longest working length with this camera is UNVERIFIED; keep them short.
 
 **The setup number** (Design §3.4: every position has one; settings and calibration maps are saved under it; a new number means recalibrate).
-- **Coding [call, this document]:** four code pins, each open or strapped to ground, read by the RP2350: 15 numbers, with 0 (all open) meaning no plate. It is read at start and on every change, and reported over the control link. A change while a session is open is reported as a fault, and wl-xeyes warns.
-- **Which half holds the code.** The notes call it the plate's number. Design §3.4 says one plate drops onto pins in either of two positions, and the number belongs to the position. Both hold only if the code changes when the plate moves. **The rule for the builder:** the number read must change when the plate moves to the other position. If the strap cannot sit in a half that stays with the position, the PI decides between one number per plate and one per position.
+- **Coding [call, this document]:** four code pins, each open or strapped to ground, read by the RP2350: 15 numbers, with 0 (all open) meaning no plate or no position. It is read at start and on every change, and reported over the control link. A change while a session is open is reported as a fault, and wl-xeyes warns.
+- **Per position** ([call]): a coding contact in each position's fixed pin block, read through the plate's keyed connector. The plate's contacts meet the pin block's code when it drops onto the pins, and are wired to the keyed connector; the contacts' form is the builder's. So the number follows the position, as Design §3.4 says, and changes when the plate moves. The notes' "plate's setup number" is read this way.
 
 ## 13. What it asks of its neighbors
 
@@ -225,16 +260,18 @@ Both lamp sets are switched by the box, inside welfare item 2, under one shared 
 - **The speakers** are on its line-out path: tell wl-sync of §13.3's decision.
 
 ### 13.2 wl-xcamacq
-- **Choose the behavior camera** with the eye camera's maker now known (Teledyne). Its §3.1 table has no Teledyne row. The box needs its input levels, its per-frame line, its supply voltage, and its draw (budgeted at 4.5 W each).
+- **Choose the behavior camera** with the eye camera's maker now known (Teledyne). Its §3.1 table has no Teledyne row. The box's first board does not wait for it (§9). It still needs the camera's input levels, its per-frame line, its supply voltage, and its draw (budgeted at 4.5 W each).
 - **The behavior lamps:** the 940 nm model's supply and trigger figures, and how each lamp's sealed share is made (§10).
 - **No change to its own design's rules:** the box triggers, powers and switches as its §3.2-§3.3 already say.
 
 ### 13.3 The wl-xcon rig spec
 - **Room for the box** on the booth frame, low, away from the head, near the camera plate (PI, 2026-12-20).
-- **A booth outlet** near the box, and **a bond** from the box to the booth's one earth point (the Booth survey §5: booth outlets' protective earth, the cage and the rack meet at one deliberate point).
+- **A booth outlet and wall space** for the supply brick in its small metal shield, near the box, and the DC cable from it to the box's feed-through (PI, 2026-12-20).
+- **A bond** from the box to the booth's one earth point (the Booth survey §5: booth outlets' protective earth, the cage and the rack meet at one deliberate point).
+- **Insulating mounts** for the camera plate at both positions, and a coding contact in each position's pin block ([call]; §5.2, §12).
 - **Fiber runs and wall crossings:** the six in §14.
 - **The tracker PC:** one USB 3 controller per camera, for the two FireNEX local units (Fiber brief), and a USB port for the control adapter.
-- **The noise test** with each mains device switched on one at a time (Booth survey §6) includes the box. Its result decides whether the linear-supply fallback is needed (§5).
+- **The noise test** with each mains device switched on one at a time (Booth survey §6) includes the box. Its result decides whether the linear-supply fallback is needed (§5.3).
 - **For the rig spec, a booth-wide decision (PI, 2026-12-20, "Speakers now, monitor ready").** It is not wl-xeyes' to build:
   - **The speakers go in perforated-metal enclosures from the start.** Check the band with the booth microphone.
   - **The monitor's mount is made ready for a shield**: an earthed back cover and a conductive-glass window. They are fitted only if the at-rig test, one device at a time, shows the monitor.
@@ -254,7 +291,7 @@ Every crossing of the eye box, all dielectric fiber, through the booth's penetra
 | 6 | Control, box to PC | one ST fiber; 1414TZ at the box | 2412TZ in the same adapter | PI, 2026-12-20 |
 | (7) | A behavior camera's exposure, **not decided** | one ST fiber, transmitter position reserved | the sync box's spare ST receiver, if wl-sync keeps it | ask (§13.1) |
 
-**Total:** two duplex LC links and four ST fibers, eight fibers in all (ARITH). **Not crossings:** the box's mains comes from the booth's own outlets; the behavior cameras' data links are wl-xcamacq's; no copper crosses.
+**Total:** two duplex LC links and four ST fibers, eight fibers in all (ARITH). **Not crossings:** the supply brick takes the booth's own mains inside the booth, and only low-voltage DC enters the box, through a filtered feed-through (PI, 2026-12-20); the behavior cameras' data links are wl-xcamacq's; no copper crosses.
 
 ## 15. What it changes in the 2026-12-12 design
 
@@ -262,29 +299,29 @@ Listed, not made here. They go in with the camera-choice amendment already pendi
 
 | Section | Amendment |
 |---|---|
-| Header, §10, §12 risk 3 | The camera is chosen (pending amendment); the eye box's levels no longer wait for it |
+| Header, §10, §12 risk 3 | The camera is chosen (pending amendment); the eye box's levels no longer wait for it. One eye box per rig ([call]) |
 | §2, "Choices inside it" | "our own small box does (§3.3)" points to this document |
 | §3.1 | Blackfly wiring: VAUX 12 V on pin 1 from the box; trigger on Line 2; barcode on Line 0; exposure out (line UNVERIFIED) back to the box; OPTO_GND first. The wiring trap about the 2.29 V loaded high against the sync box's 2.5 V threshold moves to the box's own input, since the sync box now sees fiber |
-| §3.2 | The LEDD1B and the second current limit sit in the eye box under a sealed inner cover (§10). Level steps per XY-085 once the PI has reviewed them. The shared IR budget is xcamacq's amendment, already owed |
+| §3.2 | The LEDD1B and the second sealed current limit sit in the eye box under a sealed cover, one shielded pair to the LED (PI, 2026-12-20; §10). Level steps per XY-085 once the PI has reviewed them. The shared IR budget is xcamacq's amendment, already owed |
 | **§3.3** | **Replaced by this document.** Item 2's "up to about 15 V for the Baumer" goes; item 3's copper path to GPIO26 through an isolator is stale: the exposure now goes out on fiber (§8) |
-| §3.4 | Power-off brakes ([call]); relay and controllers in the box; the setup number through the plate's keyed connector (§12) |
+| §3.4 | Power-off brakes ([call]); relay and controllers in the box; the relay refused while a session is open ([call]); the plate on insulating mounts ([call]); the setup number per position, from a coding contact in each position's pin block, read through the plate's keyed connector ([call]; §12) |
 | §3.5 | The tracker PC: one USB 3 controller per FireNEX local unit, and the control adapter's USB port |
-| §3.6 | The "Eye box, 150, ESTIMATE" row no longer covers it: add the shielded enclosure, the medical-grade supply, the filtered inlet, two FireNEX-5000H+ (about $999 each, UNVERIFIED price, Fiber brief), the fiber parts and adapter, the keyed connector and bundle. Not priced here |
+| §3.6 | The "Eye box, 150, ESTIMATE" row no longer covers it: add the shielded enclosure, the certified medical-grade supply brick and its small shield, the filtered DC feed-through, two FireNEX-5000H+ (about $999 each, UNVERIFIED price, Fiber brief), the fiber parts and adapter, the keyed connector and bundle. Not priced here |
 | §5, neighbors table | wl-sync: exposure and barcode on fiber (§13.1), replacing "test 1000 edges/s on GPIO26". wl-xcamacq: the box's four triggers, four barcode outputs, four supplies and both lamp sets. Control: a new eye-box contract (§6) |
-| §7, failures | Add: eye-box control link lost (relay drops; pulses and lamps continue; warn); eye box reset (pulses stop, lamps dark; the tracker sees images stop and warns); setup number changed in a session (fault). Welfare items 2 and 4: rules unchanged, hardware location named |
+| §7, failures | Add: eye-box control link lost (relay drops; pulses and lamps continue; warn); eye box reset mid-session, handled as a tracker restart (PI, 2026-12-20, "Same as tracker restart": the tracker re-sends the session's lamp level, never above it, and restarts the pulses; the gap is recorded and warned; motor power stays off for the rest of the session); setup number changed in a session (fault). Welfare items 2 and 4: rules unchanged, hardware location named |
 | §12 risk 13 | "Motors or the cameras' supply add noise": the answer is now the shielded box, open relay while recording, and the at-rig noise test (§13.3), with the linear supply as fallback |
 
 ## 16. What is left to the builder
 
-- The enclosure, its seams and gaskets, the filtered inlet, and its mounting on the booth frame.
-- The supply's model (IEC 60601-1, low leakage, about 100 W, §5), the board's regulators, and the fuse or current limit per output.
+- The enclosure, its seams and gaskets, the filtered DC feed-through, and its mounting on the booth frame.
+- The supply brick: a bought, certified medical-grade unit, 100-240 V, about 100 W (§5.3), and its small metal shield on the booth wall. The board's regulators, and the fuse or current limit per output.
 - The temperature rise of the closed, fanless box at about 50 W, with both FireNEX booth units inside.
 - Every level-shifting stage, once each input's levels are read from its maker: the Blackfly lines, the behavior camera inputs, the LM75 triggers.
 - The lamp-level output (a DAC or filtered PWM) with its pull-down; the relay part.
-- The keyed connector, the bundle's cables and the USB 3 cables' length (§12); the setup-number strap's place.
+- The keyed connector, the bundle's cables and the USB 3 cables' length (§12); the plate's contacts that read each position's code; the plate's insulating mounts.
+- The behavior outputs' isolation, their level range and how a level is selected; the 12/24 V selection (§9).
 - The control link's rate, framing, reset circuit and firmware-loading path (§6); the firmware's language.
 - The contract and its golden files, before the firmware.
-- Mains wiring, done and checked by a qualified person.
 - Bench checks: both eye pulses on a scope against the 5 µs TARGET; each fiber's received power; the 2412TZ's output when unpowered; every output's fail-dark and fail-off on reset and power loss; the FireNEX booth units' and the LEDD1B's actual draw.
 
 ## 17. UNVERIFIED facts, open
@@ -301,9 +338,10 @@ Listed, not made here. They go in with the camera-choice amendment already pendi
 10. Whether the RP2350's boot ROM can load firmware over a UART.
 11. Whether the Tic T500 takes commands on a logic-level serial input, and has limit-switch inputs.
 12. The steppers' and brake coils' draw while moving, and the brakes' voltage.
-13. A keyed multi-pin connector rated for USB 3, if the PI wants the USB cables through it.
-14. The USB 3 cable's longest working length with this camera.
-15. The penetration tubes' proportions: the booth maker's figure.
-16. The booth's mains: its own circuit, filtering, isolation, and where its earth is bonded (Booth survey §6, the lab's to ask).
-17. The FireNEX price, about $999 each (Fiber brief, not a quote).
-18. NP-F970 capacity, 47.4 Wh: from a search summary of Sony's page, not the page.
+13. The USB 3 cable's longest working length with this camera.
+14. The penetration tubes' proportions: the booth maker's figure.
+15. The booth's mains: its own circuit, filtering, isolation, and where its earth is bonded (Booth survey §6, the lab's to ask).
+16. The FireNEX price, about $999 each (Fiber brief, not a quote).
+17. NP-F970 capacity, 47.4 Wh: from a search summary of Sony's page, not the page.
+18. A certified medical-grade brick of about 100 W at the chosen output voltage: none was looked up.
+19. The filtered DC feed-through's part and rating.
