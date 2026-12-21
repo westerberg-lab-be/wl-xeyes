@@ -1,17 +1,17 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "e2823e2ee9d6134e",
+ "recording": "4395a820c6292dc0",
  "session": "example-killed",
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "b1717d5d269614970a0c55b00b9356e1b67291e8",
+  "commit": "50da353e7ebde3d406965704d8d8b198348cfc59",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",
-   "compiler": "AppleClang 21.0.0.21000401",
+   "compiler": "AppleClang 21.0.0.21000503",
    "sanitizers": null
   },
   "libraries": {

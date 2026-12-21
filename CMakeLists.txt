@@ -172,7 +172,7 @@ if(BUILD_TESTING)
     tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
     tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp tests/cpp/hardware_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
     tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/recordings_test.cpp tests/cpp/restarter_test.cpp tests/cpp/send_test.cpp
-    tests/cpp/sessions_test.cpp tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/version_test.cpp)
+    tests/cpp/sessions_test.cpp tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/trigger_match_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xeyes_tests PRIVATE XEYES_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xeyes_tests PRIVATE src)
   target_include_directories(xeyes_tests SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include ${cppzmq_SOURCE_DIR})

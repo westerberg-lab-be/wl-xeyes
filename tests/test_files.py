@@ -137,6 +137,74 @@ def test_every_image_has_its_row(tmp_path):
     assert session.check() == []
 
 
+def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200):
+    """Two cameras on one trigger, played by `xeyes-track`: `missed[eye]`, the triggers that camera did not see, so its back end
+    counted no image for them; `clock[eye](t)`, ns added to that camera's clock at trigger t. Rows by `files`."""
+    period = 1_000_000_000 // rate
+    for name, eye in EYES:
+        seen = [t for t in range(triggers) if t not in (missed or {}).get(eye, ())]
+        shift = (clock or {}).get(eye, lambda t: 0)
+        rawvideo.write(folder / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, 50 + k, k, t * period + shift(t) + 1, 950_000, 64, 64, sessions.START_NS + t * period, bytes(4096))
+            for k, t in enumerate(seen)))
+    sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(rate)))
+    record(folder, "one")
+    return opened(folder)
+
+
+def told(session, event):
+    return [(e["eye"], e["pulse"]) for e in session.events if e["event"] == event]
+
+
+def test_a_trigger_one_camera_missed_leaves_a_gap_in_that_eye_alone(tmp_path):
+    """The left camera misses triggers 300, 301 and 900, the right one 700 and 900, and their back ends count only the images
+    they gave. Each image is placed by its camera's own clock (the PI, 2026-12-21): a miss is a row without that eye's image, and
+    every other row holds both eyes' images of one trigger. Before, the left eye stood two triggers late from 300 on."""
+    session = triggered(tmp_path, missed={Eye.LEFT: {300, 301, 900}, Eye.RIGHT: {700, 900}})
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(1200))
+    assert np.flatnonzero(rows.left_came == 0).tolist() == [300, 301, 900]
+    assert np.flatnonzero(rows.right_came == 0).tolist() == [700, 900]
+    both = (rows.left_came == 1) & (rows.right_came == 1)
+    assert (rows.right_camera_ns[both] == rows.left_camera_ns[both]).all(), "both images of each row began at one trigger"
+    assert (rows.left_frame[rows.left_came == 1] == 50 + np.arange(1197)).all(), "the camera's own count, as it gave it"
+    assert told(session, "trigger_unsure") == [] and told(session, "camera_clock_set") == []
+    assert session.check() == []
+
+
+def test_two_images_of_one_trigger_are_one_row_whatever_their_clocks_say(tmp_path):
+    """wl-xpreproc's question (2026-12-21): two images, one an eye, that the clocks put at one trigger are one row with both eyes,
+    as before. The right camera's clock began 7 s after the left's and wavers by a tenth of a period either way."""
+    waver = {Eye.RIGHT: lambda t: 7_000_000_000 + (100_000 if t % 3 == 1 else -100_000 if t % 3 == 2 else 0)}
+    session = triggered(tmp_path, clock=waver, triggers=600)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(600))
+    assert (rows.left_came == 1).all() and (rows.right_came == 1).all()
+    assert (rows.left_frame == rows.right_frame).all()
+    assert told(session, "trigger_unsure") == [] and told(session, "camera_clock_set") == []
+
+
+def test_a_camera_clock_that_is_set_is_said_and_costs_no_row(tmp_path):
+    """The right camera's clock is set back 50 ms at trigger 400: `camera_clock_set` at that image, which takes its back end's
+    count, and the rows stay as they were."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: -50_000_000 if t >= 400 else 0}, triggers=800)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(800)) and (rows.right_came == 1).all() and (rows.left_came == 1).all()
+    assert told(session, "camera_clock_set") == [("right", 400)]
+    (line,) = [e for e in session.events if e["event"] == "camera_clock_set"]
+    assert "backward" in line["why"]
+    assert told(session, "trigger_unsure") == []
+
+
+def test_a_step_the_clock_cannot_place_is_said_and_takes_the_count(tmp_path):
+    """The right camera's image of trigger 300 began 0.4 of a period late by its clock: neither it nor the next can be placed by
+    the clock, so each takes its back end's count, and each has a `trigger_unsure` line with its step in periods."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: 400_000 if t == 300 else 0}, triggers=600)
+    assert session.rows.pulse.tolist() == list(range(600)) and (session.rows.right_came == 1).all()
+    unsure = [(e["eye"], e["pulse"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
+    assert unsure == [("right", 300, 1.4), ("right", 301, 0.6)]
+
+
 def test_a_long_silence_is_named_and_not_filled(tmp_path):
     """9 s without any image are rows; 11 s are one event that says so."""
     session = Fed(tmp_path, rate=100).pulses(range(0, 100)).pulses(range(1000, 1100)).pulses(range(2201, 2300)).end()
@@ -1205,6 +1273,11 @@ def test_the_golden_session_is_what_it_is_said_to_be(rate):
         assert (np.flatnonzero(marks == Mark.NO_IMAGE) * period).tolist() == [has["dropped_ms"]]
         assert (np.flatnonzero(marks == Mark.LATE) * period).tolist() == [has["late_ms"]]
         assert np.isfinite(rows[f"{name}_refused_fine_x"][has["late_ms"] // period])
+        # A late image's exposure began on time, as a real camera's does: its camera's clock steps one period a pulse (2(iii)).
+        came = rows[f"{name}_came"] == 1
+        assert (np.diff(rows[f"{name}_camera_ns"][came]) == np.diff(rows.pulse[came].astype(np.int64)) * period * MS).all()
+        late = has["late_ms"] // period
+        assert rows[f"{name}_arrived_ns"][late] - rows[f"{name}_arrived_ns"][late - 1] == period * MS * 3 // 2
         assert set(marks.tolist()) == {Mark.GOOD, Mark.BLINK, Mark.P4_LOST, Mark.NO_IMAGE, Mark.LATE}
         assert len(list(session.video(eye))) - what["video_images"][f"{rate}"] in (0, 1)
     patched = [n for n in range(len(rows)) if session.patches(n)["left"].p4 is not None]
@@ -1240,6 +1313,96 @@ def test_the_golden_killed_session_is_what_it_is_said_to_be():
     assert first.events[-1]["event"] != "closed"
     for one in (first, second):
         assert (one.rows.left_fine_mark == Mark.GOOD).all() and (one.rows.right_fine_mark == Mark.GOOD).all()
+
+
+def running_codes(rows, ms) -> dict[int, int]:
+    """The barcodes whole in these rows, by their start in the session's ms; `ms` is each row's time there."""
+    at = dict(zip(ms.tolist(), rows.barcode.tolist(), strict=True))
+    found = {}
+    for n in range(int(ms.max()) // 1000 + 1):
+        start = 100 + 1000 * n
+        places = [start + 20 + 5 * k + (2 if k % 2 == 0 else 1) for k in range(32)]
+        if all(p in at for p in places) and all(at[start + m] == 1 for m in (0, 8, 190, 198)):
+            found[start] = int("".join(str(at[p]) for p in places), 2)
+    return found
+
+
+def test_the_golden_pieces_session_is_what_it_is_said_to_be():
+    """Version 1's, for wl-xpreproc (XY-087): two recordings, the first in two pieces, every piece over 2 s with the barcode
+    running the whole way; a row's barcode 2, for both its reasons; and wl-xcon's `session_over` in the last recording only."""
+    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    rate, period, plan = what["rate_hz"], 1000 // what["rate_hz"], what["pieces"]
+    session = files.whole(GOLDEN / "pieces" / "xeyes", GOLDEN / "storage", session="example-pieces")
+    first, second = session.recordings
+    assert first.check() == [] and second.check() == [] and len(session.gaps) == 1
+    for one, recording in zip((first, second), plan["recordings"], strict=True):
+        rows, ms, trigger = one.rows, [], 0
+        for restarts, piece in enumerate(recording["pieces"]):
+            mine = rows.restarts == restarts
+            n = round(piece["seconds"] * rate)
+            assert mine.sum() == n >= 2 * rate, "a piece of 2 s and more"
+            assert (rows.pulse[mine] == piece["first_pulse"] + np.arange(n)).all()
+            trigger += round(piece.get("after_ms", 0) / period) if restarts else 0
+            ms += [recording["starts_ms"] + (trigger + k) * period for k in range(n)]
+            trigger += n
+        assert set(rows.restarts.tolist()) == set(range(len(recording["pieces"])))
+        assert (rows.left_came == 1).all() and (rows.right_came == 1).all()
+        ms = np.array(ms)
+        codes = running_codes(rows, ms)
+        whole = [start for start in range(100, int(ms.max()) - 200, 1000) if (np.isin(start + np.arange(0, 200, 2), ms)).all()]
+        assert sorted(codes) == whole and len(whole) >= 2, "a code each second, wherever a piece holds one whole"
+        assert all(value == 0x5EED0000 + (start - 100) // 1000 for start, value in codes.items())
+    rows = first.rows
+    unknown, opposite = plan["barcode_unknown_ms"], plan["right_barcode_opposite_ms"]
+    two = np.flatnonzero(rows.barcode == Barcode.UNKNOWN)
+    assert (two * period).tolist() == list(range(unknown[0], opposite[1], period))
+    assert (rows.left_barcode[two] == Barcode.UNKNOWN).sum() == (unknown[1] - unknown[0]) // period
+    assert (rows.right_barcode[two] != rows.left_barcode[two]).sum() == (opposite[1] - opposite[0]) // period
+    over = [(n, e["who"]) for n, one in enumerate((first, second), 1) for e in one.events if e["event"] == "session_over"]
+    assert over == [(2, plan["recordings"][1]["session_over"])]
+    assert [e["why"] for e in first.events if e["event"] == "run"][-1] == "the pulse count started over"
+
+
+def test_the_golden_absent_session_is_what_it_is_said_to_be():
+    """Version 1's: 1 s, then 11 s in which neither camera gives an image, which has no rows and one `absent`, then 1 s."""
+    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    rate, first_pulse, plan = what["rate_hz"], what["first_pulse"], what["absent"]
+    one = files.open(GOLDEN / "absent" / "xeyes" / "1", GOLDEN / "storage", session="example-absent")
+    assert one.check() == []
+    before, silent = plan["before_s"] * rate, plan["silent_s"] * rate
+    assert one.rows.pulse.tolist() == [*range(first_pulse, first_pulse + before),
+                                       *range(first_pulse + before + silent, first_pulse + 2 * before + silent)]
+    assert [(e["first"], e["last"]) for e in one.events if e["event"] == "absent"] == [(first_pulse + before, first_pulse + before + silent - 1)]
+    assert set(one.rows.restarts.tolist()) == {0}
+    # More than 2 s without an image by the camera's clock: it is learned again, and the files say so, at the first image after.
+    assert sorted(told(one, "camera_clock_set")) == [("left", first_pulse + before + silent), ("right", first_pulse + before + silent)]
+
+
+def test_the_golden_missed_session_is_what_it_is_said_to_be():
+    """Version 1's, with no eye box: a trigger both cameras missed is a row without either image, one the left camera alone missed
+    is a row without its image, and the rest stays on one trigger a row, though the right camera's clock began 7 s after the
+    left's (the PI, 2026-12-21). In the second recording the right camera's clock is set back, and that is said."""
+    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    first_pulse, (one, two) = what["first_pulse"], what["missed"]["recordings"]
+    session = files.whole(GOLDEN / "missed" / "xeyes", GOLDEN / "storage", session="example-missed")
+    first, second = session.recordings
+    assert first.check() == [] and second.check() == []
+    rows = first.rows
+    assert rows.pulse.tolist() == list(range(first_pulse, first_pulse + round(one["seconds"] * what["rate_hz"])))
+    for name, _ in EYES:
+        assert (rows.pulse[rows[f"{name}_came"] == 0] - first_pulse).tolist() == one["missed"][name]
+    both = (rows.left_came == 1) & (rows.right_came == 1)
+    assert set((rows.right_camera_ns - rows.left_camera_ns)[both].tolist()) == {one["right_clock_ahead_ns"] + 1}
+    assert told(first, "camera_clock_set") == [] and told(first, "trigger_unsure") == []
+    for recording in (first, second):
+        assert (recording.rows.box_pulse == 4294967295).all() and not [e for e in recording.events if e["event"] == "eye_box"]
+        assert recording.about["eye_box"]["read"] == "none is built yet (XY-003)"
+    rows, set_at = second.rows, two["right_clock_set"]
+    assert (rows.pulse == first_pulse + np.arange(round(two["seconds"] * what["rate_hz"]))).all()
+    assert (rows.left_came == 1).all() and (rows.right_came == 1).all()
+    assert told(second, "camera_clock_set") == [("right", first_pulse + set_at["at_trigger"])]
+    apart = (rows.right_camera_ns - rows.left_camera_ns).tolist()
+    assert apart == [1] * set_at["at_trigger"] + [1 + set_at["by_ns"]] * (len(rows) - set_at["at_trigger"])
 
 
 def golden_recordings() -> list[files.Session]:
@@ -1322,7 +1485,8 @@ def test_the_golden_session_has_todays_columns(ran):
 
 
 def test_the_golden_sessions_fit_a_repository():
-    assert sum(p.stat().st_size for p in GOLDEN.rglob("*") if p.is_file()) < 5_000_000
+    """5 MB until version 1, whose sessions for wl-xpreproc's reader need pieces of 2 s and more: 440 kB of rows a piece at 500/s."""
+    assert sum(p.stat().st_size for p in GOLDEN.rglob("*") if p.is_file()) < 10_000_000
 
 
 def test_the_golden_deeper_session_is_what_it_is_said_to_be():

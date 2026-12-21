@@ -10,8 +10,12 @@ the images, and the video. For wl-xpreproc, and for anybody who reads a session 
   `files.recordings(…)` lists a session's, and `files.whole(…)` reads them as one, with the gaps between them named.
 - **The files describe themselves.** A reader can be built from the JSON alone, and ours is. The tables below are for
   people; `tests/test_files.py` holds them to the files.
-- Examples: `tests/golden/files-v1/`, the same 2 simulated seconds at 1000 and at 500 images a second, and `killed`, a session
-  whose program was killed and started again. `what.json` there says where each blink, loss, dropped and late image is, and the gap.
+- Examples: `tests/golden/files-v1/`, the same 2 simulated seconds at 1000 and at 500 images a second; `killed`, a session
+  whose program was killed and started again; and, at 500 a second for wl-xpreproc's reader, `pieces` (a count that starts over, pieces
+  of 2.2 s, a row's barcode 2, `session_over`), `absent` and `missed` (triggers missed by both cameras and by one, a camera's clock set).
+  `what.json` there says where each blink, loss, dropped and late image is, and the gaps; `docs/asks/wl-xpreproc.md` lists them.
+  A late image's exposure begins on time in them, and only the image comes late, as a camera's does; until 2026-12-21 the simulation
+  moved its exposure too.
 - All numbers are little-endian. `f32` is IEEE 754 single precision. There is nothing between columns or rows.
 - Ours, from the design's §4.4 and §5. Nothing here comes from OpenIris's files.
 
@@ -139,15 +143,35 @@ on a setting and compares only within one `settings` number; coarse's is 1 − t
 the image starts at `camera_read.roi`'s `x`, `y` on the sensor. Positions (`p1_*`, `found_*`, a patch's corner) are in the image; differences
 (`fine_*`, `coarse_*`) are the same either way.
 
-**`pulse` is the count of the tracker's camera back end**: what it says an image's pulse is. For the simulated cameras and a video file it is
-the image's frame number. A count that sees a pulse with no image is the eye box's, `box_pulse`; until one is built (XY-003) a pulse that no
-camera saw has no row.
+**Which pulse an image is: its trigger, by its camera's own clock** (the PI, 2026-12-21; `src/trigger_match.hpp`). A camera back end counts the
+images it gives (for the simulated cameras and a video file, the image's frame number), and the tracker places each image from it and the
+camera's clock: an image's `pulse` is the image before's plus the whole number of trigger periods (1 / `rate_hz`) between the two exposures'
+starts (`camera_ns`), wherever that step lies within a quarter of a period of a whole number and spans no more than 250 periods. So:
+
+- **A trigger neither camera saw** (no eye box to count it) is a row of its own with `came` 0 in both eyes, like an image lost on the way,
+  wherever both cameras saw an image within 250 periods on either side of it. Every later row stays on its own trigger.
+- **A trigger one camera saw and the other did not** is a row with `came` 0 in the eye that missed it, and the rest of the count stays on
+  one trigger a row in both eyes. Before 2026-12-21 that eye's count stood one behind the other's for the rest of it.
+- **Two images, one an eye, that their clocks put at one trigger are one row with both eyes**, whatever either camera's clock says in
+  itself: each is placed by its own camera's steps, never by the two clocks against each other.
+- **Where the clock cannot say, the back end's count is taken, and it is said.** A step more than a quarter of a period from a whole number
+  has a `trigger_unsure` line at that image (below), with the step in periods as `value`. After more than 250 periods without an image of
+  that eye, two clocks 500 parts per million apart (`ClockPair::kFastest`) may have drifted an eighth of a period, so the clock only checks
+  the count: one it agrees with, within an eighth of a period and the drift, is taken and nothing said; else `trigger_unsure`. A clock
+  found set (`camera_clock_set`, below) gives no step: the image there takes the count's step, and the clock places images again from it.
+- **The first image of each eye in a count takes the back end's count**, so a trigger one camera missed before its first image is not seen.
+  That moment has its own line already: `run`, "the recording began" or "the pulse count started over".
+- `frame` stays the camera's own number, as its back end gave it, and the video's records carry the row's `pulse`.
+
+**In version 1 `pulse` is this, with an eye box or without one** (XY-003): the box's own count of the same trigger is `box_pulse`, beside it.
+A `pulse` that meant the box's count would be another format, version 2. Until a box is built, `box_pulse` is 4294967295, "not known", in every
+row of a real rig.
 
 **`camera_ns` is always the start of the exposure.** A camera whose stamp marks another moment has it moved there by its back end, by what
 `camera_read.time_stamp` says it marks. `frame` is the camera's frame number as its back end gives it; one that wraps (16 or 32 bits on some
 cameras) must be counted on by the back end across the wrap, which no real one does yet (XY-050).
 
-**An image twice**: an image of one eye whose pulse is the one before it's (a counter that stands still) is kept in the video, is not
+**An image twice**: an image of one eye whose back end's count is the one before it's (a counter that stands still; the clock is not asked) is kept in the video, is not
 measured, and has no row of its own; the row is the first image's. The tracker counts them (`repeated` in `Tracker::Counts`), and the files do
 not: two video records with one pulse show them. An image of a pulse whose row has gone by is `no_row`'s (below).
 
@@ -455,6 +479,8 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `eye_box` | `pulses`, `left_exposures`, `right_exposures`, `mismatches`: its counts since it was started | At the opening and once a second, from a box that counts. As last read, so the rows' pulses may be ahead of it |
 | `motors` | `slide`, `um`, `who`, `moved_lab_ns` | A slide was moved since the recording before: the first lines of the next one. Where it is now, nobody can read (XY-004) |
 | `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by`. Where no recording takes it, `session_over.json` does (below) |
+| `camera_clock_set` | `eye`, `why`; `pulse`: the image's | What this PC knew of that camera's clock was dropped at that image (the PI, 2026-12-21): its time ran backward ("the camera's clock ran backward"), or stood still or ran back while its count rose; an image came sooner than any can, so it was set; its images came later than its clock allows for half a second together, so it was set or ran off; or no image for more than 2 s by its own clock, so its rate is learned again (this one says so: the clock was not seen set). Each `why` is one of these, in words. Its `mid_pc_ns` is 0 for about half a second after. **Its `camera_ns` from there on is on another footing**: a reader that compares `camera_ns` with the pulses starts again at that image. That image takes its back end's step ("Which pulse an image is", above). Only a camera whose `image_delay_ms` is known is checked for the last three; the first, always |
+| `trigger_unsure` | `eye`, `why`, `value`: the step from that eye's image before, in trigger periods by its camera's clock; `pulse`: the image's | Its camera's clock could not say which trigger the image belongs to, and its back end's count was taken ("Which pulse an image is", above). One line an image |
 
 **`lab_clock`** is what the system itself says, on Linux the kernel's own count (`adjtimex`, read and never set; [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html),
 2026-12-13): `offset_ns` is what the clock still has to be moved by, `error_ns` the estimated error (`esterror`) and `most_ns` the largest (`maxerror`). It is looked

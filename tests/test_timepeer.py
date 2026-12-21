@@ -80,9 +80,11 @@ def test_the_stand_in_runs_by_itself():
 
 
 class Cameras:
-    """Two cameras' images, pushed to the program. Each exposure is at a time we know, which is what is judged."""
+    """Two cameras' images, pushed to the program. Each exposure is at a time we know, which is what is judged. They are triggered, one
+    exposure each `PERIOD` and none missed, since the program places each image at its trigger by its camera's clock (xeyes-files.md)."""
 
     EXPOSURE, DELAY, AHEAD = 950_000, 1_000_000, 77 * SECOND  # the cameras' clock is ahead of ours by the last
+    PERIOD = 5_000_000  # slow enough that every image is given before the next trigger
 
     def __init__(self, ends: list[socket.socket], width: int, height: int) -> None:
         self._ends, self._size = ends, (width, height)
@@ -93,9 +95,10 @@ class Cameras:
 
     def _push(self) -> None:
         pixels, pulse, rng = bytes(self._size[0] * self._size[1]), 0, random.Random(1)
+        first = ours()
         while not self.stopping:
             pulse += 1
-            start = ours()
+            start = first + pulse * self.PERIOD
             self.middle[pulse] = start + self.EXPOSURE // 2
             came = start + self.EXPOSURE + self.DELAY + rng.choice([0, 0, 40_000, 900_000])
             time.sleep(max(came - ours(), 0) / 1e9)  # the program is not told of an image before it came
@@ -114,7 +117,8 @@ class Tracked:
     def __init__(self, folder, peer: timepeer.TimePeer) -> None:
         camera = cameras.load(ROOT / "cameras" / "example.toml")
         text = (ROOT / "cameras" / "example.toml").read_text(encoding="utf-8")
-        for size, small in (("width_px = 800", "width_px = 300"), ("height_px = 620", "height_px = 260")):
+        for size, small in (("width_px = 800", "width_px = 300"), ("height_px = 620", "height_px = 260"),
+                            ("rate_hz = 1000.0", f"rate_hz = {1e9 / Cameras.PERIOD}")):
             assert size in text
             text = text.replace(size, small)
         assert camera.image_delay_ms is None, "an example has no bench"
