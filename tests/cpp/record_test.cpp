@@ -121,6 +121,21 @@ TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   }
 }
 
+/// Review New-3: a camera's thread tells of a count the rows never come to. Its line waits no more than 2 s, and is written while the
+/// recording goes on.
+TEST(Recorder, a_note_of_a_count_the_rows_never_reach_waits_no_more_than_2_s) {
+  const Folder folder;
+  Rig rig(folder);
+  rig.pulses(0, 10);
+  ASSERT_TRUE(rig.recorder.event({.event = "held", .eye = Eye::left, .pulse = 3, .start = rig.feed.counting.start + 5}));
+  rig.pulses(10, 1'500);
+  const auto said = [&] { return text(folder.session() / "events.jsonl").find("\"event\":\"held\"") != std::string::npos; };
+  EXPECT_FALSE(said()) << "1.5 s: it may still come";
+  rig.pulses(1'500, 3'000);
+  EXPECT_TRUE(comes(said));
+  EXPECT_TRUE(rig.end());
+}
+
 TEST(Recorder, the_callers_side_allocates_nothing) {
   const Folder folder;
   RecordLimits limits = roomy();

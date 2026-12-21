@@ -174,14 +174,53 @@ TEST(TriggerMatch, after_a_long_silence_the_clock_checks_the_count_and_the_arriv
   // The camera stopped exposing for 300 triggers and its count rose by one: the arrivals agree with the clock, which is taken.
   const auto stopped = image(match, 1'011, 1'000.5 + 301);
   EXPECT_EQ(stopped.said, Said::unsure);
-  EXPECT_TRUE(stopped.by_arrival);
+  EXPECT_EQ(stopped.by, TriggerMatch::Long::arrivals);
   EXPECT_EQ(stopped.pulse, 1'010U + 301);
   EXPECT_EQ(image(match, 1'012, 1'000.5 + 302).pulse, 1'010U + 302);
   // The clock was set during a silence: its 2,001 periods are not the arrivals' 1, so the count is taken.
   const auto set = match.take(1'013, kFrom + 3'302.5 * kPeriod, kHere + 1'303.5 * kPeriod + kLag);
   EXPECT_EQ(set.said, Said::unsure);
-  EXPECT_FALSE(set.by_arrival);
+  EXPECT_EQ(set.by, TriggerMatch::Long::count);
   EXPECT_EQ(set.pulse, 1'010U + 303);
+}
+
+/// Review New-1, its probe E: the box stops for 5,500 periods (11 s at 500/s) and both counts rise by one. The left camera's clock runs
+/// 300 parts per million fast against this PC's, the right's 200 slow: 1.65 periods over and 1.1 under. Both eyes are placed by this
+/// PC's two arrivals, which they share, and stay on one trigger.
+TEST(TriggerMatch, after_a_long_pause_in_both_eyes_they_come_to_one_trigger) {
+  TriggerMatch left = warmed(), right = warmed();
+  const auto offset = [](double ppm) { return static_cast<std::int64_t>(5'500 * kPeriod * ppm * 1e-6); };
+  const auto l = image(left, 40, 39 + 5'500, offset(300)), r = image(right, 40, 39 + 5'500, offset(-200));
+  EXPECT_EQ(l.pulse, r.pulse);
+  EXPECT_EQ(l.pulse, 39U + 5'500);
+  EXPECT_EQ(l.by, TriggerMatch::Long::arrivals);
+  EXPECT_EQ(r.by, TriggerMatch::Long::arrivals);
+  EXPECT_EQ(image(left, 41, 39 + 5'501, offset(300)).pulse, image(right, 41, 39 + 5'501, offset(-200)).pulse);
+}
+
+/// Without this PC's arrivals, the clock places a long silence while its drift cannot reach a quarter of a period, 500 periods at
+/// 500 parts per million; past that, both eyes take the count.
+TEST(TriggerMatch, without_arrivals_a_long_pause_is_the_clock_s_to_500_periods_then_the_count_s) {
+  for (const double ppm : {300.0, -200.0, 500.0, -500.0}) {
+    TriggerMatch match(500);
+    for (std::uint64_t k = 0; k < 40; ++k) match.take(k, kFrom + static_cast<std::int64_t>(k) * kPeriod, 0);
+    const auto in_reach = match.take(40, kFrom + static_cast<std::int64_t>((39 + 499 * (1 + ppm * 1e-6)) * kPeriod), 0);
+    EXPECT_EQ(in_reach.pulse, 39U + 499) << ppm;
+    EXPECT_EQ(in_reach.by, TriggerMatch::Long::clock) << ppm;
+    const auto beyond = match.take(41, kFrom + static_cast<std::int64_t>((39 + 499 * (1 + ppm * 1e-6) + 501 * (1 + ppm * 1e-6)) * kPeriod), 0);
+    EXPECT_EQ(beyond.pulse, 39U + 499 + 1) << ppm;
+    EXPECT_EQ(beyond.by, TriggerMatch::Long::count) << ppm;
+  }
+}
+
+/// Review New-2, its probe F: this PC stood still and 40 images came 3 periods late; the next comes on time after a trigger its camera
+/// missed. It is "sooner" than those late ones, but it came 2 periods after the image before less the 3 they were late, not 1: a miss.
+TEST(TriggerMatch, a_miss_after_a_run_of_late_images_is_no_clock_set) {
+  TriggerMatch match = warmed();
+  for (std::uint64_t k = 40; k < 80; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k), 0, 3 * kPeriod).pulse, k);
+  const auto miss = image(match, 80, 81);
+  EXPECT_EQ(miss.said, Said::matched);
+  EXPECT_EQ(miss.pulse, 81U);
 }
 
 /// An image with no time of its camera's takes the count.

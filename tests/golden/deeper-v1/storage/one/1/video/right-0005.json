@@ -1,7 +1,7 @@
 {
  "format": "xeyes-video",
  "version": 0,
- "recording": "4c730c577f34afee",
+ "recording": "0f58e7ff5907d436",
  "file": "right-0005.ximg",
  "eye": "right",
  "number": 5,
@@ -33,7 +33,7 @@
   "blake3": "6aa4f4c1ead38854b0930a18fd8a46f200fc0d52a686b8020530b6bf74e446ee",
   "form": "xeyes-packed-video",
   "version": 1,
-  "checked_lab_ns": 1797818855772849000,
+  "checked_lab_ns": 1797820665807953000,
   "program": {
    "name": "wl-xeyes",
    "version": "0.0.1"

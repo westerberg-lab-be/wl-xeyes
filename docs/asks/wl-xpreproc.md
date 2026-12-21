@@ -232,8 +232,9 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
   periods}. It has one line for each run of such images in a row of one eye, so a clock that cannot be read costs one line. It marks images
   whose step from that eye's image before lies more than a quarter of a period from a whole number; images the clock puts past the count
   before this PC knows how soon that camera's images come (its first 32 images in a count, and again after a clock set or a long
-  silence); and an image after more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Its `why` is one of two: each
-  took its back end's step, or, after a long silence, the clock's place was taken because the two arrivals agreed with it. There is no
+  silence); and an image after more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Its `why` is one of three: each
+  took its back end's step; or, after a long silence, the whole periods between this PC's two arrivals were taken (which both eyes share,
+  so after a pause in both they stay on one trigger); or the clock's place, where the arrivals could not say, within 500 periods. There is no
   `absent` reason for it: `absent` keeps its one meaning.
 
 **2. The `camera_ns` check**
@@ -264,6 +265,6 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
   bench test. Your quarter period is the tracker's own tolerance for a step (`TriggerMatch::kWithin`, ours, an engineering default).
 
 **3. Bytes.** Two new events, `camera_clock_set` and `trigger_unsure`, which are lines in `events.jsonl`. No row, column or file changed. The
-meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers of
-less than 250 periods within a count is that many rows with `came` 0 in both eyes, not triggers sent. Both are in version 1. Each line of the
+meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers
+within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
 two events has its run's first image's `lab_ns` and its count's `run`.

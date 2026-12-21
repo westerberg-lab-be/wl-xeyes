@@ -236,9 +236,12 @@ struct ClockNotes {
         return {"camera_clock_set", "the camera's clock ran backward or stood still while its count rose"};
       case S::no_clock: return {"camera_clock_set", "the camera gave no time of its own with these images: each took its back end's count"};
       case S::unsure:
-        if (matched.by_arrival)
-          return {"trigger_unsure", "after more than 250 periods without an image the count disagreed with the camera's clock, and the time "
-                                    "between the two arrivals agreed with the clock: the clock's place was taken"};
+        if (matched.by == TriggerMatch::Long::arrivals)
+          return {"trigger_unsure", "after more than 250 periods without an image the count disagreed with the camera's clock: the whole "
+                                    "periods between this PC's two arrivals were taken, which the clock agreed with"};
+        if (matched.by == TriggerMatch::Long::clock)
+          return {"trigger_unsure", "after more than 250 periods without an image the count disagreed with the camera's clock, and the "
+                                    "arrivals could not say: the clock's place was taken, within 500 periods"};
         return {"trigger_unsure", "the camera's clock could not say which trigger these images are: each took its back end's count"};
       default: return {};
     }

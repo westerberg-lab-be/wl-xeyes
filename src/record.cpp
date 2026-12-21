@@ -1224,12 +1224,15 @@ struct Recorder::Work final : RowsTell {
     }
     return let_notes_go(false) || any;
   }
-  /// The notes held for a count the rows have now come to, or all of them.
+  /// The notes held for a count the rows have now come to, or held `kHeldNs` (a count the rows never come to: the pairing thread
+  /// numbered it otherwise, review New-3), or all of them. One let go for its age has the rows' run of that moment.
+  static constexpr std::int64_t kHeldNs = 2'000'000'000;
   bool let_notes_go(bool all) {
     std::size_t kept = 0;
     const std::size_t had = held_notes;
+    const std::int64_t now = clock.now();
     for (std::size_t k = 0; k < had; ++k) {
-      if (all || !rows.ahead_of(*held_back[k].start)) take(held_back[k]);
+      if (all || !rows.ahead_of(*held_back[k].start) || now - held_back[k].at_ns > kHeldNs) take(held_back[k]);
       else held_back[kept++] = held_back[k];
     }
     held_notes = kept;

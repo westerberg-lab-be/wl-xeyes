@@ -238,7 +238,7 @@ def test_a_clock_set_forward_on_a_camera_with_a_known_delay_is_its_clock_s_to_sa
 
 def test_a_camera_that_stopped_exposing_for_long_is_placed_by_its_clock_and_its_arrivals(tmp_path):
     """Review I1: the right camera sees none of triggers 400 to 699 (its trigger input failed, say) while its count rises by one.
-    301 periods by its clock, and the arrivals agree: the clock's place is taken, and said. The eyes stay on one trigger."""
+    301 periods by this PC's arrivals, and its clock agrees: that place is taken, and said. The eyes stay on one trigger."""
     session = triggered(tmp_path, missed={Eye.RIGHT: set(range(400, 700))})
     rows = session.rows
     assert rows.pulse.tolist() == list(range(1200))
@@ -248,9 +248,25 @@ def test_a_camera_that_stopped_exposing_for_long_is_placed_by_its_clock_and_its_
     unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
     assert unsure == [("right", 700, 1, 301.0)]
     (line,) = [e for e in session.events if e["event"] == "trigger_unsure"]
-    assert "the clock's place was taken" in line["why"]
+    assert "the whole periods between this PC's two arrivals were taken" in line["why"]
     # Review M3: it is timed when its image came, not when the camera's thread had last waited for one.
     assert abs(line["lab_ns"] - int(rows.lab_ns[700])) < 5_000_000
+
+
+def test_after_a_long_pause_in_both_eyes_they_stay_on_one_trigger(tmp_path):
+    """Review New-1, its probe E: the box stops for 5,500 periods (5.5 s at 1000/s) and both counts rise by one. The left camera's
+    clock runs 300 parts per million fast against this PC's and the right's 200 slow, 1.65 periods over and 1.1 under across it. Both
+    eyes are placed by this PC's two arrivals, which they share; before, the left took its count and the right its clock, 5,498 apart."""
+    pause = range(400, 5_900)
+    session = triggered(tmp_path, missed={eye: set(pause) for _, eye in EYES}, triggers=6_200,
+                        clock={Eye.LEFT: lambda t: round(t * MS * 300e-6), Eye.RIGHT: lambda t: -round(t * MS * 200e-6)})
+    rows = session.rows
+    seen = (rows.left_came == 1) & (rows.right_came == 1)
+    assert rows.pulse[seen].tolist() == [*range(400), *range(5_900, 6_200)] and ((rows.left_came == 1) == (rows.right_came == 1)).all()
+    assert (rows.left_frame[seen] == rows.right_frame[seen]).all()
+    unsure = [(e["eye"], e["pulse"], e["count"], e["why"]) for e in session.events if e["event"] == "trigger_unsure"]
+    assert sorted(unsure) == [(eye, 5_900, 1, "after more than 250 periods without an image the count disagreed with the camera's clock: "
+                               "the whole periods between this PC's two arrivals were taken, which the clock agreed with") for eye in ("left", "right")]
 
 
 def test_a_clock_note_is_timed_when_its_image_came(tmp_path):
