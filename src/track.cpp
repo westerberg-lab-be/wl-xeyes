@@ -23,6 +23,15 @@ constexpr std::size_t kOnTheWay = 64;                // the most images between 
 /// Two cameras on one trigger expose together, to within 5 us by the design (§3.3). Past this they do not.
 constexpr std::int64_t kTogetherNs = 20'000;
 
+/// **A trigger one camera missed at the start of a count** (XY-092): its count then starts a trigger later than the other's, and
+/// every row of that count pairs two exposures a trigger apart. Each camera's quickest image over the first `kFirstImages` of a
+/// count, from its exposure's start at its pulse's place to its arrival here, is that camera's way here plus where its count
+/// started. Two cameras with the same file have the same way here, so quickest times a whole number of periods apart, within
+/// `kWholeWithin` of one, are a count started on another trigger. Without the same file, or without a period, nothing is said.
+/// Ours: 32 images, as `TriggerMatch`'s floor; a quarter of a period, as its `kWithin`.
+constexpr std::uint32_t kFirstImages = 32;
+constexpr double kWholeWithin = 0.25;
+
 /// An image that came: what `pair` must know before it is measured, or if it never is.
 struct Came {
   ImageHeader header;
@@ -126,6 +135,9 @@ struct Tracker::Path {
       std::optional<CameraClock::Middle> middle;
     };
     std::array<Exposed, kOnTheWay> exposed{};
+    // And this count's quickest image, from its exposure's start at its pulse's place to its arrival, and of how many (XY-092).
+    std::int64_t quickest = 0;
+    std::uint32_t timed = 0;
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
@@ -171,6 +183,8 @@ struct Tracker::Path {
   std::optional<CameraClock::Middle> middle(std::uint64_t pulse, bool& together) noexcept;
   static constexpr std::int64_t kNotApart = -1;
   std::int64_t seen_apart = kNotApart;  // the sending thread's: how unsure the two times were at most, when seen apart
+  void time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept;
+  bool started_apart = false;  // the pairing thread's: this count's two cameras started on different triggers (XY-092)
   void new_run() noexcept;
   void told(const live::Sample& sample, std::int64_t now) noexcept;
 
@@ -533,6 +547,7 @@ void Tracker::Path::take(Side& side, const Came& came) noexcept {
   if (of != start) return;
   pairs.arrived(side.eye, came.header.pulse);
   side.exposed[came.header.pulse % side.exposed.size()] = {came.header.pulse, came.middle};
+  time_the_start(side, came.header, came.at_ns);
   if (in_step()) now_ns = std::max(now_ns, came.at_ns);
 }
 
@@ -570,7 +585,8 @@ void Tracker::Path::start_over(std::uint32_t to) noexcept {
   send(pairs.tick(now_ns));
   pairs = Pair();
   start = to;
-  for (Side& side : sides) side.exposed.fill({});
+  for (Side& side : sides) side.exposed.fill({}), side.timed = 0;
+  started_apart = false;
   new_run();
   new_runs.fetch_add(1, std::memory_order_relaxed);
 }
@@ -581,9 +597,27 @@ void Tracker::Path::new_run() noexcept {
   middles = sendings = Onward();
 }
 
+/// One more of this count's first images: once both cameras have `kFirstImages`, whether their counts started on one trigger.
+void Tracker::Path::time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept {
+  if (side.timed >= kFirstImages) return;
+  const double period = 1e9 / side.camera->facts().rate_hz;
+  const std::int64_t arrived = header.arrived_ns > 0 ? header.arrived_ns : at_ns;
+  const std::int64_t way = arrived - header.exposure_ns - std::llround(static_cast<double>(header.pulse) * period);
+  side.quickest = side.timed == 0 ? way : std::min(side.quickest, way);
+  if (++side.timed < kFirstImages || sides[0].timed < kFirstImages || sides[1].timed < kFirstImages) return;
+  if (!(sides[0].camera->facts() == sides[1].camera->facts()) || !(period > 0)) return;
+  const double periods = static_cast<double>(sides[1].quickest - sides[0].quickest) / period;
+  started_apart = std::round(periods) != 0 && std::abs(periods - std::round(periods)) <= kWholeWithin;
+}
+
 /// The middle of that pulse's exposure, ours, by the camera that knows it better. Nothing if neither does, or if they
 /// put one exposure at two times: then the two eyes are not `together` either.
 std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bool& together) noexcept {
+  if (started_apart) {  // one pulse's number, two triggers: neither camera's time is that pulse's
+    apart.fetch_add(1, std::memory_order_relaxed);
+    together = false;
+    return std::nullopt;
+  }
   std::optional<CameraClock::Middle> best;
   for (const Side& side : sides) {
     const Side::Exposed& exposed = side.exposed[pulse % side.exposed.size()];

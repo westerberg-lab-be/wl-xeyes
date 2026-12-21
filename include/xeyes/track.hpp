@@ -96,7 +96,7 @@ class Tracker {
     std::uint64_t new_runs = 0;  ///< times the pulse count started over
     std::uint64_t new_times = 0;  ///< times the rig's clock turned out to be another: a new run as well
     std::uint64_t untrusted = 0;  ///< samples sent whose time is no promise
-    std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong
+    std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong, or a count started on different triggers
     std::uint64_t without_sample = 0;  ///< pulses that had none, as the samples' `gap` says
     Now now;
   };

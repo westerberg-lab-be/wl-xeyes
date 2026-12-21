@@ -39,3 +39,11 @@ and that disc with a glint of its own as bright as P1, there from the fifth. "Ri
 Every picture right also had P1. The corner and the band are found because several dark places are tried, the disc because
 the one with P1 beside it is taken, and the lit disc because the pupil is looked for near where it last was first
 (`tests/test_finder.py::test_a_dark_place_beside_the_eye_does_not_take_the_pupil`, each broken in turn).
+
+## G2, a first trigger one camera missed (XY-092)
+
+Not a quantity but a yes or no, from `tests/cpp/track_time_test.cpp` (two simulated cameras with the same file, no
+`image_delay_ms`, 200 pictures a second for 1 s, in step). Before: with the right camera's count started 1 or 2 triggers
+late, no sample was marked apart, and every row paired two exposures 5 or 10 ms apart. After: from the 32nd picture of the
+count on, every sample has flag bit 0 off and is counted apart (`cameras_apart`); with none missed, none is. A camera 1 ms
+slower than the other is not apart; one a whole period slower is, since no arrival can tell that from a missed trigger.
