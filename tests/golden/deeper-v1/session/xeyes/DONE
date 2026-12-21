@@ -1,10 +1,10 @@
 schema_version: 1
 system: xeyes
-transfer_finished_at: 2026-12-21T02:37:45.819793+00:00
+transfer_finished_at: 2026-12-21T03:09:39.816411+00:00
 files:
 - path: "1/events.jsonl"
-  bytes: 926
-  blake3: "b928cd61a98fa45b3fb48927948c303bb2aeb12d60d27f7e8464675cf2fb537b"
+  bytes: 928
+  blake3: "0df03377194bff330f308edfce65c6995b7fae8dc12feb64aa629f54db4551fc"
 - path: "1/exchanges.bin"
   bytes: 0
   blake3: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
@@ -13,10 +13,10 @@ files:
   blake3: "b79e1bf66eff64fa83f68dee6c45143dde952d8db4af25a0b037f4f13b13c050"
 - path: "1/live.json"
   bytes: 28628
-  blake3: "0c234e5eb7b998a47b314338f6923407eeba9e25407dba1a6111d6f7bbb345d2"
+  blake3: "4b7c5ee3686a4a6af30f82c03c6bfc17d41f523fe74033d28bb3ff4665772464"
 - path: "1/settings.jsonl"
   bytes: 0
   blake3: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
 - path: "recordings.json"
   bytes: 2949
-  blake3: "1fa635d8969049d75f5835cfc9364b83ea838815210bcdeda3fabc8fd7a21c99"
+  blake3: "12c6d95079a18ee8709330a4a8be4491a8ba5f587392fe195c47065bec0ccd17"

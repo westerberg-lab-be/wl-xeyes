@@ -198,6 +198,50 @@ TEST(TriggerMatch, after_a_long_pause_in_both_eyes_they_come_to_one_trigger) {
   EXPECT_EQ(image(left, 41, 39 + 5'501, offset(300)).pulse, image(right, 41, 39 + 5'501, offset(-200)).pulse);
 }
 
+/// Review 2, (b): the same pause, with one eye's boundary image late. The right camera's last image before it came a whole period late,
+/// which is known and taken out; or its first after it came 0.6 of a period late, which only adds. Both eyes come to one trigger.
+TEST(TriggerMatch, after_a_long_pause_an_eye_whose_boundary_image_came_late_comes_to_the_same_trigger) {
+  const auto offset = [](double ppm) { return static_cast<std::int64_t>(5'500 * kPeriod * ppm * 1e-6); };
+  for (const auto& [before, after] : {std::pair{kPeriod, std::int64_t{0}}, std::pair{std::int64_t{0}, kPeriod * 6 / 10}}) {
+    TriggerMatch left = warmed(), right = warmed();
+    image(left, 40, 40), image(right, 40, 40, 0, before);
+    const auto l = image(left, 41, 40 + 5'500, offset(300)), r = image(right, 41, 40 + 5'500, offset(-200), after);
+    EXPECT_EQ(l.pulse, 40U + 5'500) << before << " " << after;
+    EXPECT_EQ(r.pulse, 40U + 5'500) << before << " " << after;
+    EXPECT_EQ(r.by, TriggerMatch::Long::arrivals) << before << " " << after;
+  }
+}
+
+/// What still splits the eyes after a pause: the first image after it 0.8 of a period late is placed a trigger late, by this PC's
+/// arrivals, as the other eye's is not. 32 images later its lateness is known, and it is said at that image's pulse.
+TEST(TriggerMatch, an_image_after_a_pause_too_late_to_place_is_said_once_its_lateness_is_known) {
+  TriggerMatch match = warmed();
+  const auto boundary = image(match, 40, 39 + 5'500, 0, kPeriod * 8 / 10);
+  EXPECT_EQ(boundary.pulse, 39U + 5'501) << "a trigger late";
+  std::uint64_t told = 0;
+  double late = 0;
+  for (std::uint64_t k = 1; k <= 40; ++k) {
+    const auto out = image(match, 40 + k, 39 + 5'500 + static_cast<double>(k));
+    if (out.late_pulse != 0) told = out.late_pulse, late = out.late_periods;
+  }
+  EXPECT_EQ(told, 39U + 5'501);
+  EXPECT_NEAR(late, 0.8, 0.01);
+  TriggerMatch on_time = warmed();
+  image(on_time, 40, 39 + 5'500, 0, kPeriod * 3 / 10);
+  for (std::uint64_t k = 1; k <= 40; ++k) ASSERT_EQ(image(on_time, 40 + k, 39 + 5'500 + static_cast<double>(k)).late_pulse, 0U) << "0.3: placed right";
+}
+
+/// Review 2, (c): the image before a clock set forward by 2 periods came a period late. Taking its lateness out, this one came one
+/// period after it, as the count rose: a clock set, not two missed triggers.
+TEST(TriggerMatch, a_clock_set_forward_after_a_late_image_is_still_a_clock_set) {
+  TriggerMatch match = warmed();
+  EXPECT_EQ(image(match, 40, 40, 0, kPeriod).pulse, 40U);
+  const auto step = image(match, 41, 41, 2 * kPeriod);
+  EXPECT_EQ(step.said, Said::clock_set);
+  EXPECT_EQ(step.set, Set::forward);
+  EXPECT_EQ(step.pulse, 41U);
+}
+
 /// Without this PC's arrivals, the clock places a long silence while its drift cannot reach a quarter of a period, 500 periods at
 /// 500 parts per million; past that, both eyes take the count.
 TEST(TriggerMatch, without_arrivals_a_long_pause_is_the_clock_s_to_500_periods_then_the_count_s) {

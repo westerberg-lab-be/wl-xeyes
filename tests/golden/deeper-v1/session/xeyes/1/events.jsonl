@@ -1,9 +1,9 @@
-{"lab_ns":1800000000373499840,"run":0,"pulse":0,"event":"opened","video":"condensed","hours_left":{"full":56067218.380584,"condensed":59860030.390180305}}
-{"lab_ns":1800000000381499840,"run":0,"pulse":0,"event":"lab_clock","state":"unknown","offset_ns":null,"error_ns":null,"most_ns":null}
-{"lab_ns":1800000000392499840,"run":1,"pulse":0,"event":"run","why":"the recording began"}
-{"lab_ns":1800000000379499840,"run":1,"pulse":60,"event":"patches_stopped","why":"a test","from_row":61}
+{"lab_ns":1800000000347499840,"run":0,"pulse":0,"event":"opened","video":"condensed","hours_left":{"full":56067218.38058483,"condensed":59860030.390181184}}
+{"lab_ns":1800000000356499840,"run":0,"pulse":0,"event":"lab_clock","state":"unknown","offset_ns":null,"error_ns":null,"most_ns":null}
+{"lab_ns":1800000000364499840,"run":1,"pulse":0,"event":"run","why":"the recording began"}
+{"lab_ns":1800000000379499840,"run":1,"pulse":33,"event":"patches_stopped","why":"a test","from_row":33}
 {"lab_ns":1800000000500499840,"run":1,"pulse":170,"event":"audit","restarts":0,"pulses":100}
 {"lab_ns":1800000001000499840,"run":1,"pulse":670,"event":"audit","restarts":0,"pulses":100}
 {"lab_ns":1800000001500499840,"run":1,"pulse":1170,"event":"audit","restarts":0,"pulses":100}
-{"lab_ns":1800000001829499840,"run":1,"pulse":1499,"event":"session_over","who":"console"}
+{"lab_ns":1800000001829499840,"run":1,"pulse":1482,"event":"session_over","who":"console"}
 {"lab_ns":1800000001829499840,"run":1,"pulse":1499,"event":"closed"}

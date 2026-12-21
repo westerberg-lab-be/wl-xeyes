@@ -137,19 +137,21 @@ def test_every_image_has_its_row(tmp_path):
     assert session.check() == []
 
 
-def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200, count=None):
+def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200, count=None, late=None):
     """Two cameras on one trigger, played by `xeyes-track`: `missed[eye]`, the triggers that camera did not see, so its back end
     counted no image for them; `clock[eye](t)`, ns added to that camera's clock at trigger t; `count(k)`, the back end's count of its
-    k-th image (k by default). Every image arrives at once after its exposure, and is played when it arrived. A file's camera has an
+    k-th image (k by default); `late[eye]`, {trigger: ns} an image of that camera arrived late. Every other image arrives at once after
+    its exposure, and each is played when it arrived. A file's camera has an
     `image_delay` of 0 (`xeyes-track`), so `CameraClock` knows its clock from half a second on; before that, the tracker is as it is
     with a camera whose delay nobody measured. Rows by `files`."""
     period = 1_000_000_000 // rate
     for name, eye in EYES:
         seen = [t for t in range(triggers) if t not in (missed or {}).get(eye, ())]
         shift = (clock or {}).get(eye, lambda t: 0)
+        lateness = (late or {}).get(eye, {})
         rawvideo.write(folder / f"{name}.ximg", (
             Record(eye, Barcode.LOW, 50 + k, count(k) if count else k, t * period + shift(t) + 1, 950_000, 64, 64,
-                   sessions.START_NS + t * period, bytes(4096))
+                   sessions.START_NS + t * period + lateness.get(t, 0), bytes(4096))
             for k, t in enumerate(seen)))
     sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(rate)))
     record(folder, "one")
@@ -267,6 +269,32 @@ def test_after_a_long_pause_in_both_eyes_they_stay_on_one_trigger(tmp_path):
     unsure = [(e["eye"], e["pulse"], e["count"], e["why"]) for e in session.events if e["event"] == "trigger_unsure"]
     assert sorted(unsure) == [(eye, 5_900, 1, "after more than 250 periods without an image the count disagreed with the camera's clock: "
                                "the whole periods between this PC's two arrivals were taken, which the clock agreed with") for eye in ("left", "right")]
+
+
+def test_after_a_long_pause_an_eye_placed_a_trigger_late_is_said(tmp_path):
+    """Review 2, (b): the same pause, and the right camera's first image after it came 0.8 of a period late, too late to place: that
+    eye stands a trigger late for the rest of the count, which no rule here can see at the time. Once 32 images have come after it
+    its lateness is known, and a `trigger_unsure` says so at that image's pulse. One 0.6 late is placed right, and said, since it may
+    not be (the window ends at 0.75 less what the image before's lateness could not be told to); one 0.3 late is placed right, unsaid."""
+    pause = range(400, 5_900)
+    for lateness, split in ((800_000, True), (600_000, False), (300_000, False)):
+        folder = tmp_path / str(lateness)
+        folder.mkdir()
+        session = triggered(folder, missed={eye: set(pause) for _, eye in EYES}, triggers=6_200, late={Eye.RIGHT: {5_900: lateness}})
+        rows = session.rows
+        seen = (rows.left_came == 1) & (rows.right_came == 1)
+        after = seen & (rows.pulse >= 5_900)
+        assert (rows.left_frame[seen & (rows.pulse < 400)] == rows.right_frame[seen & (rows.pulse < 400)]).all()
+        assert (rows.left_frame[after].astype(int) - rows.right_frame[after].astype(int) == (1 if split else 0)).all()
+        late = [(e["eye"], e["pulse"], round(e["value"], 1)) for e in session.events
+                if e["event"] == "trigger_unsure" and e["why"].startswith("the first image after more than 250 periods")]
+        if split:
+            at = rows[rows.pulse == 5_900]
+            assert (at["left_came"].tolist(), at["right_came"].tolist()) == ([1], [0]), "the right a trigger late"
+            assert late == [("right", 5_901, 0.8)]
+        else:
+            assert rows.pulse[seen].tolist() == [*range(400), *range(5_900, 6_200)]
+            assert late == ([("right", 5_900, 0.6)] if lateness == 600_000 else [])
 
 
 def test_a_clock_note_is_timed_when_its_image_came(tmp_path):

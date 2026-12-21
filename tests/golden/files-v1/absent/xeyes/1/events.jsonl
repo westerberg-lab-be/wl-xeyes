@@ -6,9 +6,9 @@
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5001,"right_from":5001}
 {"lab_ns":1797000000040000000,"run":1,"pulse":5020,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":21}
-{"lab_ns":1797000000106000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
-{"lab_ns":1797000012012000000,"run":1015568748,"pulse":5499,"event":"absent","first":5500,"last":10999}
-{"lab_ns":1797000012000000000,"run":1015568748,"pulse":11000,"event":"camera_clock_set","eye":"left","why":"no image for more than 2 s by the camera's clock: its rate to this PC's is learned again"}
+{"lab_ns":1797000000104000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
+{"lab_ns":1797000012002000000,"run":1015568748,"pulse":5499,"event":"absent","first":5500,"last":10999}
 {"lab_ns":1797000012000000000,"run":1015568748,"pulse":11000,"event":"camera_clock_set","eye":"right","why":"no image for more than 2 s by the camera's clock: its rate to this PC's is learned again"}
-{"lab_ns":1797000012014000000,"run":1015568748,"pulse":11005,"event":"eye_box","pulses":500,"left_exposures":500,"right_exposures":500,"mismatches":0}
+{"lab_ns":1797000012000000000,"run":1015568748,"pulse":11000,"event":"camera_clock_set","eye":"left","why":"no image for more than 2 s by the camera's clock: its rate to this PC's is learned again"}
+{"lab_ns":1797000012002000000,"run":1015568748,"pulse":11000,"event":"eye_box","pulses":500,"left_exposures":500,"right_exposures":500,"mismatches":0}
 {"lab_ns":1797000012998000000,"run":1015568748,"pulse":11499,"event":"closed"}

@@ -53,6 +53,11 @@ class TriggerMatch {
     Set set = Set::none;
     /// More than `kMostPeriods` since the image before, and the count disagreed with the clock: what placed this `unsure` image.
     Long by = Long::count;
+    /// The first image after a silence that this PC's arrivals placed came half a period or more later than the camera's quickest
+    /// since: at that pulse, `late_periods` late, its place may be a trigger late, and this count's after it with it. Known once 32
+    /// images have come since; 0 otherwise.
+    std::uint64_t late_pulse = 0;
+    double late_periods = 0;
   };
 
   explicit TriggerMatch(double rate_hz) noexcept : period_ns_(rate_hz > 0 ? 1e9 / rate_hz : 0) {}
@@ -61,6 +66,7 @@ class TriggerMatch {
   void start_over() noexcept {
     last_.reset();
     floor_.reset();
+    watch_.reset();
   }
 
   /// The back end's count went from `was` down to `is`: the modulus it wrapped at, where it went round a counter of 16 or 32 bits
@@ -111,19 +117,27 @@ class TriggerMatch {
         } else {
           // The count and the clock disagree after a long silence: the count may be off by the whole silence, and the clock by its
           // drift. Both eyes must come to one answer, and each camera's clock drifts its own way, so the trigger is the whole number
-          // of periods between this PC's two arrivals, which both eyes share, where that is near a whole number and the clock agrees
-          // within its drift. Else the clock alone, while its drift cannot reach a quarter of a period; else the count.
-          const double came = arrived_ns != 0 && last_->arrived_ns != 0 ? static_cast<double>(arrived_ns - last_->arrived_ns) / period_ns_ : -1;
-          const double a = std::round(came), k = std::round(x);
-          if (a >= 1 && std::abs(came - a) <= kWithin && std::abs(a - x) <= kWithin + x * kFastest)
-            out.pulse = last_->pulse + static_cast<std::uint64_t>(a), out.by = Long::arrivals;
+          // of periods between this PC's two arrivals, which both eyes share, where the clock agrees with it within its drift. The
+          // image before's lateness is known and taken out; this one's is not, and lateness only adds, so the window is one-sided:
+          // up to three quarters of a period late, an eye comes to the other's answer (review 2, (b)). Else the clock alone, while its
+          // drift cannot reach a quarter of a period; else the count.
+          const double came = arrival_periods(arrived_ns);
+          const double a = std::round(came - kWithin), k = std::round(x);
+          if (a >= 1 && std::abs(a - x) <= kWithin + x * kFastest)
+            out.pulse = last_->pulse + static_cast<std::uint64_t>(a), out.by = Long::arrivals, watch_ = Watch{out.pulse, arrived_ns - camera_ns};
           else if (x * kFastest <= kWithin && std::abs(x - k) <= kWithin + x * kFastest)
             out.pulse = last_->pulse + static_cast<std::uint64_t>(k), out.by = Long::clock;
         }
       }
     }
     if (out.said == Said::clock_set || long_gap) floor_.reset();
+    if (out.said == Said::clock_set) watch_.reset();  // its clock moved: that image's lateness can no longer be measured
     if (out.said != Said::unsure || long_gap) lag(camera_ns, arrived_ns);
+    if (watch_ && floor_.known() && !(long_gap && out.by == Long::arrivals)) {
+      const double late = static_cast<double>(watch_->lag - floor_.least()) / period_ns_;
+      if (late >= 0.5) out.late_pulse = watch_->pulse, out.late_periods = late;
+      watch_.reset();
+    }
     last_ = Last{count, camera_ns, arrived_ns, out.pulse, false, out.said == Said::matched || out.said == Said::first};
     return out;
   }
@@ -166,9 +180,17 @@ class TriggerMatch {
   /// This image came `counted` periods after the image before, within half a period, as one does whose clock moved and whose
   /// trigger did not. After a real miss it comes `k` periods after; after a miss that follows a run of late images, sooner than that,
   /// and so "sooner" than the floor those late images raised, but not `counted` periods after (review New-2).
+  /// The image before's lateness is taken out, so a step after a late image is still one (review 2, (c)).
   bool came_after(std::int64_t arrived_ns, std::uint64_t counted) const noexcept {
-    if (arrived_ns == 0 || last_->arrived_ns == 0) return false;
-    return std::abs(static_cast<double>(arrived_ns - last_->arrived_ns) / period_ns_ - static_cast<double>(counted)) < 0.5;
+    const double came = arrival_periods(arrived_ns);
+    return came >= 0 && std::abs(came - static_cast<double>(counted)) < 0.5;
+  }
+  /// The periods from the image before's arrival to this one's, as if the one before had come as soon after its exposure as the
+  /// camera's quickest recent image: its lateness, known, is taken out. -1: not known.
+  double arrival_periods(std::int64_t arrived_ns) const noexcept {
+    if (arrived_ns == 0 || last_->arrived_ns == 0) return -1;
+    const std::int64_t late = floor_.known() ? std::max<std::int64_t>(0, last_->arrived_ns - last_->camera_ns - floor_.least()) : 0;
+    return static_cast<double>(arrived_ns - last_->arrived_ns + late) / period_ns_;
   }
   /// This image came half a period or more sooner after its exposure than any of the camera's recent ones.
   bool sooner(std::int64_t camera_ns, std::int64_t arrived_ns) const noexcept {
@@ -176,9 +198,14 @@ class TriggerMatch {
            static_cast<double>(arrived_ns - camera_ns) < static_cast<double>(floor_.least()) - period_ns_ / 2;
   }
 
+  struct Watch {
+    std::uint64_t pulse = 0;
+    std::int64_t lag = 0;
+  };
   const double period_ns_;
   std::optional<Last> last_;
   Floor floor_;
+  std::optional<Watch> watch_;  // the first image after a silence that the arrivals placed, until its lateness can be told
 };
 
 }  // namespace xeyes

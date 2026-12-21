@@ -336,6 +336,12 @@ void Tracker::Path::receive(Side& side) noexcept {
           to->event({.event = "camera_clock_set", .why = "no image for more than 2 s by the camera's clock: its rate to this PC's is learned again",
                      .eye = side.eye, .pulse = pulse, .at_ns = now, .start = of});
       }
+      if (matched.late_pulse != 0) {  // once a silence at most: no run to wait for
+        if (Recorder* const to = recorder(recording))
+          to->event({.event = "trigger_unsure", .why = "the first image after more than 250 periods without one came half a period or more "
+                                                      "later than this camera's quickest since: it, and this count's images after it, may stand a trigger late",
+                     .value = matched.late_periods, .eye = side.eye, .pulse = matched.late_pulse, .count = 1, .at_ns = now, .start = of});
+      }
       const auto said = ClockNotes::of(forgot, matched);
       if (notes.count > 0 && !notes.same(said, recording)) notes.tell(recorder(notes.recording), side.eye);
       if (!said.first.empty()) notes.take(said, matched, recording, now, of);
