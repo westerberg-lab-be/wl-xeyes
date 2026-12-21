@@ -44,13 +44,14 @@ void Judge::Ring::drop_first() noexcept {
 
 Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 / rate_hz) {
   if (!(rate_hz >= 1 && rate_hz <= 10'000)) throw std::invalid_argument("1 to 10000 pictures a second");
-  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
+  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_narrowest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
                              limits.p4_from_p1_mm, limits.p1_widest_mm, limits.p1_worst_misfit, limits.speed_mm_per_ms,
                              limits.lid_drop, limits.lid_drop_ms, limits.covered, limits.blink_ends_ms,
                              limits.blink_longest_ms})
     if (!(limit > 0 && std::isfinite(limit))) throw std::invalid_argument("every limit is above 0");
   if (limits.lid_drop >= 1 || limits.covered >= 1)
     throw std::invalid_argument("lid_drop and covered are parts, under 1");
+  if (limits.p4_narrowest_mm >= limits.p4_widest_mm) throw std::invalid_argument("p4_narrowest_mm is under p4_widest_mm");
   if (limits.lid_drop_ms > kUsualMs) throw std::invalid_argument("lid_drop_ms is at most 1000");
   const auto room = [&](Ring& ring, double long_ms, std::size_t more) {
     ring.value.resize(std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(long_ms / ms_))) + more);
@@ -156,7 +157,8 @@ bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64
 
 bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {
   return std::isfinite(found.p4[0]) && found.p4_height >= limits_.p4_min_snr * found.noise_dn &&
-         found.p4_sigma_px * mm <= limits_.p4_widest_mm && found.p4_misfit <= limits_.p4_worst_misfit &&
+         limits_.p4_narrowest_mm <= found.p4_sigma_px * mm && found.p4_sigma_px * mm <= limits_.p4_widest_mm &&
+         found.p4_misfit <= limits_.p4_worst_misfit &&
          std::hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits_.p4_from_p1_mm &&
          (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);
 }

@@ -271,7 +271,7 @@ The patch size and the limits in §4.4 come from the spike's synthetic eyes (§7
 
 Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late, not believable, no image**. Losing one eye never loses the other.
 - **Blink:** the image says so: lid opening shrinks, or the pupil is covered from above, within a few images. Not "P4 is gone". Live, the mark starts at the first sign; it cannot know the 50 ms before. The file adds exact marks 50 ms before and 80 ms after (wl-xpreproc's rule).
-- **P4 lost:** too dim, too wide, poorly fitted, too near the pupil's edge (start: 0.15 mm) or within 0.4 mm of P1. Distances are in mm at the eye, so they hold for both cameras.
+- **P4 lost:** too dim, too wide, narrower than any P4 can be (a hot pixel or a speck of noise; start: 0.015 mm, XY-090), poorly fitted, too near the pupil's edge (start: 0.15 mm) or within 0.4 mm of P1. Distances are in mm at the eye, so they hold for both cameras.
 - **Not believable:** P1 − P4 moving faster than an eye can (start: 0.12 mm/ms, about 1000°/s, ARITHMETIC). wl-xeyes has no map, so wl-xcon adds the test in degrees: off the screen by more than 2°. Both are wl-xpreproc's placeholder limits.
 - A refused position is never sent as a position. The file keeps it, marked.
 

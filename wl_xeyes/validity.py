@@ -29,6 +29,12 @@ class Limits:
     #: P4 is lost if it is dimmer than this many noises, wider or worse fitted than this,
     p4_min_snr: float = 8.0
     p4_widest_mm: float = 0.060
+    #: or narrower than any P4 can be (XY-090). P4 is the lamp's image through the eye, no narrower than the die's own
+    #: image: a 1 mm die behind a 60 mm lens (the design, §3.2) is 16.7 mrad, and the traced eye of `reach` puts P4 3.4 to
+    #: 3.8 mm a radian, so 57 to 63 um across, which the bell fits at 0.0167 mm or wider at 30 um a pixel and wider still
+    #: at finer pixels. A single bright pixel is fitted at the fit's narrowest, 0.4 times `spot_sigma_mm`: 0.014 mm. The
+    #: limit lies between (`docs/measurements/simulation/2026-12-21-comparison-fixes.md`).
+    p4_narrowest_mm: float = 0.015
     p4_worst_misfit: float = 3.0
     #: this near the pupil's edge, or this near P1.
     p4_edge_mm: float = 0.15
@@ -54,6 +60,8 @@ class Limits:
             raise ValueError("every limit is above 0")
         if self.lid_drop >= 1 or self.covered >= 1:
             raise ValueError("lid_drop and covered are parts, under 1")
+        if self.p4_narrowest_mm >= self.p4_widest_mm:
+            raise ValueError("p4_narrowest_mm is under p4_widest_mm")
         if self.lid_drop_ms > USUAL_MS:
             raise ValueError("lid_drop_ms is at most 1000")
 
@@ -165,7 +173,7 @@ class Judge:
         return (
             math.isfinite(found.p4[0])
             and found.p4_height >= limits.p4_min_snr * found.noise_dn
-            and found.p4_sigma_px * mm <= limits.p4_widest_mm
+            and limits.p4_narrowest_mm <= found.p4_sigma_px * mm <= limits.p4_widest_mm
             and found.p4_misfit <= limits.p4_worst_misfit
             and math.hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits.p4_from_p1_mm
             and (not has_pupil or _inside(found, found.p4) * mm >= limits.p4_edge_mm)

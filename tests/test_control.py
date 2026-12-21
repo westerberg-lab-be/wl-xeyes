@@ -45,7 +45,7 @@ def test_the_console_learns_what_there_is(running):
     assert facts["speeds_hz"] == [500, 1000]
     assert facts["lamp"] == {"levels_w_m2": LEVELS, "absent": ""}
     assert facts["motors"]["absent"] == "no motors"
-    assert len(facts["settings"]) == 27
+    assert len(facts["settings"]) == 28
     for one in facts["settings"]:
         usual = one["usual"] if isinstance(one["usual"], list) else [one["usual"]]
         assert len(usual) == one["numbers"] and all(one["low"] <= value <= one["high"] for value in usual)
@@ -56,7 +56,7 @@ def test_the_console_learns_what_there_is(running):
     state = running.state()
     assert state["running"] == "running" and state["rate_hz"] == 500 and state["settings"]["number"] == 14
     assert state["warn"] == {"lamp_dim_band": 0.05}
-    assert state["settings"]["left"] == state["settings"]["right"] and len(state["settings"]["left"]) == 27
+    assert state["settings"]["left"] == state["settings"]["right"] and len(state["settings"]["left"]) == 28
     assert state["clock"]["trusted"] is False and any("clock is not asked for" in w for w in state["warnings"])
     assert state["recording"] is None
 

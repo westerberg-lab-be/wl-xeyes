@@ -19,6 +19,7 @@ namespace xeyes {
 struct Limits {
   double p4_min_snr = 8.0;
   double p4_widest_mm = 0.060;
+  double p4_narrowest_mm = 0.015;  ///< narrower than any P4 can be: a hot pixel or a noise spike (XY-090)
   double p4_worst_misfit = 3.0;
   double p4_edge_mm = 0.15;
   double p4_from_p1_mm = 0.40;

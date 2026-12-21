@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""The behavioral comparison's four finder cases, measured on simulated eyes by the numpy finder and judge.
+
+    python tools/measure_comparison.py [--only c2,a1,b2,d1] [--out FILE.json]
+
+Each case is drawn the same way every time (fixed seeds), so the same code gives the same numbers on any machine. Run it
+on the code before a fix and after it: the record `docs/measurements/simulation/2026-12-21-comparison-fixes.md` holds
+both. **Simulated eyes only: no number here is a measurement of a rig.** The numpy finder is the judge; the C++ one is
+held to it picture by picture by `tests/test_agreement.py`.
+
+- **c2** (XY-090): P4 missing (or 4 noises, too dim), one bright pixel 5 to 100 noises high, 0.1 to 0.25 mm from where P4
+  should be. How often fine is good, which it never should be; and, beside it, how often a real P4 is still good.
+- **a1** (XY-091): a dark place beside the eye: a black corner of the image 4.2 mm square (an occluder), a black band
+  over the lower part of it, and a disc as dark as the pupil and as large as one, 1 mm beyond its edge. The eye drifts and jumps; how many images give the pupil where it is, elsewhere, or not at all.
+- **b2** (XY-037): P1 as the lamp die's image, a square 68 um wide (16.7 mrad, design §3.2, at the traced cornea's 4.07
+  mm a radian), blurred and saturated, moved across a pixel in steps of 0.05: the worst mean error over 20 places, in px
+  and in arcmin of P1 - P4 for the simulated person (0.144 mm a degree).
+- **d1** (XY-020): the upper lid resting over 30, 35 and 40% of the pupil's edge, P1 and P4 in plain view below it, for
+  a second at 1000/s. How much of the fine signal is kept, and how far off it is.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from wl_xeyes import cameras, finder, simeyes, validity
+from wl_xeyes.live import Mark
+from wl_xeyes.simeyes import Eye, State
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = cameras.load(ROOT / "cameras" / "example.toml")
+UM = EXAMPLE.um_per_px
+ARCMIN_PER_PX = UM / 1000 / Eye().gain_mm_per_deg * 60
+
+
+def camera(width: int, height: int):
+    return replace(EXAMPLE, width_px=width, height_px=height)
+
+
+def judged(pictures, rate_hz: float = 1000.0, alone: bool = False):
+    """Found and judged, in order, as one eye's; `alone`, each as the first ever seen."""
+    judge, before, out = validity.Judge(validity.Limits(), rate_hz), None, []
+    for pulse, picture in enumerate(pictures):
+        if alone:
+            judge, before = validity.Judge(validity.Limits(), rate_hz), None
+        before = finder.find(picture, UM, finder.Settings(), before)
+        out.append((before, judge.judge(before, UM, pulse)))
+    return out
+
+
+# ------------------------------------------------------------------------------------- c2
+
+
+def c2(n: int = 300) -> dict:
+    rng = np.random.default_rng(90)
+    cam, eye = camera(220, 220), Eye()
+    noise_dn = simeyes.pupil_noise_e(cam, eye) * cam.dn_per_e
+    near, far = (mm * 1000 / UM for mm in (0.1, 0.25))
+    pictures = []
+    for k in range(n):
+        state = State(*rng.uniform(-3, 3, 2), pupil_mm=4.0, lid_upper_mm=5.0, lid_lower_mm=-5.0, p4_snr=(0.0, 4.0)[k % 2])
+        picture, truth = simeyes.render(cam, eye, state, rng)
+        out, turn = rng.uniform(near, far), rng.uniform(0, 2 * math.pi)
+        x, y = round(truth.p4[0] + out * math.cos(turn)), round(truth.p4[1] + out * math.sin(turn))
+        picture[y, x] = min(255, int(picture[y, x]) + round(rng.uniform(5, 100) * noise_dn))
+        pictures.append(picture)
+    spikes = judged(pictures, alone=True)
+    real = {}
+    for snr in (8.0, 10.0, 24.0, 45.0):
+        shots = [simeyes.render(cam, eye, State(*rng.uniform(-3, 3, 2), pupil_mm=4.0, lid_upper_mm=5.0, lid_lower_mm=-5.0,
+                                                 p4_snr=snr), rng)[0] for _ in range(n // 3)]
+        real[f"{snr:g}"] = sum(e.fine_mark == Mark.GOOD for _, e in judged(shots, alone=True)) / len(shots)
+    return {"spike_images": n, "spike_fine_good": sum(e.fine_mark == Mark.GOOD for _, e in spikes),
+            "real_p4_fine_good_share_by_snr": real}
+
+
+# ------------------------------------------------------------------------------------- a1
+
+
+def _darken(light: np.ndarray, where: np.ndarray, level_e: float) -> np.ndarray:
+    out = light.copy()
+    out[where] = level_e
+    return out
+
+
+def a1(frames: int = 60) -> dict:
+    cam, eye = camera(400, 340), Eye()
+    y, x = np.mgrid[0 : cam.height_px, 0 : cam.width_px]
+    px = 1000 / UM
+    results = {}
+    for name, level_e in (("corner", 0.0), ("band", 0.0), ("disc", eye.pupil_level_e)):
+        rng = np.random.default_rng(91)
+        right = right_of = wrong = lost = 0
+        before = None
+        judge = validity.Judge(validity.Limits(), 1000.0)
+        for k in range(frames):
+            az = -2.0 + 4.0 * k / frames + (1.5 if k >= frames // 2 else 0.0)  # a drift, then a jump of 1.5 degrees
+            state = State(az, 0.5, pupil_mm=5.0, lid_upper_mm=3.6, lid_lower_mm=-4.0)
+            truth = simeyes.truth(cam, eye, state)
+            if name == "corner":
+                where = (x > cam.width_px - 4.2 * px) & (y < 4.2 * px)
+            elif name == "band":
+                where = y > truth.pupil[1] + 4.0 * px
+            else:
+                where = np.hypot(x - (truth.pupil[0] + (2.5 + 1.0 + 1.5) * px), y - truth.pupil[1]) < 1.5 * px
+            picture = simeyes.expose(cam, _darken(simeyes.light(cam, eye, state), where, level_e), rng)
+            before = finder.find(picture, UM, finder.Settings(), before)
+            judge.judge(before, UM, k)
+            if not math.isfinite(before.pupil[0]):
+                lost += 1
+            elif math.hypot(before.pupil[0] - truth.pupil[0], before.pupil[1] - truth.pupil[1]) <= 1.0:
+                right += 1
+                right_of += math.isfinite(before.p1[0])
+            else:
+                wrong += 1
+        results[name] = {"images": frames, "pupil_right": right, "pupil_right_with_p1": right_of, "pupil_elsewhere": wrong,
+                         "pupil_lost": lost}
+    return results
+
+
+# ------------------------------------------------------------------------------------- b2
+
+
+def _square_axis(center: float, side_px: float, blur_px: float, size: int) -> np.ndarray:
+    """A square's side, blurred by a bell, averaged over each pixel: per axis, exactly."""
+    from math import erf, exp, pi, sqrt
+
+    def integral(t):  # of the bell's cumulative, from far left to t
+        z = t / blur_px
+        return blur_px * (z * 0.5 * (1 + erf(z / sqrt(2))) + exp(-z * z / 2) / sqrt(2 * pi))
+
+    out = np.empty(size)
+    for k in range(size):
+        a, b = k - 0.5 - center, k + 0.5 - center
+        out[k] = (integral(b + side_px / 2) - integral(a + side_px / 2) - integral(b - side_px / 2) + integral(a - side_px / 2))
+    return out / side_px
+
+
+def b2(per_place: int = 12) -> dict:
+    cam, eye = camera(220, 220), replace(Eye(), p1_over_p4=0.0)
+    full_e = (255 - simeyes.black_dn(cam)) / cam.dn_per_e
+    results = {}
+    for blur_um in (8.0, 15.0, 25.0):
+        for over in (3.0, 30.0):
+            rng = np.random.default_rng(37)
+            errors, found_at_all, tried = [], 0, 0
+            for step in range(21):
+                state = State(0.0, 0.0, pupil_mm=4.0, lid_upper_mm=5.0, lid_lower_mm=-5.0, p4_snr=0.0)
+                truth = simeyes.truth(cam, eye, state)
+                at = (round(truth.p1[0]) + step / 20, round(truth.p1[1]) + step / 40)
+                square = np.outer(_square_axis(at[1], 68.0 / UM, blur_um / UM, cam.height_px),
+                                  _square_axis(at[0], 68.0 / UM, blur_um / UM, cam.width_px))
+                light = simeyes.light(cam, eye, state) + over * full_e * square / square.max()
+                misses = []
+                for _ in range(per_place):
+                    found = finder.find(simeyes.expose(cam, light, rng), UM, finder.Settings())
+                    tried += 1
+                    if math.isfinite(found.p1[0]):
+                        found_at_all += 1
+                        misses.append((found.p1[0] - at[0], found.p1[1] - at[1]))
+                if misses:
+                    errors.append(np.mean(misses, 0))
+            worst = float(np.max(np.abs(errors))) if errors else math.nan
+            results[f"blur {blur_um:g} um, {over:g} x full"] = {
+                "p1_found_share": round(found_at_all / tried, 4),
+                "worst_mean_error_px": round(worst, 4), "worst_mean_error_arcmin": round(worst * ARCMIN_PER_PX, 2),
+            }
+    return results
+
+
+# ------------------------------------------------------------------------------------- d1
+
+
+def d1(seconds: float = 1.0) -> dict:
+    cam, eye = camera(400, 340), Eye()
+    results = {}
+    for part in (0.30, 0.35, 0.40):
+        rng = np.random.default_rng(20)
+        # The pupil's half height as the camera sees it, from how much of it a lid 1 mm up covers; and the lid that hides
+        # `part` of its edge, as the judge counts it.
+        half = 1.0 / (1 - 2 * simeyes.covered(cam, eye, State(0.0, 0.0, 5.0, 1.0, -4.0)))
+        lid = half * math.cos(part * math.pi)
+        states = [State(0.0, 0.0, 5.0, 3.6 - (3.6 - lid) * min(1.0, k / 400), -4.0) for k in range(400)]  # 0.4 s down: no blink
+        states += [State(0.0, 0.0, 5.0, lid, -4.0)] * round(1000 * seconds)
+        out = judged((simeyes.render(cam, eye, s, rng)[0] for s in states))
+        resting = out[400:]
+        truth = simeyes.truth(cam, eye, states[-1])
+        fine = np.array([e.fine for _, e in resting if e.fine_mark == Mark.GOOD])
+        true_fine = np.subtract(truth.p1, truth.p4)
+        results[f"{part:.2f}"] = {
+            "images": len(resting),
+            "fine_good_share": round(len(fine) / len(resting), 4),
+            "coarse_marks": sorted({int(e.coarse_mark) for _, e in resting}),
+            "fine_mean_error_px": None if not len(fine) else [round(float(v), 4) for v in fine.mean(0) - true_fine],
+            "fine_sd_px": None if not len(fine) else [round(float(v), 4) for v in fine.std(0)],
+        }
+    return results
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--only", default="c2,a1,b2,d1")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    cases = {"c2": c2, "a1": a1, "b2": b2, "d1": d1}
+    answer = {}
+    for name in args.only.split(","):
+        answer[name] = cases[name]()
+        print(name, json.dumps(answer[name]), flush=True)
+    if args.out:
+        args.out.write_text(json.dumps(answer, indent=1) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

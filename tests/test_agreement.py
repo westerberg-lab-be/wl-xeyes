@@ -83,7 +83,7 @@ def test_they_agree_with_other_settings_at_another_scale(tmp_path):
         pupil_mm=(1.2, 8.0), edge_miss_mm=0.04, edge_part=0.35,
     )
     limits = Limits(
-        p4_min_snr=10.0, p4_widest_mm=0.05, p4_worst_misfit=2.0, p4_edge_mm=0.2, p4_from_p1_mm=0.5, p1_widest_mm=0.055,
+        p4_min_snr=10.0, p4_widest_mm=0.05, p4_narrowest_mm=0.012, p4_worst_misfit=2.0, p4_edge_mm=0.2, p4_from_p1_mm=0.5, p1_widest_mm=0.055,
         p1_worst_misfit=6.0, speed_mm_per_ms=0.1, lid_drop=0.2, lid_drop_ms=12.0, covered=0.2, blink_ends_ms=6.0,
         blink_longest_ms=60.0,
     )

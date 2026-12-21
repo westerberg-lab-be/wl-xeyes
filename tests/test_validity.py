@@ -99,6 +99,7 @@ def test_a_lost_pupil_leaves_fine_alone():
 
 @pytest.mark.parametrize("wrong, mark", [
     (dict(p4_height=15.0), Mark.P4_LOST), (dict(p4_sigma_px=2.1), Mark.P4_LOST), (dict(p4_misfit=3.1), Mark.P4_LOST),
+    (dict(p4_sigma_px=0.47), Mark.P4_LOST), (dict(p4_sigma_px=0.52), Mark.GOOD),  # 0.015 mm is 0.5 px
     (dict(p4=(270.0, 170.0)), Mark.GOOD), (dict(p4=(279.5, 170.0)), Mark.P4_LOST),  # the pupil ends at 283.5
     (dict(p4=(200.0, 235.0)), Mark.P4_LOST),  # and at 238.5
     (dict(p4=(194.6, 185.0)), Mark.P4_LOST), (dict(p4=(194.6, 183.0)), Mark.GOOD),  # 13.3 px is 0.4 mm
@@ -392,9 +393,32 @@ def test_a_p4_in_plain_view_is_not_refused(engine, full, snr):
 # ------------------------------------------------------------------------------------- limits
 
 
+@both
+def test_a_hot_pixel_is_never_p4(engine):
+    """XY-090, case C2 of the behavioral comparison: where P4 is missing or too dim, one bright pixel near where P4 should be,
+    5 to 100 noises above the pupil, was fitted at the fit's narrowest and taken for a good P4 in about 2 images of 3. No P4
+    is that narrow (`Limits.p4_narrowest_mm`)."""
+    rng = np.random.default_rng(90)
+    cam, eye = camera(220, 220), Eye()
+    noise_dn = simeyes.pupil_noise_e(cam, eye) * cam.dn_per_e
+    near, far = (mm * 1000 / UM for mm in (0.1, 0.25))  # inside the 0.30 mm P4 is looked for in, off the dim P4's own place
+    pictures = []
+    for k in range(count(engine, False, 0, 160, 30)):
+        state = State(*rng.uniform(-3, 3, 2), pupil_mm=4.0, lid_upper_mm=5.0, lid_lower_mm=-5.0, p4_snr=(0.0, 4.0)[k % 2])
+        picture, truth = simeyes.render(cam, eye, state, rng)
+        out, turn = rng.uniform(near, far), rng.uniform(0, 2 * math.pi)
+        x, y = round(truth.p4[0] + out * math.cos(turn)), round(truth.p4[1] + out * math.sin(turn))
+        picture[y, x] = min(255, int(picture[y, x]) + round(rng.uniform(5, 100) * noise_dn))
+        pictures.append(picture)
+    found, judged = look(pictures, engine, alone=True)
+    assert sum(math.isfinite(f.p4[0]) for f in found) > 0.9 * len(found)  # the spike was found, and fitted
+    assert [j.fine_mark for j in judged].count(Mark.GOOD) == 0
+    assert all(j.coarse_mark == Mark.GOOD for j in judged)
+
+
 @pytest.mark.parametrize("wrong", [
     dict(p4_min_snr=0.0), dict(speed_mm_per_ms=math.nan), dict(covered=1.0), dict(lid_drop=1.5), dict(p4_edge_mm=-1.0),
-    dict(blink_longest_ms=math.inf), dict(lid_drop_ms=1500.0),
+    dict(blink_longest_ms=math.inf), dict(lid_drop_ms=1500.0), dict(p4_narrowest_mm=0.06),
 ])
 def test_limits_that_cannot_work_are_refused(wrong):
     with pytest.raises(ValueError):
