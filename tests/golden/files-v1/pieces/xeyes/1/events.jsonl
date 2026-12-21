@@ -6,10 +6,10 @@
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5001,"right_from":5001}
 {"lab_ns":1797000000040000000,"run":1,"pulse":5020,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":21}
-{"lab_ns":1797000000104000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
+{"lab_ns":1797000000110000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
 {"lab_ns":1797000001000000000,"run":1015568748,"pulse":5500,"event":"eye_box","pulses":220,"left_exposures":220,"right_exposures":220,"mismatches":0}
-{"lab_ns":1797000002000000000,"run":1015568748,"pulse":6000,"event":"eye_box","pulses":720,"left_exposures":720,"right_exposures":720,"mismatches":0}
-{"lab_ns":1797000002510000000,"run":1586005467,"pulse":0,"event":"run","why":"the pulse count started over"}
-{"lab_ns":1797000003002000000,"run":1586005467,"pulse":251,"event":"eye_box","pulses":1100,"left_exposures":1100,"right_exposures":1100,"mismatches":0}
-{"lab_ns":1797000004004000000,"run":1586005467,"pulse":752,"event":"eye_box","pulses":1572,"left_exposures":1572,"right_exposures":1572,"mismatches":0}
+{"lab_ns":1797000002008000000,"run":1015568748,"pulse":6004,"event":"eye_box","pulses":724,"left_exposures":724,"right_exposures":724,"mismatches":0}
+{"lab_ns":1797000002512000000,"run":1586005467,"pulse":0,"event":"run","why":"the pulse count started over"}
+{"lab_ns":1797000003018000000,"run":1586005467,"pulse":259,"event":"eye_box","pulses":1100,"left_exposures":1100,"right_exposures":1100,"mismatches":0}
+{"lab_ns":1797000004032000000,"run":1586005467,"pulse":766,"event":"eye_box","pulses":1586,"left_exposures":1586,"right_exposures":1586,"mismatches":0}
 {"lab_ns":1797000004698000000,"run":1586005467,"pulse":1099,"event":"closed"}

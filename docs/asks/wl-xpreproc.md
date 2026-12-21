@@ -229,27 +229,29 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
   its own camera's steps and never by the two clocks against each other, so clocks that began far apart change nothing. Test:
   `test_two_images_of_one_trigger_are_one_row_whatever_their_clocks_say`; golden `files-v1/missed/xeyes/1` has the right camera's clock 7 s ahead of the left's.
 - **Where the match is ambiguous, look for `trigger_unsure`** {`eye`, `pulse`: the first, `count`, `why`, `value`: the largest step in
-  periods}. It has one line for each run of such images in a row of one eye, so a clock that cannot be read costs one line. It marks images whose step from that eye's image before lies more than a quarter of a period from a whole number, or that comes after
-  more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Each took its back end's step. There is no `absent` reason
-  for it: `absent` keeps its one meaning.
+  periods}. It has one line for each run of such images in a row of one eye, so a clock that cannot be read costs one line. It marks images
+  whose step from that eye's image before lies more than a quarter of a period from a whole number; images the clock puts past the count
+  before this PC knows how soon that camera's images come (its first 32 images in a count, and again after a clock set or a long
+  silence); and an image after more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Its `why` is one of two: each
+  took its back end's step, or, after a long silence, the clock's place was taken because the two arrivals agreed with it. There is no
+  `absent` reason for it: `absent` keeps its one meaning.
 
 **2. The `camera_ns` check**
 - **(i) `camera_ns` is the start of the exposure on that camera's own clock** (`xeyes-files.md`: a back end whose camera stamps another
   moment moves it there). **That the clock never steps inside a piece is not promised.** Whether a real camera's clock can be set while its count goes on is
   UNVERIFIED. The Baumer supports IEEE 1588 network time (manual V2.6, p. 198, as `docs/research/2026-12-12-camera-diligence.md` §3.3 cites it),
   and the repository holds nothing on the Blackfly's. So the file now says it wherever the tracker sees it: **`camera_clock_set`** {`eye`, `pulse`,
-  `why`}. Its first `why` is the camera's time running back, or standing still while the count rose, which is always checked. Its other three
-  need a camera whose `image_delay_ms` is known: an image sooner than any can be, images later than the clock allows for half a second, or more than
-  2 s with no image. The last of these says the clock was not seen set. Re-anchor at that image: it took its back end's step. A
-  camera that is lost and comes back does so only with a restart, so it is a new recording (`faults.md`). **What no rule can see:** a camera's clock set forward by a
-  whole number of periods, on a camera whose `image_delay_ms` nobody measured, reads as triggers that camera missed, with no event. **Expect
-  then:** that eye has as many rows with `came` 0 as the clock jumped periods, and from there to the end of the count its images are that
-  many triggers late against the other eye's, in rows that look whole, with the two eyes' `camera_ns` the same distance apart as before.
-  Two signs show it: in one row the two eyes' `arrived_ns` lie about that many periods apart (after a real miss they do not), and where the
-  barcode changes the two eyes read different bits, so those rows' `barcode` is 2. We suggest your reader checks the eyes' arrival gap
-  after any row with `came` 0 in one eye alone. A measured delay (`camera_clock_set`, "sooner than any image can") or the eye box (XY-003)
-  catches it here. Golden: `files-v1/missed/xeyes/2`, the right camera's clock set back 50 ms at
-  pulse 5250; and `files-v1/absent/xeyes/1`, a `camera_clock_set` for each eye after the 11 s silence.
+  `why`, `count`}, one line for a run of images in a row with one `why`. Its `why`s, a closed list, are `xeyes-files.md`'s events table. Four
+  are always checked: the camera's time running back; standing still or running back while the count rose; a forward step (the clock says
+  triggers the count did not see, and the image came half a period or more sooner after its exposure than that camera's recent quickest);
+  and a camera that gives no time of its own. Three more need a camera whose `image_delay_ms` is known: an image sooner than any can be,
+  images later than the clock allows for half a second, or more than 2 s with no image; the last says the clock was not seen set.
+  Re-anchor at that image: it took its back end's step. A camera that is lost and comes back does so only with a restart, so it is a new
+  recording (`faults.md`). **A clock set forward is caught on every camera now**, by a whole number of periods or not, with nothing
+  measured, and costs no row: until 2026-12-21 one by whole periods read as triggers that camera missed, and you need no arrival check
+  for it. What it needs: the camera's last 32 images, so for its first 32 in a count a miss is `trigger_unsure` rather than placed.
+  Goldens: `files-v1/missed/xeyes/2`, the right camera's clock set back 50 ms at pulse 5250; and `files-v1/absent/xeyes/1`, a
+  `camera_clock_set` for each eye after the 11 s silence.
 - **(ii) Both cameras take the same pulse: yes.** The eye box makes the one pulse that starts both (design §3.3). Their offsets do not move
   as one: each `camera_ns` runs on its own camera's clock, so each eye's offset from the pulses drifts at that clock's own rate. Our
   engineering bound for two clocks is 500 parts per million (`ClockPair::kFastest`); the real cameras' rates are UNVERIFIED. With (b) fixed, a lasting
@@ -262,4 +264,6 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
   bench test. Your quarter period is the tracker's own tolerance for a step (`TriggerMatch::kWithin`, ours, an engineering default).
 
 **3. Bytes.** Two new events, `camera_clock_set` and `trigger_unsure`, which are lines in `events.jsonl`. No row, column or file changed. The
-meaning of `pulse` changed, as (a) and (b) say. Both are in version 1.
+meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers of
+less than 250 periods within a count is that many rows with `came` 0 in both eyes, not triggers sent. Both are in version 1. Each line of the
+two events has its run's first image's `lab_ns` and its count's `run`.

@@ -1,13 +1,13 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "d1bb15d53e11a675",
+ "recording": "1d84363f01606f16",
  "session": "example-missed",
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "50da353e7ebde3d406965704d8d8b198348cfc59",
+  "commit": "29320f540bfac745b885f9c9ab8b8a8675d2c5b8",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",
@@ -165,10 +165,10 @@
  "closed": {
   "lab_ns": 1797000001498000000,
   "patches.bin": {
-   "bytes": 46880,
-   "crc32": "0xad54d5a9"
+   "bytes": 49224,
+   "crc32": "0x10b5aa78"
   },
-  "patches": 20,
+  "patches": 21,
   "patches_lost": 0,
   "images": {
    "left": 1,

@@ -192,7 +192,7 @@ def version_1(read_at: str, asked: list[int]) -> None:
             for eye in Eye:
                 side = eye.name.lower()
                 sessions.draw(folder / f"{side}.ximg", eye, eyes[side].get("images", images), first_pulse=V1_FIRST, rate_hz=V1_RATE,
-                              size=V1_SIZE, late_on_time=True, starts_ms=recording["starts_ms"], **{k: v for k, v in eyes[side].items() if k != "images"})
+                              size=V1_SIZE, starts_ms=recording["starts_ms"], **{k: v for k, v in eyes[side].items() if k != "images"})
             settings = sessions.settings_file(folder, sessions.camera_file(folder, *V1_SIZE, rate_hz=V1_RATE), read_at)
             record(folder, settings, name, V1_PATCHES, 0, asked, more=more)
 
@@ -245,7 +245,7 @@ def main() -> None:
                     folder / f"{name}.ximg", Eye[name.upper()], SECONDS * rate, az=2.0 if name == "right" else 0.0,
                     blink_at=has["shut_ms"][0], p4_gone=range(has["p4_lost_ms"][0] // period, has["p4_lost_ms"][1] // period),
                     dropped={has["dropped_ms"] // period}, late={has["late_ms"] // period}, first_pulse=FIRST_PULSE,
-                    rate_hz=rate, line=line, late_on_time=True)
+                    rate_hz=rate, line=line)
             settings = sessions.settings_file(folder, sessions.camera_file(folder, rate_hz=rate), read_at)
             record(folder, settings, f"{rate}", PATCHES_MS // period, 0, [*asked, RIG["set_at_ms"], RIG["set_by_ms"]])
     for number, one in enumerate(KILLED["recordings"], 1):

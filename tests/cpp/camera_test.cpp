@@ -801,15 +801,18 @@ TEST(FileCamera, PlaysTheRecordsUnchanged) {
   EXPECT_EQ(clock.now(), 123);
 }
 
-TEST(FileCamera, InTimeEachImageWaitsItsTurn) {
+/// `by_arrival`: the file says when each image arrived, and the images take their turns by that; the camera's clock, set back
+/// before the fourth and forward 7 ms before the fifth, moves nothing. Otherwise the file says no arrival (0), and they go by the
+/// camera's clock, whose start over before the fourth counts as no step, and the next as itself.
+void each_waits_its_turn(bool by_arrival) {
   const Folder folder;
   Bytes all;
-  // The camera's clock starts over before the fourth: that step counts as none, and the next as itself.
-  const std::array<std::int64_t, 5> camera_ns{9'000, 9'000 + 2 * kMs, 9'000 + 5 * kMs, 100, 100 + kMs};
+  const std::array<std::int64_t, 5> camera_ns{9'000, 9'000 + 2 * kMs, 9'000 + 5 * kMs, 100, 100 + (by_arrival ? 8 : 1) * kMs};
   const std::array<std::int64_t, 5> ready{50, 50 + 2 * kMs, 50 + 5 * kMs, 50 + 5 * kMs, 50 + 6 * kMs};
   for (std::size_t n = 0; n < 5; ++n) {
     ImageHeader h = header(n);
     h.camera_ns = camera_ns[n];
+    h.arrived_ns = by_arrival ? 3'000'000'000 + ready[n] : 0;
     const Bytes one = record(h, picture(n));
     all.insert(all.end(), one.begin(), one.end());
   }
@@ -838,12 +841,15 @@ TEST(FileCamera, InTimeEachImageWaitsItsTurn) {
   EXPECT_EQ(said(camera.next(0ns)), "image 9");
 }
 
+TEST(FileCamera, InTimeEachImageWaitsItsTurn) { each_waits_its_turn(false); }
+TEST(FileCamera, InTimeEachImageWaitsItsTurnByWhenItCame) { each_waits_its_turn(true); }
+
 TEST(FileCamera, TimesFarApartWaitAndNeverWrap) {
   const Folder folder;
   ImageHeader first = header(0);
-  first.camera_ns = std::numeric_limits<std::int64_t>::min();
+  first.camera_ns = first.arrived_ns = std::numeric_limits<std::int64_t>::min();
   ImageHeader far = header(1);
-  far.camera_ns = std::numeric_limits<std::int64_t>::max();
+  far.camera_ns = far.arrived_ns = std::numeric_limits<std::int64_t>::max();
   Bytes all = record(first, picture(0));
   const Bytes second = record(far, picture(1));
   all.insert(all.end(), second.begin(), second.end());

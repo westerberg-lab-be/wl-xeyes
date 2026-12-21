@@ -10,89 +10,212 @@ namespace xeyes {
 namespace {
 
 using Said = TriggerMatch::Said;
+using Set = TriggerMatch::Set;
 constexpr std::int64_t kPeriod = 2'000'000;  // 500 a second
 constexpr std::int64_t kFrom = 77'000'000'000;
+constexpr std::int64_t kHere = 5'000'000'000;  // this PC's time of trigger 0's exposure
+constexpr std::int64_t kLag = 3'000'000;       // from an exposure's start to its arrival here
 
-/// The places it gives to images of these counts, exposed so many periods after the first.
-std::vector<std::uint64_t> places(TriggerMatch& match, const std::vector<std::pair<std::uint64_t, double>>& images) {
-  std::vector<std::uint64_t> out;
-  for (const auto& [count, periods] : images) out.push_back(match.take(count, kFrom + static_cast<std::int64_t>(periods * kPeriod)).pulse);
-  return out;
+/// A camera on one trigger: its image of trigger `t`, counted `count` by its back end, its clock `off` ns from the truth, `late`
+/// ns later to arrive.
+TriggerMatch::Out image(TriggerMatch& match, std::uint64_t count, double t, std::int64_t off = 0, std::int64_t late = 0) {
+  const auto at = static_cast<std::int64_t>(t * kPeriod);
+  return match.take(count, kFrom + at + off, kHere + at + kLag + late);
+}
+
+/// 40 images, counts and triggers 0 to 39: enough for the quickest arrival to be known.
+TriggerMatch warmed() {
+  TriggerMatch match(500);
+  for (std::uint64_t k = 0; k < 40; ++k) image(match, k, static_cast<double>(k));
+  return match;
 }
 
 TEST(TriggerMatch, one_image_a_trigger_is_the_count) {
   TriggerMatch match(500);
-  EXPECT_EQ(match.take(40, kFrom).said, Said::first);
+  EXPECT_EQ(image(match, 40, 0).said, Said::first);
   for (std::uint64_t k = 1; k < 1'000; ++k) {
-    const auto out = match.take(40 + k, kFrom + static_cast<std::int64_t>(k) * kPeriod);
+    const auto out = image(match, 40 + k, static_cast<double>(k));
     ASSERT_EQ(out.pulse, 40 + k);
     ASSERT_EQ(out.said, Said::matched);
   }
 }
 
-/// The camera did not see a trigger, so its count did not rise: the clock says two periods, and that eye has a gap.
+/// The camera did not see a trigger, so its count did not rise: the clock says two periods, the image came as soon after its
+/// exposure as any, and that eye has a gap.
 TEST(TriggerMatch, a_trigger_the_camera_missed_leaves_a_gap) {
+  TriggerMatch match = warmed();
+  EXPECT_EQ(image(match, 40, 40).pulse, 40U);
+  const auto out = image(match, 41, 42);
+  EXPECT_EQ(out.said, Said::matched);
+  EXPECT_EQ(out.pulse, 42U);
+  EXPECT_EQ(image(match, 42, 43).pulse, 43U);
+}
+
+/// Before the camera's quickest arrival is known, a clock that says more triggers than the count cannot be told from one set
+/// forward: the count is taken, and said.
+TEST(TriggerMatch, before_its_arrivals_are_known_a_miss_is_unsure_and_takes_the_count) {
   TriggerMatch match(500);
-  EXPECT_EQ(places(match, {{10, 0}, {11, 1}, {12, 3}, {13, 4}}), (std::vector<std::uint64_t>{10, 11, 13, 14}));
+  image(match, 10, 0), image(match, 11, 1);
+  const auto out = image(match, 12, 3);
+  EXPECT_EQ(out.said, Said::unsure);
+  EXPECT_EQ(out.pulse, 12U);
 }
 
 /// The camera exposed and its image was lost on the way: count and clock agree.
 TEST(TriggerMatch, an_image_lost_on_the_way_is_a_gap_either_way) {
   TriggerMatch match(500);
-  EXPECT_EQ(places(match, {{10, 0}, {12, 2}, {13, 3}}), (std::vector<std::uint64_t>{10, 12, 13}));
+  image(match, 10, 0);
+  EXPECT_EQ(image(match, 12, 2).pulse, 12U);
+  EXPECT_EQ(image(match, 13, 3).pulse, 13U);
 }
 
-/// The clock decides where count and clock differ, within a quarter of a period of a whole number of them.
+/// The clock decides where count and clock differ, within a quarter of a period of a whole number of them; a count that rose
+/// more than the clock (k below the count's step) is the clock's too.
 TEST(TriggerMatch, the_clock_decides_within_a_quarter_period) {
   TriggerMatch match(500);
-  EXPECT_EQ(places(match, {{10, 0}, {15, 1}, {16, 2.24}, {17, 3.0}}), (std::vector<std::uint64_t>{10, 11, 12, 13}));
+  image(match, 10, 0);
+  EXPECT_EQ(image(match, 15, 1).pulse, 11U) << "the count rose by 5, the clock by 1";
+  EXPECT_EQ(image(match, 16, 2.24).pulse, 12U);
+  EXPECT_EQ(image(match, 17, 3.0).pulse, 13U);
+  EXPECT_EQ(image(match, 18, 4.25).said, Said::matched) << "a quarter is within";
+  EXPECT_EQ(image(match, 19, 5.5101).said, Said::unsure) << "just past a quarter is not";
 }
 
 /// Between whole numbers the clock cannot say: the count's step is taken, and it says so.
 TEST(TriggerMatch, between_whole_periods_it_is_unsure_and_takes_the_count) {
   TriggerMatch match(500);
-  match.take(10, kFrom);
-  const auto out = match.take(11, kFrom + kPeriod * 13 / 10);
+  image(match, 10, 0);
+  const auto out = image(match, 11, 1.3);
   EXPECT_EQ(out.said, Said::unsure);
   EXPECT_EQ(out.pulse, 11U);
   EXPECT_DOUBLE_EQ(out.periods, 1.3);
-  const auto next = match.take(12, kFrom + kPeriod * 23 / 10);
+  const auto next = image(match, 12, 2.3);
   EXPECT_EQ(next.said, Said::matched) << "and goes on from that image";
   EXPECT_EQ(next.pulse, 12U);
-  EXPECT_EQ(match.take(13, kFrom).said, Said::clock_set) << "back: set";
-  EXPECT_EQ(match.take(14, kFrom).said, Said::clock_set) << "standing still while the count rose: set";
-  EXPECT_EQ(match.take(15, kFrom + kPeriod).pulse, 15U) << "matched again from there";
+  const auto back = image(match, 13, 0);
+  EXPECT_EQ(back.said, Said::clock_set) << "back: set";
+  EXPECT_EQ(back.set, Set::back);
+  EXPECT_EQ(image(match, 14, 0).said, Said::clock_set) << "standing still while the count rose: set";
+  EXPECT_EQ(image(match, 15, 1).pulse, 15U) << "matched again from there";
 }
 
 /// A clock found set elsewhere (`CameraClock`) takes the count's step at that image.
 TEST(TriggerMatch, a_clock_said_to_be_set_takes_the_count) {
   TriggerMatch match(500);
-  match.take(10, kFrom);
-  const auto out = match.take(11, kFrom + 3 * kPeriod, true);
+  image(match, 10, 0);
+  const auto out = match.take(11, kFrom + 3 * kPeriod, kHere + kPeriod + kLag, true);
   EXPECT_EQ(out.said, Said::clock_set);
+  EXPECT_EQ(out.set, Set::told);
   EXPECT_EQ(out.pulse, 11U);
 }
 
-/// Past 250 periods two clocks 500 ppm apart may have drifted 1/8 of a period: the clock checks the count, and picks none itself.
-TEST(TriggerMatch, after_a_long_silence_the_clock_only_checks_the_count) {
+/// A camera's clock set forward by whole periods, or by any step near a whole number of them, reads as triggers missed by its
+/// clock alone: its image came that many periods sooner after its stamped exposure than the camera's quickest. It is a clock
+/// set, and the count is taken (review C1 of 2026-12-21). A late image only comes later, so it never looks so.
+TEST(TriggerMatch, a_clock_set_forward_is_no_missed_trigger) {
+  for (const double by : {1.0, 2.0, 2.2, 7.0}) {
+    TriggerMatch match = warmed();
+    const auto off = static_cast<std::int64_t>(by * kPeriod);
+    const auto out = image(match, 40, 40, off);
+    EXPECT_EQ(out.said, Said::clock_set) << by;
+    EXPECT_EQ(out.set, Set::forward) << by;
+    EXPECT_EQ(out.pulse, 40U) << by;
+    for (std::uint64_t k = 41; k < 100; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k), off).pulse, k) << by;
+  }
+  TriggerMatch match = warmed();
+  image(match, 40, 40, 0, kPeriod / 2);  // late, as the goldens' late images are
+  EXPECT_EQ(image(match, 41, 42).pulse, 42U) << "a late image moves no floor down";
+}
+
+/// One image stamped a period late, then the clock as it was: each takes the count, and the eye stays on its triggers (M1).
+TEST(TriggerMatch, one_stamp_a_period_off_shifts_nothing) {
+  TriggerMatch match = warmed();
+  const auto glitch = image(match, 40, 40, kPeriod * 105 / 100);
+  EXPECT_EQ(glitch.said, Said::clock_set);
+  EXPECT_EQ(glitch.pulse, 40U);
+  const auto after = image(match, 41, 41);
+  EXPECT_EQ(after.said, Said::clock_set) << "back from the glitch";
+  EXPECT_EQ(after.pulse, 41U);
+  for (std::uint64_t k = 42; k < 100; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k)).pulse, k);
+}
+
+/// Stamped 0.9 of a period early, an image cannot be placed; the next one's step from it looks like a miss, and is not counted as one.
+TEST(TriggerMatch, one_stamp_most_of_a_period_early_shifts_nothing) {
+  TriggerMatch match = warmed();
+  const auto glitch = image(match, 40, 40 - 0.9);
+  EXPECT_EQ(glitch.said, Said::unsure);
+  EXPECT_EQ(glitch.pulse, 40U);
+  const auto after = image(match, 41, 41);
+  EXPECT_EQ(after.said, Said::unsure) << "1.9 periods from an image whose time was off";
+  EXPECT_EQ(after.pulse, 41U);
+  for (std::uint64_t k = 42; k < 100; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k)).pulse, k);
+  EXPECT_EQ(image(match, 101, 101).pulse, 101U) << "and a miss after it is counted again";
+}
+
+/// A clock 500 ppm fast over a gap of 249 periods is an eighth of a period off: still within a quarter, and its arrival no sooner.
+TEST(TriggerMatch, a_clock_500_ppm_off_still_places_a_249_period_gap) {
+  TriggerMatch match = warmed();
+  const auto out = image(match, 40, 39 + 249, static_cast<std::int64_t>(249 * 500e-6 * kPeriod));
+  EXPECT_EQ(out.said, Said::matched);
+  EXPECT_EQ(out.pulse, 39U + 249);
+}
+
+/// Up to 250 periods the clock places a gap; past it, it only checks the count, unless the two arrivals agree with it (I1).
+TEST(TriggerMatch, after_a_long_silence_the_clock_checks_the_count_and_the_arrivals) {
+  {
+    TriggerMatch match = warmed();
+    EXPECT_EQ(image(match, 40, 39 + 250).pulse, 39U + 250) << "250 periods: the clock";
+  }
   TriggerMatch match(500);
-  match.take(10, kFrom);
-  const auto agrees = match.take(1'010, kFrom + 1'000 * kPeriod + kPeriod / 2);
+  image(match, 10, 0);
+  const auto agrees = image(match, 1'010, 1'000.5);
   EXPECT_EQ(agrees.said, Said::matched);
   EXPECT_EQ(agrees.pulse, 1'010U);
-  const auto disagrees = match.take(2'010, kFrom + 2'010 * kPeriod);
-  EXPECT_EQ(disagrees.said, Said::unsure);
-  EXPECT_EQ(disagrees.pulse, 2'010U);
+  // The camera stopped exposing for 300 triggers and its count rose by one: the arrivals agree with the clock, which is taken.
+  const auto stopped = image(match, 1'011, 1'000.5 + 301);
+  EXPECT_EQ(stopped.said, Said::unsure);
+  EXPECT_TRUE(stopped.by_arrival);
+  EXPECT_EQ(stopped.pulse, 1'010U + 301);
+  EXPECT_EQ(image(match, 1'012, 1'000.5 + 302).pulse, 1'010U + 302);
+  // The clock was set during a silence: its 2,001 periods are not the arrivals' 1, so the count is taken.
+  const auto set = match.take(1'013, kFrom + 3'302.5 * kPeriod, kHere + 1'303.5 * kPeriod + kLag);
+  EXPECT_EQ(set.said, Said::unsure);
+  EXPECT_FALSE(set.by_arrival);
+  EXPECT_EQ(set.pulse, 1'010U + 303);
+}
+
+/// An image with no time of its camera's takes the count.
+TEST(TriggerMatch, no_time_takes_the_count) {
+  TriggerMatch match(500);
+  EXPECT_EQ(match.take(10, TriggerMatch::kNoTime, kHere).said, Said::no_clock);
+  const auto out = match.take(12, TriggerMatch::kNoTime, kHere);
+  EXPECT_EQ(out.said, Said::no_clock);
+  EXPECT_EQ(out.pulse, 12U);
+  EXPECT_EQ(image(match, 13, 0).pulse, 13U) << "a time again: the count, and the clock from there";
+  EXPECT_EQ(image(match, 14, 1).said, Said::matched);
+}
+
+/// A counter of 16 or 32 bits that goes round by as many images as the clock says is no new count (M4, XY-050).
+TEST(TriggerMatch, a_counter_that_goes_round_is_no_new_count) {
+  TriggerMatch match(500);
+  image(match, 65'534, 0), image(match, 65'535, 1);
+  EXPECT_EQ(match.wrapped(65'535, 0, kFrom + 2 * kPeriod), 65'536U);
+  EXPECT_EQ(match.wrapped(65'535, 2, kFrom + 4 * kPeriod), 65'536U) << "one image lost on the way";
+  EXPECT_EQ(match.wrapped(65'535, 0, kFrom + 90 * kPeriod), 0U) << "the clock disagrees: a count that started over";
+  EXPECT_EQ(match.wrapped(65'535, 0, kFrom), 0U) << "the clock went back with it";
+  TriggerMatch wide(500);
+  image(wide, 4'294'967'295, 0);
+  EXPECT_EQ(wide.wrapped(4'294'967'295, 0, kFrom + kPeriod), std::uint64_t{1} << 32);
 }
 
 TEST(TriggerMatch, a_count_that_starts_over_begins_again_at_its_count) {
-  TriggerMatch match(500);
-  EXPECT_EQ(places(match, {{10, 0}, {11, 1}, {12, 3}}), (std::vector<std::uint64_t>{10, 11, 13}));
+  TriggerMatch match = warmed();
+  EXPECT_EQ(image(match, 40, 41).pulse, 41U);
   match.start_over();
-  const auto out = match.take(0, kFrom + 100 * kPeriod);
+  const auto out = image(match, 0, 100);
   EXPECT_EQ(out.said, Said::first);
   EXPECT_EQ(out.pulse, 0U);
-  EXPECT_EQ(match.take(1, kFrom + 102 * kPeriod).pulse, 2U);
+  EXPECT_EQ(image(match, 1, 102).said, Said::unsure) << "its arrivals are learned again";
 }
 
 }  // namespace

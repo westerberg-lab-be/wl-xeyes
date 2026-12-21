@@ -137,15 +137,19 @@ def test_every_image_has_its_row(tmp_path):
     assert session.check() == []
 
 
-def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200):
+def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200, count=None):
     """Two cameras on one trigger, played by `xeyes-track`: `missed[eye]`, the triggers that camera did not see, so its back end
-    counted no image for them; `clock[eye](t)`, ns added to that camera's clock at trigger t. Rows by `files`."""
+    counted no image for them; `clock[eye](t)`, ns added to that camera's clock at trigger t; `count(k)`, the back end's count of its
+    k-th image (k by default). Every image arrives at once after its exposure, and is played when it arrived. A file's camera has an
+    `image_delay` of 0 (`xeyes-track`), so `CameraClock` knows its clock from half a second on; before that, the tracker is as it is
+    with a camera whose delay nobody measured. Rows by `files`."""
     period = 1_000_000_000 // rate
     for name, eye in EYES:
         seen = [t for t in range(triggers) if t not in (missed or {}).get(eye, ())]
         shift = (clock or {}).get(eye, lambda t: 0)
         rawvideo.write(folder / f"{name}.ximg", (
-            Record(eye, Barcode.LOW, 50 + k, k, t * period + shift(t) + 1, 950_000, 64, 64, sessions.START_NS + t * period, bytes(4096))
+            Record(eye, Barcode.LOW, 50 + k, count(k) if count else k, t * period + shift(t) + 1, 950_000, 64, 64,
+                   sessions.START_NS + t * period, bytes(4096))
             for k, t in enumerate(seen)))
     sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(rate)))
     record(folder, "one")
@@ -192,8 +196,143 @@ def test_a_camera_clock_that_is_set_is_said_and_costs_no_row(tmp_path):
     assert rows.pulse.tolist() == list(range(800)) and (rows.right_came == 1).all() and (rows.left_came == 1).all()
     assert told(session, "camera_clock_set") == [("right", 400)]
     (line,) = [e for e in session.events if e["event"] == "camera_clock_set"]
-    assert "backward" in line["why"]
+    assert line["why"] == "the camera's clock ran backward" and line["count"] == 1
     assert told(session, "trigger_unsure") == []
+
+
+def clock_lines(session):
+    return [(e["eye"], e["pulse"], e["count"], e["why"]) for e in session.events if e["event"] == "camera_clock_set"]
+
+
+FORWARD = ("the clock said triggers the count did not see, and the image came half a period or more sooner after its exposure than "
+           "this camera's recent quickest: the camera's clock was set forward")
+
+
+@pytest.mark.parametrize("periods", [2.0, 2.4])
+def test_a_camera_clock_set_forward_is_said_and_costs_no_row(tmp_path, periods):
+    """Review C1 of 2026-12-21: the right camera's clock is set forward by 2 and by 2.4 periods at trigger 400, before `CameraClock`
+    knows it (as with a camera whose delay nobody measured). Its clock alone would read 2 triggers missed; its image came 2 periods sooner after its stamped exposure than
+    any before, so it is a clock set, said, and the count is taken: no row without an image, and the eyes stay on one trigger."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: round(periods * 1_000_000) if t >= 400 else 0}, triggers=800)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(800)) and (rows.right_came == 1).all() and (rows.left_came == 1).all()
+    assert (rows.left_frame == rows.right_frame).all(), "each row the two cameras' images of one trigger"
+    assert clock_lines(session) == [("right", 400, 1, FORWARD)]
+    assert told(session, "trigger_unsure") == []
+
+
+@pytest.mark.parametrize("step_ns", [300_000, 2_000_000])
+def test_a_clock_set_forward_on_a_camera_with_a_known_delay_is_its_clock_s_to_say(tmp_path, step_ns):
+    """Review I3: with the camera's delay known and its clock learned, `CameraClock` finds the right camera's clock set forward at
+    trigger 850 by 0.3 and by 2 periods ("sooner than any image can"), and that image takes the count: none is unsure, none missing,
+    the eyes aligned. 0.3 of a period is too little for the arrivals alone, so this is the wiring from `CameraClock` to the match."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: step_ns if t >= 850 else 0})
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(1200)) and (rows.right_came == 1).all() and (rows.left_came == 1).all()
+    assert (rows.left_frame == rows.right_frame).all()
+    assert clock_lines(session) == [("right", 850, 1, "an image came sooner than any image can: the camera's clock was set")]
+    assert told(session, "trigger_unsure") == []
+    gaps = np.diff(rows.right_camera_ns.astype(np.int64))
+    assert set(gaps[:849].tolist()) == set(gaps[850:].tolist()) == {1_000_000}
+
+
+def test_a_camera_that_stopped_exposing_for_long_is_placed_by_its_clock_and_its_arrivals(tmp_path):
+    """Review I1: the right camera sees none of triggers 400 to 699 (its trigger input failed, say) while its count rises by one.
+    301 periods by its clock, and the arrivals agree: the clock's place is taken, and said. The eyes stay on one trigger."""
+    session = triggered(tmp_path, missed={Eye.RIGHT: set(range(400, 700))})
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(1200))
+    assert np.flatnonzero(rows.right_came == 0).tolist() == list(range(400, 700)) and (rows.left_came == 1).all()
+    both = (rows.left_came == 1) & (rows.right_came == 1)
+    assert (rows.right_camera_ns[both] == rows.left_camera_ns[both]).all()
+    unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
+    assert unsure == [("right", 700, 1, 301.0)]
+    (line,) = [e for e in session.events if e["event"] == "trigger_unsure"]
+    assert "the clock's place was taken" in line["why"]
+    # Review M3: it is timed when its image came, not when the camera's thread had last waited for one.
+    assert abs(line["lab_ns"] - int(rows.lab_ns[700])) < 5_000_000
+
+
+def test_a_clock_note_is_timed_when_its_image_came(tmp_path):
+    """Review M3: both cameras see none of triggers 400 to 2999, 2.6 s, and their counts rise by one. At the next image each clock
+    is learned again and each eye is placed by its clock and its arrivals; those lines are timed when that image came, not when the
+    camera's thread had last waited for one, 2.6 s before, as the record tool runs the tracker in step (and the goldens with it)."""
+    period = MS
+    for name, eye in EYES:
+        seen = [t for t in range(3200) if not 400 <= t < 3000]
+        rawvideo.write(tmp_path / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, k, k, t * period + 1, 950_000, 64, 64, sessions.START_NS + t * period, bytes(4096))
+            for k, t in enumerate(seen)))
+    settings = sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=1000.0))
+    (tmp_path / "storage").mkdir()
+    run = subprocess.run([program("xeyes_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
+                          tmp_path / "one" / "xeyes", "eyes", tmp_path / "storage", "one", "5", "5", tmp_path / "messages", "0", "0", "0",
+                          "100", "300"], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr + run.stdout
+    session = opened(tmp_path)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(3200)) and np.flatnonzero(rows.left_came == 0).tolist() == list(range(400, 3000))
+    lines = [e for e in session.events if e["event"] in ("camera_clock_set", "trigger_unsure")]
+    assert sorted((e["event"], e["eye"], e["pulse"]) for e in lines) == [
+        ("camera_clock_set", "left", 3000), ("camera_clock_set", "right", 3000), ("trigger_unsure", "left", 3000), ("trigger_unsure", "right", 3000)]
+    assert all(abs(e["lab_ns"] - int(rows.lab_ns[3000])) < 5_000_000 for e in lines), [(e["lab_ns"], int(rows.lab_ns[3000])) for e in lines]
+
+
+def test_a_note_at_the_start_of_a_count_has_that_count_s_run(tmp_path):
+    """Review M2: the right camera's images 601 and 602, just after both counts start over at 600, cannot be placed. Their line is
+    of the new count's run, though a camera's thread tells of it before the rows have come to that count."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: -400_000 if t == 601 else 0}, count=lambda k: k if k < 600 else k - 600)
+    unsure = [(e["eye"], e["pulse"], e["count"], e["run"]) for e in session.events if e["event"] == "trigger_unsure"]
+    runs = [e["run"] for e in session.events if e["event"] == "run"]
+    assert len(runs) == 2 and unsure == [("right", 1, 2, runs[1])]
+
+
+def test_a_camera_armed_again_with_its_count_is_no_clock_set(tmp_path):
+    """Review M2: both cameras are armed again at trigger 600, and their counts and their clocks start over with it. That is a new
+    count, and no clock that was set: no `camera_clock_set`."""
+    session = triggered(tmp_path, clock={eye: (lambda t: -600_000_000 if t >= 600 else 0) for _, eye in EYES},
+                        count=lambda k: k if k < 600 else k - 600)
+    assert set(session.rows.restarts.tolist()) == {0, 1}
+    assert told(session, "camera_clock_set") == [] and told(session, "trigger_unsure") == []
+
+
+def test_a_camera_clock_that_stands_still_costs_one_line(tmp_path):
+    """Review I2: the right camera's time never moves. Each image takes its count, and one `camera_clock_set` says so for all."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: -t * 1_000_000}, triggers=600)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(600)) and (rows.right_came == 1).all() and (rows.left_frame == rows.right_frame).all()
+    assert clock_lines(session) == [("right", 1, 599, "the camera's clock ran backward or stood still while its count rose")]
+    assert told(session, "trigger_unsure") == []
+    (line,) = [e for e in session.events if e["event"] == "camera_clock_set"]
+    assert abs(line["lab_ns"] - int(rows.lab_ns[1])) < 5_000_000, "timed at its first image, though told at the last (M3)"
+
+
+def test_one_stamp_a_period_off_shifts_no_eye(tmp_path):
+    """Review M1: one image of the right camera is stamped 1.05 periods late, then its clock is as it was. Each takes its count."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: 1_050_000 if t == 500 else 0}, triggers=800)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(800)) and (rows.right_came == 1).all() and (rows.left_frame == rows.right_frame).all()
+    assert [(eye, pulse, count) for eye, pulse, count, _ in clock_lines(session)] == [("right", 500, 1), ("right", 501, 1)]
+
+
+def test_a_counter_that_goes_round_is_no_new_count(tmp_path):
+    """Review M4: both back ends count in 16 bits, from 65,000, and go round at 65,536 with their clocks: one count, one run."""
+    session = triggered(tmp_path, count=lambda k: (65_000 + k) % 65_536)
+    rows = session.rows
+    assert rows.pulse.tolist() == list(range(65_000, 66_200)) and set(rows.restarts.tolist()) == {0}
+    assert (rows.left_came == 1).all() and (rows.right_came == 1).all()
+    assert [e for e in session.events if e["event"] == "run"][-1]["why"] == "the recording began"
+
+
+def test_a_run_of_unsure_images_is_told_when_its_count_starts_over(tmp_path):
+    """Review M9: the right camera's images 598 and 599 cannot be placed (the first began 0.4 of a period early), and both counts
+    start over at the next image. Their one `trigger_unsure` is told then."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: -400_000 if t == 598 else 0}, count=lambda k: k if k < 600 else k - 600)
+    rows = session.rows
+    assert set(rows.restarts.tolist()) == {0, 1}
+    unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3), e["run"]) for e in session.events if e["event"] == "trigger_unsure"]
+    first_run = [e["run"] for e in session.events if e["event"] == "run"][0]
+    assert unsure == [("right", 598, 2, 1.4, first_run)], "in the run of the count it belongs to"
 
 
 def test_a_step_the_clock_cannot_place_is_said_and_takes_the_count(tmp_path):
@@ -206,16 +345,18 @@ def test_a_step_the_clock_cannot_place_is_said_and_takes_the_count(tmp_path):
 
 
 def test_a_clock_that_cannot_be_read_for_long_costs_one_line(tmp_path):
-    """From trigger 300 to 799 each step of the right camera's clock is 1.4 periods: 500 images in a row the clock cannot place.
-    They take their back end's count and have one `trigger_unsure` line between them, not one each (the receiving thread is the
-    hot path), told once the clock places an image again; and one more for a second such row, told as the recording ends."""
-    def late(t):  # ns, at 1000 a second
-        return 400_000 * (max(min(t, 799) - 299, 0) + max(t - 1099, 0))
+    """From trigger 301 to 799 every other image of the right camera is stamped 0.4 of a period early: 500 images in a row whose
+    steps the clock cannot place (0.6 and 1.4 periods). They take their back end's count and have one `trigger_unsure` line between
+    them, not one each (the receiving thread is the hot path), told once the clock places an image again; and one more for a
+    second such run from 1101, told as the recording ends."""
+    def early(t):
+        return -400_000 if t % 2 == 1 and (301 <= t <= 799 or t >= 1101) else 0
 
-    session = triggered(tmp_path, clock={Eye.RIGHT: late}, triggers=1200)
+    session = triggered(tmp_path, clock={Eye.RIGHT: early}, triggers=1200)
     assert session.rows.pulse.tolist() == list(range(1200)) and (session.rows.right_came == 1).all()
     unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
-    assert unsure == [("right", 300, 500, 1.4), ("right", 1100, 100, 1.4)]
+    assert unsure == [("right", 301, 500, 1.4), ("right", 1101, 99, 1.4)]
+    assert told(session, "camera_clock_set") == []
 
 
 def test_a_long_silence_is_named_and_not_filled(tmp_path):

@@ -1,13 +1,13 @@
 {
  "format": "xeyes-storage",
  "version": 0,
- "recording": "4e5cb527f20eb80c",
+ "recording": "da3814cf481533b3",
  "session": "example-pieces",
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "50da353e7ebde3d406965704d8d8b198348cfc59",
+  "commit": "29320f540bfac745b885f9c9ab8b8a8675d2c5b8",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",

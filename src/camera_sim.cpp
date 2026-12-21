@@ -106,10 +106,11 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
       ++frame_;
       continue;
     }
-    const std::int64_t camera_ns = std::llround(static_cast<double>(frame_) * 1e9 / facts_.rate_hz);
+    const std::int64_t on_time = std::llround(static_cast<double>(frame_) * 1e9 / facts_.rate_hz);
+    const std::int64_t camera_ns = on_time + (faults_.clock_step_at && frame_ >= *faults_.clock_step_at ? faults_.clock_step_ns : 0);
     const std::int64_t late = !dies && faults_.delays(frame_) ? std::llround(faults_.late_ms * 1e6) : 0;
     // In memory the moment its exposure ends, never before: no image comes before its light is in (pitfall P46).
-    const std::int64_t ready = std::max<std::int64_t>(last_ready_, start_ + camera_ns + std::llround(facts_.exposure_ms * 1e6) + late);
+    const std::int64_t ready = std::max<std::int64_t>(last_ready_, start_ + on_time + std::llround(facts_.exposure_ms * 1e6) + late);
     if (ready > until) return waited();
     clock_.wait_until(ready);
     if (dies) return Lost{"died, as asked"};

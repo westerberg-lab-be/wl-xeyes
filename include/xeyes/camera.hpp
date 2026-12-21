@@ -287,6 +287,8 @@ struct Faults {
   double late_ms = 0;
   std::optional<std::uint64_t> die_at = std::nullopt;     ///< the frame whose place `Lost` takes
   std::optional<std::uint64_t> freeze_at = std::nullopt;  ///< the first of the frames that never come, with no word
+  std::optional<std::uint64_t> clock_step_at = std::nullopt;  ///< from this frame on, the camera's clock is `clock_step_ns` off
+  std::int64_t clock_step_ns = 0;
   /// 0: the last of every `drop_every` frames and of every `late_every`. Otherwise one in each such
   /// group, at a place the seed picks.
   std::uint64_t rng_seed = 0;
@@ -341,8 +343,8 @@ class Descriptor {
   int fd_;
 };
 
-/// Plays a raw video. `paced`, each image waits its turn by the camera times on the file, and
-/// `arrived_ns` is when it was ready here. Otherwise all come at once, with their records unchanged.
+/// Plays a raw video. `paced`, each image waits its turn by the arrival times on the file (by its camera times where the file has
+/// none), and `arrived_ns` is when it was ready here. Otherwise all come at once, with their records unchanged.
 class FileCamera final : public Camera {
  public:
   FileCamera(std::string path, bool paced, CameraFacts facts, Clock& clock = real_clock());
@@ -362,6 +364,7 @@ class FileCamera final : public Camera {
   std::vector<std::uint8_t> pixels_;
   std::optional<ImageHeader> waiting_;  // read, and its turn not come
   std::optional<std::int64_t> last_camera_ns_;
+  std::int64_t last_arrived_ns_ = 0;
   std::int64_t due_ = 0;
 };
 

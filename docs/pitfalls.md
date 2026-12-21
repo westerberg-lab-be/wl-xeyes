@@ -213,6 +213,6 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   later too, since a paced file camera times arrivals by camera time, and the golden sessions carried it: a camera clock that stepped 1.5 and then
   0.5 periods. wl-xpreproc set the tolerances of its reader on those steps (its question (b), 2026-12-21), and once the tracker placed images by
   their camera's clock, each such step was a `trigger_unsure`. A triggered camera's exposure begins at the trigger whatever the image does after.
-  *We:* `draw(..., late_on_time=True)` for every file played unpaced (`xeyes_record_tool path`, the goldens); a paced one still needs the old way,
-  and each of its late images now has a `trigger_unsure` line for the two images it unsettles. `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
+  *We:* `tests/sessions.draw` keeps every late image's exposure on its trigger, and a paced file camera takes its turns by the arrivals the
+  file records (by camera time only where it records none), so a late image is late in arrival alone, played either way (2026-12-21). `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
   had been taken, 2 to 3 ms apart at a stated 1000/s, and read as missed triggers: they are triggered at 200/s now.
