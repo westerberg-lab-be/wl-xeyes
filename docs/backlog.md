@@ -82,7 +82,6 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-025** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
 
 - **XY-088** Make the golden sessions the same bytes each time `tools/make_golden_session.py` runs: recording ids and lab times differ, and so does the number of patches kept, because `stop_patches` goes through the recorder's queue while images are still being written; under load one run kept 4 MB of patches in `deeper-v1` and failed its size test. Rows are the same each run but for `lab_error_ns`. — 2026-12-21, [pitfall P58](pitfalls.md#in-the-repository) — waits on: nothing
-- **XY-089** Have `CLEANROOM.md` say how the trigger matching of XY-087 (`src/trigger_match.hpp`: an image's place from its camera's clock's steps) was made, if its method lines need it. No agent may open that file: a person cleared to read it does this. — 2026-12-21, [which pulse an image is](contracts/xeyes-files.md#words-that-sound-alike) — waits on: a person cleared for `CLEANROOM.md`
 
 ## Needs the rig
 
