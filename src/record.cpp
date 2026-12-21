@@ -91,6 +91,7 @@ struct NoteWord {
   Eye eye = Eye::not_stated;
   std::optional<std::uint64_t> pulse;
   std::optional<std::uint32_t> number;  // of the settings
+  std::optional<std::uint64_t> count;   // of an event that stands for several
   std::int64_t at_ns = 0;
 };
 
@@ -1231,6 +1232,7 @@ struct Recorder::Work final : RowsTell {
     if (note.who.size > 0) line["who"] = note.who.text();
     if (note.why.size > 0) line["why"] = note.why.text();
     if (!std::isnan(note.value)) line["value"] = note.value;
+    if (note.count) line["count"] = *note.count;
     if (note.kind == NoteWord::Kind::condense) {
       if (keeper.condensed()) return;
       keeper.condense();
@@ -1487,7 +1489,7 @@ void Recorder::not_noted() noexcept { ++work_->unheard; }
 
 bool Recorder::event(const Note& given) noexcept {
   NoteWord note;
-  note.value = given.value, note.eye = given.eye, note.pulse = given.pulse;
+  note.value = given.value, note.eye = given.eye, note.pulse = given.pulse, note.count = given.count;
   return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why) && note.who.set(given.who));
 }
 

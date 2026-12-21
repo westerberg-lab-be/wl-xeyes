@@ -176,6 +176,7 @@ class Recorder {
     Eye eye = Eye::not_stated;
     std::optional<std::uint64_t> pulse = std::nullopt;  ///< left out: the newest row's
     std::string_view who = {};             ///< a person, if one did it
+    std::optional<std::uint64_t> count = std::nullopt;  ///< how many, where an event stands for several
   };
   /// Whether there was room for it: 64 bytes of name, 400 of words.
   bool event(const Note& note) noexcept;

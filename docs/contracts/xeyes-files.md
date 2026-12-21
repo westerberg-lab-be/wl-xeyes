@@ -155,10 +155,18 @@ starts (`camera_ns`), wherever that step lies within a quarter of a period of a 
 - **Two images, one an eye, that their clocks put at one trigger are one row with both eyes**, whatever either camera's clock says in
   itself: each is placed by its own camera's steps, never by the two clocks against each other.
 - **Where the clock cannot say, the back end's count is taken, and it is said.** A step more than a quarter of a period from a whole number
-  has a `trigger_unsure` line at that image (below), with the step in periods as `value`. After more than 250 periods without an image of
+  is counted in a `trigger_unsure` line (below), one for each run of such images in a row of one eye. After more than 250 periods without an image of
   that eye, two clocks 500 parts per million apart (`ClockPair::kFastest`) may have drifted an eighth of a period, so the clock only checks
   the count: one it agrees with, within an eighth of a period and the drift, is taken and nothing said; else `trigger_unsure`. A clock
   found set (`camera_clock_set`, below) gives no step: the image there takes the count's step, and the clock places images again from it.
+- **A camera's clock set forward by a whole number of periods, on a camera whose `image_delay_ms` is not known, reads as triggers that
+  camera missed**, and nothing here can tell the two apart: no event is written. That eye has as many rows with `came` 0 as the clock
+  jumped periods, and **from there to the end of the count its images stand that many triggers late against the other eye's**, in rows that
+  look whole: its `camera_ns` moved with the jump, so the two eyes' `camera_ns` keep their distance. What shows it: in one row the two
+  eyes' `arrived_ns` lie about that many periods apart, where after a real miss they do not; and where wl-sync's barcode changes, the
+  two eyes read different bits, so those rows' `barcode` is 2. A camera whose `image_delay_ms` is known has the jump caught by this PC's
+  clock (`camera_clock_set`, "an image came sooner than any image can"), and its images then take the count's step. Only the eye box
+  (XY-003) settles it for any camera.
 - **The first image of each eye in a count takes the back end's count**, so a trigger one camera missed before its first image is not seen.
   That moment has its own line already: `run`, "the recording began" or "the pulse count started over".
 - `frame` stays the camera's own number, as its back end gave it, and the video's records carry the row's `pulse`.
@@ -480,7 +488,7 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `motors` | `slide`, `um`, `who`, `moved_lab_ns` | A slide was moved since the recording before: the first lines of the next one. Where it is now, nobody can read (XY-004) |
 | `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by`. Where no recording takes it, `session_over.json` does (below) |
 | `camera_clock_set` | `eye`, `why`; `pulse`: the image's | What this PC knew of that camera's clock was dropped at that image (the PI, 2026-12-21): its time ran backward ("the camera's clock ran backward"), or stood still or ran back while its count rose; an image came sooner than any can, so it was set; its images came later than its clock allows for half a second together, so it was set or ran off; or no image for more than 2 s by its own clock, so its rate is learned again (this one says so: the clock was not seen set). Each `why` is one of these, in words. Its `mid_pc_ns` is 0 for about half a second after. **Its `camera_ns` from there on is on another footing**: a reader that compares `camera_ns` with the pulses starts again at that image. That image takes its back end's step ("Which pulse an image is", above). Only a camera whose `image_delay_ms` is known is checked for the last three; the first, always |
-| `trigger_unsure` | `eye`, `why`, `value`: the step from that eye's image before, in trigger periods by its camera's clock; `pulse`: the image's | Its camera's clock could not say which trigger the image belongs to, and its back end's count was taken ("Which pulse an image is", above). One line an image |
+| `trigger_unsure` | `eye`, `why`; `pulse`: the first image's; `count`: how many images in a row; `value`: the largest of their steps, each from that eye's image before, in trigger periods by its camera's clock | Its camera's clock could not say which trigger each of these images belongs to, and each took its back end's count ("Which pulse an image is", above). **One line for each run of such images in a row of one eye**, written when that eye's next image is placed by the clock, when its count starts over, when the recording changes or when the camera ends: a clock that cannot be read costs one line, not one an image |
 
 **`lab_clock`** is what the system itself says, on Linux the kernel's own count (`adjtimex`, read and never set; [its page](https://man7.org/linux/man-pages/man2/adjtimex.2.html),
 2026-12-13): `offset_ns` is what the clock still has to be moved by, `error_ns` the estimated error (`esterror`) and `most_ns` the largest (`maxerror`). It is looked

@@ -228,9 +228,9 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
 - **Your question of 2026-12-21: two images, one per eye, at the same trigger by their clocks are one row with both eyes, as before.** Each image is placed by
   its own camera's steps and never by the two clocks against each other, so clocks that began far apart change nothing. Test:
   `test_two_images_of_one_trigger_are_one_row_whatever_their_clocks_say`; golden `files-v1/missed/xeyes/1` has the right camera's clock 7 s ahead of the left's.
-- **Where the match is ambiguous, look for `trigger_unsure`** {`eye`, `pulse`, `why`, `value`: the step in periods}. It has one line per
-  image. It marks an image whose step from that eye's image before lies more than a quarter of a period from a whole number, or that comes after
-  more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. That image took its back end's step. There is no `absent` reason
+- **Where the match is ambiguous, look for `trigger_unsure`** {`eye`, `pulse`: the first, `count`, `why`, `value`: the largest step in
+  periods}. It has one line for each run of such images in a row of one eye, so a clock that cannot be read costs one line. It marks images whose step from that eye's image before lies more than a quarter of a period from a whole number, or that comes after
+  more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Each took its back end's step. There is no `absent` reason
   for it: `absent` keeps its one meaning.
 
 **2. The `camera_ns` check**
@@ -242,8 +242,13 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
   need a camera whose `image_delay_ms` is known: an image sooner than any can be, images later than the clock allows for half a second, or more than
   2 s with no image. The last of these says the clock was not seen set. Re-anchor at that image: it took its back end's step. A
   camera that is lost and comes back does so only with a restart, so it is a new recording (`faults.md`). **What no rule can see:** a camera's clock set forward by a
-  whole number of periods, on a camera whose `image_delay_ms` nobody measured, reads as triggers that camera missed: rows with `came` 0 in that
-  eye. Only the eye box (XY-003) or a measured delay tells them apart. Golden: `files-v1/missed/xeyes/2`, the right camera's clock set back 50 ms at
+  whole number of periods, on a camera whose `image_delay_ms` nobody measured, reads as triggers that camera missed, with no event. **Expect
+  then:** that eye has as many rows with `came` 0 as the clock jumped periods, and from there to the end of the count its images are that
+  many triggers late against the other eye's, in rows that look whole, with the two eyes' `camera_ns` the same distance apart as before.
+  Two signs show it: in one row the two eyes' `arrived_ns` lie about that many periods apart (after a real miss they do not), and where the
+  barcode changes the two eyes read different bits, so those rows' `barcode` is 2. We suggest your reader checks the eyes' arrival gap
+  after any row with `came` 0 in one eye alone. A measured delay (`camera_clock_set`, "sooner than any image can") or the eye box (XY-003)
+  catches it here. Golden: `files-v1/missed/xeyes/2`, the right camera's clock set back 50 ms at
   pulse 5250; and `files-v1/absent/xeyes/1`, a `camera_clock_set` for each eye after the 11 s silence.
 - **(ii) Both cameras take the same pulse: yes.** The eye box makes the one pulse that starts both (design §3.3). Their offsets do not move
   as one: each `camera_ns` runs on its own camera's clock, so each eye's offset from the pulses drifts at that clock's own rate. Our

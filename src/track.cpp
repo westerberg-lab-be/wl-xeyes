@@ -206,8 +206,8 @@ struct Tracker::Path {
   Onward middles, sendings;  // the times on the cable
 };
 
-/// What the camera's clock said of an image that the files must keep: that it was found set, or could not say which trigger the
-/// image belongs to (`docs/contracts/xeyes-files.md`, the events). Into the recorder's queue, which never waits or allocates.
+/// What the camera's clock said of an image that the files must keep: that it was found set (`docs/contracts/xeyes-files.md`, the
+/// events). Into the recorder's queue, which never waits or allocates.
 static void tell_clock(Recorder& to, Eye eye, std::uint64_t pulse, CameraClock::Forgot forgot, const TriggerMatch::Out& matched) noexcept {
   using F = CameraClock::Forgot;
   std::string_view why;
@@ -221,12 +221,28 @@ static void tell_clock(Recorder& to, Eye eye, std::uint64_t pulse, CameraClock::
       break;
   }
   if (!why.empty()) to.event({.event = "camera_clock_set", .why = why, .eye = eye, .pulse = pulse});
-  if (matched.said == TriggerMatch::Said::unsure) {
-    to.event({.event = "trigger_unsure",
-              .why = "the camera's clock could not say which trigger this image belongs to: its back end's count was taken",
-              .value = matched.periods, .eye = eye, .pulse = pulse});
-  }
 }
+
+/// Images in a row whose camera's clock could not say which trigger each is: one `trigger_unsure` for all of them, told when the
+/// row ends, so that a clock that cannot be read costs one line, not one an image.
+struct Unsure {
+  std::uint64_t first = 0, count = 0;
+  double largest = 0;  // the largest step, in periods
+  std::uint16_t recording = 0;
+
+  void take(const TriggerMatch::Out& matched, std::uint16_t in) noexcept {
+    if (count++ == 0) first = matched.pulse, largest = matched.periods, recording = in;
+    else largest = std::max(largest, matched.periods);
+  }
+  void tell(Recorder* to, Eye eye) noexcept {
+    if (count > 0 && to) {
+      to->event({.event = "trigger_unsure",
+                 .why = "the camera's clock could not say which trigger these images are: each took its back end's count",
+                 .value = largest, .eye = eye, .pulse = first, .count = count});
+    }
+    count = 0;
+  }
+};
 
 void Tracker::Path::receive(Side& side) noexcept {
   std::optional<std::uint64_t> last;  // the back end's count of the last image
@@ -235,6 +251,7 @@ void Tracker::Path::receive(Side& side) noexcept {
   std::uint64_t given = 0;
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
   TriggerMatch match(side.camera->facts().rate_hz);
+  Unsure unsure;
   if (!side.not_opened.empty()) side.why = side.not_opened, side.lost = true;
   while (side.not_opened.empty() && !stopping.load(std::memory_order_relaxed)) {
     if (in_step() && side.done.load(std::memory_order_acquire) < given) {
@@ -269,7 +286,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     // an image is, so that a trigger one camera missed leaves a gap in that eye alone (trigger_match.hpp).
     const std::uint64_t count = header.pulse;
     const bool same = last == count;
-    if (last && count < *last) ++starts, match.start_over();
+    if (last && count < *last) ++starts, match.start_over(), unsure.tell(recorder(unsure.recording), side.eye);
     last = count;
     CameraClock::Forgot forgot = CameraClock::Forgot::nothing;
     TriggerMatch::Out matched{pulse, TriggerMatch::Said::matched};
@@ -283,6 +300,11 @@ void Tracker::Path::receive(Side& side) noexcept {
     const AtOnePulse::Place at = AtOnePulse::place(starts + side.ahead.load(std::memory_order_relaxed), header.pulse);
     const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
     if (Recorder* const notes = recorder(recording)) tell_clock(*notes, side.eye, header.pulse, forgot, matched);
+    if (!same) {
+      if (unsure.count > 0 && (matched.said != TriggerMatch::Said::unsure || unsure.recording != recording))
+        unsure.tell(recorder(unsure.recording), side.eye);
+      if (matched.said == TriggerMatch::Said::unsure) unsure.take(matched, recording);
+    }
     if (older(settings, side.receiver_at.settings) || older(recording, side.receiver_at.recording)) {
       // It comes so long after the other eye's that this one had gone over without it. There is no going back.
       side.passed_over.fetch_add(1, std::memory_order_relaxed);
@@ -315,6 +337,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     for_pair.call();
     side.for_finder.call();
   }
+  unsure.tell(recorder(unsure.recording), side.eye);
   if (side.why.empty()) side.why = "stopped";
   side.camera->stop();
   side.receiver_at.end();

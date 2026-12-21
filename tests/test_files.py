@@ -198,11 +198,24 @@ def test_a_camera_clock_that_is_set_is_said_and_costs_no_row(tmp_path):
 
 def test_a_step_the_clock_cannot_place_is_said_and_takes_the_count(tmp_path):
     """The right camera's image of trigger 300 began 0.4 of a period late by its clock: neither it nor the next can be placed by
-    the clock, so each takes its back end's count, and each has a `trigger_unsure` line with its step in periods."""
+    the clock, so each takes its back end's count, and the two have one `trigger_unsure` line, with the larger step in periods."""
     session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: 400_000 if t == 300 else 0}, triggers=600)
     assert session.rows.pulse.tolist() == list(range(600)) and (session.rows.right_came == 1).all()
-    unsure = [(e["eye"], e["pulse"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
-    assert unsure == [("right", 300, 1.4), ("right", 301, 0.6)]
+    unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
+    assert unsure == [("right", 300, 2, 1.4)]
+
+
+def test_a_clock_that_cannot_be_read_for_long_costs_one_line(tmp_path):
+    """From trigger 300 to 799 each step of the right camera's clock is 1.4 periods: 500 images in a row the clock cannot place.
+    They take their back end's count and have one `trigger_unsure` line between them, not one each (the receiving thread is the
+    hot path), told once the clock places an image again; and one more for a second such row, told as the recording ends."""
+    def late(t):  # ns, at 1000 a second
+        return 400_000 * (max(min(t, 799) - 299, 0) + max(t - 1099, 0))
+
+    session = triggered(tmp_path, clock={Eye.RIGHT: late}, triggers=1200)
+    assert session.rows.pulse.tolist() == list(range(1200)) and (session.rows.right_came == 1).all()
+    unsure = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3)) for e in session.events if e["event"] == "trigger_unsure"]
+    assert unsure == [("right", 300, 500, 1.4), ("right", 1100, 100, 1.4)]
 
 
 def test_a_long_silence_is_named_and_not_filled(tmp_path):
