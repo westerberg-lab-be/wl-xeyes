@@ -176,6 +176,11 @@ class Recorder {
     Eye eye = Eye::not_stated;
     std::optional<std::uint64_t> pulse = std::nullopt;  ///< left out: the newest row's
     std::string_view who = {};             ///< a person, if one did it
+    std::optional<std::uint64_t> count = std::nullopt;  ///< how many, where an event stands for several
+    std::int64_t at_ns = 0;  ///< when, on the recorder's clock, for one told later than it happened; 0: now
+    /// The count `pulse` is of (`Counting::start`), for a note from a camera's thread, which can be ahead of the rows or behind
+    /// them: its `run` is that count's. None: the rows' run when it is written.
+    std::optional<std::uint32_t> start = std::nullopt;
   };
   /// Whether there was room for it: 64 bytes of name, 400 of words.
   bool event(const Note& note) noexcept;

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "at_one_pulse.hpp"
+#include "trigger_match.hpp"
 #include "path.hpp"
 #include "xeyes/pair.hpp"
 
@@ -205,11 +206,70 @@ struct Tracker::Path {
   Onward middles, sendings;  // the times on the cable
 };
 
+/// What the camera's clock said of images that the files must keep (`docs/contracts/xeyes-files.md`, the events): that it was found
+/// set, that it gave no time, or that it could not say which trigger an image is. **One line for a run of like images of one eye**,
+/// told when the run ends, so that a clock that cannot be read, or stands still, costs one line and not one an image. Into the
+/// recorder's queue, which never waits or allocates.
+struct ClockNotes {
+  std::string_view event, why;  // the run's; no event: none
+  std::uint64_t first = 0, count = 0;
+  double largest = kNotFound;  // the largest step, in periods, of a `trigger_unsure`
+  std::uint16_t recording = 0;
+  std::int64_t at_ns = 0;  // the first image's
+  std::uint32_t start = 0;  // the count of its pulses, as the recorder numbers them
+
+  /// What, if anything, is said of this image.
+  static std::pair<std::string_view, std::string_view> of(CameraClock::Forgot forgot, const TriggerMatch::Out& matched) noexcept {
+    using F = CameraClock::Forgot;
+    using S = TriggerMatch::Said;
+    switch (matched.said) {
+      case S::clock_set:
+        switch (forgot) {
+          case F::went_back: return {"camera_clock_set", "the camera's clock ran backward"};
+          case F::early: return {"camera_clock_set", "an image came sooner than any image can: the camera's clock was set"};
+          case F::late: return {"camera_clock_set", "its images came later than its clock allows, for half a second together: it was set, or ran off"};
+          default: break;
+        }
+        if (matched.set == TriggerMatch::Set::forward)
+          return {"camera_clock_set", "the clock said triggers the count did not see, and the image came half a period or more sooner after its "
+                                      "exposure than this camera's recent quickest: the camera's clock was set forward"};
+        return {"camera_clock_set", "the camera's clock ran backward or stood still while its count rose"};
+      case S::no_clock: return {"camera_clock_set", "the camera gave no time of its own with these images: each took its back end's count"};
+      case S::unsure:
+        if (matched.by == TriggerMatch::Long::arrivals)
+          return {"trigger_unsure", "after more than 250 periods without an image the count disagreed with the camera's clock: the whole "
+                                    "periods between this PC's two arrivals were taken, which the clock agreed with"};
+        if (matched.by == TriggerMatch::Long::clock)
+          return {"trigger_unsure", "after more than 250 periods without an image the count disagreed with the camera's clock, and the "
+                                    "arrivals could not say: the clock's place was taken, within 500 periods"};
+        return {"trigger_unsure", "the camera's clock could not say which trigger these images are: each took its back end's count"};
+      default: return {};
+    }
+  }
+  void take(std::pair<std::string_view, std::string_view> said, const TriggerMatch::Out& matched, std::uint16_t in, std::int64_t now,
+            std::uint32_t of) noexcept {
+    if (count++ == 0) event = said.first, why = said.second, first = matched.pulse, largest = kNotFound, recording = in, at_ns = now, start = of;
+    if (event == "trigger_unsure") largest = std::isnan(largest) ? matched.periods : std::max(largest, matched.periods);
+  }
+  bool same(std::pair<std::string_view, std::string_view> said, std::uint16_t in) const noexcept {
+    return count > 0 && said.first == event && said.second == why && in == recording;
+  }
+  void tell(Recorder* to, Eye eye) noexcept {
+    if (count > 0 && to)
+      to->event({.event = event, .why = why, .value = largest, .eye = eye, .pulse = first, .count = count, .at_ns = at_ns, .start = start});
+    count = 0;
+  }
+};
+
 void Tracker::Path::receive(Side& side) noexcept {
-  std::optional<std::uint64_t> last;
+  std::optional<std::uint64_t> last;  // the back end's count of the last image
+  std::uint64_t pulse = 0;            // and its place by the camera's clock
   std::uint32_t starts = 0;
   std::uint64_t given = 0;
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
+  TriggerMatch match(side.camera->facts().rate_hz);
+  ClockNotes notes;
+  std::uint64_t unwrap = 0;  // added to the back end's count, for each time it went round a counter of 16 or 32 bits
   if (!side.not_opened.empty()) side.why = side.not_opened, side.lost = true;
   while (side.not_opened.empty() && !stopping.load(std::memory_order_relaxed)) {
     if (in_step() && side.done.load(std::memory_order_acquire) < given) {
@@ -225,6 +285,9 @@ void Tracker::Path::receive(Side& side) noexcept {
     const Next next = side.camera->next(kPatience);
     if (std::holds_alternative<Waited>(next)) {
       without_images(side);
+      // A run of notes goes to its own recording, while that one's recorder is still there to take it.
+      if (notes.count > 0 && notes.recording != static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)))
+        notes.tell(recorder(notes.recording), side.eye);
       if (in_step() && options.clock.now() != asked) {  // a simulated camera moves the clock by waiting
         side.quiet_until.store(options.clock.now(), std::memory_order_release);
         for_pair.call();
@@ -240,10 +303,49 @@ void Tracker::Path::receive(Side& side) noexcept {
     }
     ImageHeader header = image->header;
     header.eye = side.eye;
+    // The back end's count says when a count starts over and when an image came twice; the camera's clock says which trigger
+    // an image is, so that a trigger one camera missed leaves a gap in that eye alone (trigger_match.hpp).
     const bool same = last == header.pulse;
-    if (last && header.pulse < *last) ++starts;
+    if (last && header.pulse < *last) {
+      // A counter of 16 or 32 bits that went round, by as many images as the clock says, is no new count (XY-050).
+      if (const std::uint64_t modulus = match.wrapped(*last, header.pulse, header.camera_ns)) {
+        unwrap += modulus;
+      } else {
+        notes.tell(recorder(notes.recording), side.eye);
+        ++starts, unwrap = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
+      }
+    }
+    last = header.pulse;
+    const std::uint64_t count = header.pulse + unwrap;
+    CameraClock::Forgot forgot = CameraClock::Forgot::nothing;
+    TriggerMatch::Out matched{pulse, TriggerMatch::Said::matched};
+    if (!same) {
+      forgot = side.clock.image(header.camera_ns, header.exposure_ns, header.arrived_ns);
+      const bool set = forgot != CameraClock::Forgot::nothing && forgot != CameraClock::Forgot::silent;
+      matched = match.take(count, header.camera_ns, header.arrived_ns, set);
+      pulse = matched.pulse;
+    }
+    header.pulse = pulse;  // an image twice is the first one's
     const AtOnePulse::Place at = AtOnePulse::place(starts + side.ahead.load(std::memory_order_relaxed), header.pulse);
     const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
+    if (!same) {
+      const std::int64_t now = in_step() ? header.arrived_ns : options.clock.now();  // as the pairing thread is told it came
+      const std::uint32_t of = starts + side.ahead.load(std::memory_order_relaxed);  // as the pairing thread tells the recorder
+      if (forgot == CameraClock::Forgot::silent) {  // once in 2 s at most: no run to wait for
+        if (Recorder* const to = recorder(recording))
+          to->event({.event = "camera_clock_set", .why = "no image for more than 2 s by the camera's clock: its rate to this PC's is learned again",
+                     .eye = side.eye, .pulse = pulse, .at_ns = now, .start = of});
+      }
+      if (matched.late_pulse != 0) {  // once a silence at most: no run to wait for
+        if (Recorder* const to = recorder(recording))
+          to->event({.event = "trigger_unsure", .why = "the first image after more than 250 periods without one came half a period or more "
+                                                      "later than this camera's quickest since: it, and this count's images after it, may stand a trigger late",
+                     .value = matched.late_periods, .eye = side.eye, .pulse = matched.late_pulse, .count = 1, .at_ns = now, .start = of});
+      }
+      const auto said = ClockNotes::of(forgot, matched);
+      if (notes.count > 0 && !notes.same(said, recording)) notes.tell(recorder(notes.recording), side.eye);
+      if (!said.first.empty()) notes.take(said, matched, recording, now, of);
+    }
     if (older(settings, side.receiver_at.settings) || older(recording, side.receiver_at.recording)) {
       // It comes so long after the other eye's that this one had gone over without it. There is no going back.
       side.passed_over.fetch_add(1, std::memory_order_relaxed);
@@ -259,7 +361,6 @@ void Tracker::Path::receive(Side& side) noexcept {
       side.images.fetch_add(1, std::memory_order_release);
       continue;
     }
-    last = header.pulse;
     if (in_step()) options.clock.wait_until(header.arrived_ns);
 
     Copy& copy = side.newest.filling();
@@ -267,7 +368,6 @@ void Tracker::Path::receive(Side& side) noexcept {
     copy.header = header;
     copy.start = starts;
     copy.settings = settings, copy.recording = recording;
-    side.clock.image(header.camera_ns, header.exposure_ns, header.arrived_ns);
     // Full, the pairing thread has stood still for 64 images: that this one came is then not known there.
     const bool told = side.came.put({header, in_step() ? header.arrived_ns : options.clock.now(), starts, place, recording,
                                      side.clock.middle(header.camera_ns, header.exposure_ns)});
@@ -278,6 +378,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     for_pair.call();
     side.for_finder.call();
   }
+  notes.tell(recorder(notes.recording), side.eye);
   if (side.why.empty()) side.why = "stopped";
   side.camera->stop();
   side.receiver_at.end();

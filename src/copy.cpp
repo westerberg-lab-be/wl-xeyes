@@ -530,7 +530,7 @@ class Copying {
           continue;
         }
       } else {
-        file.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
+        file.about = {{"format", "xeyes-video"}, {"version", 1}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
       }
       out.push_back(std::move(file));
     }
@@ -736,7 +736,7 @@ class Copying {
     }
     lab_.still_there();
     const Json record{{"format", "xeyes-recordings"},
-                      {"version", 0},
+                      {"version", 1},
                       {"session", id_of_session.empty() ? Json(nullptr) : Json(id_of_session)},
                       {"lab_ns", lab_now()},
                       {"program", program()},
@@ -1107,7 +1107,7 @@ std::string write_beside(const std::string& folder, const std::string& name, con
 
 std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
   return write_beside(folder, kSessionOver, [&](std::uint32_t after) {
-    return Json{{"format", "xeyes-session-over"}, {"version", 0}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
+    return Json{{"format", "xeyes-session-over"}, {"version", 1}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
   });
 }
 
@@ -1116,7 +1116,7 @@ std::string write_unrecorded_warn(const std::string& folder, const std::string& 
     const Json change = Json::parse(change_json);
     const std::int64_t now = lab_now();
     return write_beside(folder, std::string(kUnrecordedWarn) + "." + std::to_string(now) + ".json", [&](std::uint32_t after) {
-      Json said{{"format", "xeyes-lamp-dim-band"}, {"version", 0}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}};
+      Json said{{"format", "xeyes-lamp-dim-band"}, {"version", 1}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}};
       for (const char* const key : {"value", "who", "asks", "first_lab_ns", "last_lab_ns"}) said[key] = change.value(key, Json());
       return said;
     });
@@ -1129,7 +1129,7 @@ void mark_lab_storage(const std::string& folder) {
   const Descriptor there(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (!there) throw CopyError(folder + ": " + in_words(errno));
   if (json_in(there.get(), kMark)) throw CopyError(folder + ": there is a " + kMark + " already");
-  const Json mark{{"format", "xeyes-lab-storage"}, {"version", 0}, {"id", some_hex() + some_hex()},
+  const Json mark{{"format", "xeyes-lab-storage"}, {"version", 1}, {"id", some_hex() + some_hex()},
                   {"means", "xeyes-copy may put recordings here, and then remove them from the recording PC"}};
   if (const int error = write_json(fs::path(folder) / kMark, mark)) throw CopyError(folder + ": " + reason(error));
 }

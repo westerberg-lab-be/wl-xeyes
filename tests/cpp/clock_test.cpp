@@ -578,6 +578,27 @@ TEST(CameraClock, a_camera_whose_clock_is_set_is_noticed) {
   }
 }
 
+/// Each time it forgets, the image that made it says why, once: what the files write as `camera_clock_set` (track.cpp).
+TEST(CameraClock, says_why_it_forgot_at_the_image_that_made_it) {
+  using F = CameraClock::Forgot;
+  for (const auto& [step, why] : {std::pair{3 * kMs, F::early}, {-3 * kMs, F::went_back}, {500 * kUs, F::early}, {-500 * kUs, F::late},
+                                   {3'600 * kSecond, F::silent}, {-60 * kSecond, F::went_back}}) {
+    Camera1 camera;
+    camera.set = [&](std::int64_t k) { return k >= 12'345 ? step : 0; };
+    CameraClock clock(camera.stated);
+    std::vector<std::pair<std::int64_t, F>> said;
+    for (std::int64_t k = 0; k < 20'000; ++k) {
+      const double rest = std::exponential_distribution<double>(1 / 80e3)(camera.random);
+      const F forgot = clock.image(camera.camera(k), camera.exposure, camera.ours(k) + camera.exposure + camera.quickest + std::llround(rest));
+      if (forgot != F::nothing) said.push_back({k, forgot});
+    }
+    ASSERT_EQ(said.size(), 1U) << step;
+    EXPECT_EQ(said[0].second, why) << step;
+    EXPECT_GE(said[0].first, 12'345) << step;
+    EXPECT_LE(said[0].first, 12'345 + 700) << step;
+  }
+}
+
 TEST(CameraClock, after_a_silence_it_starts_again) {
   Camera1 camera;
   CameraClock clock(camera.stated);

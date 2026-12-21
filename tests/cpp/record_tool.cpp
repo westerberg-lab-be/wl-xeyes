@@ -202,12 +202,21 @@ class Listener {
   std::thread thread_;
 };
 
-/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES LAB KILL RESTARTS RIG...: two videos in step through the tracker, as
-/// their records say, with video kept of the first VIDEO pulses and patches of the first PATCHES. What was sent goes to the
-/// file MESSAGES; this PC's calendar clock is synchronized until LAB ms, or unknown if that is 0; KILL pulses after the first this
-/// program is killed, or never if that is 0; RESTARTS above 0 begins the recording as one after that many restarts; RIG is `SimRig`'s.
-/// The lab's time of the moment 5 s is always the same.
-int path(const std::vector<std::string>& a) {
+/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES LAB KILL RESTARTS [box=none] [over=WHO] RIG...: two videos in
+/// step through the tracker, as their records say, with video kept of the first VIDEO pulses and patches of the first PATCHES. What
+/// was sent goes to the file MESSAGES; this PC's calendar clock is synchronized until LAB ms, or unknown if that is 0; KILL pulses after
+/// the first this program is killed, or never if that is 0; RESTARTS above 0 begins the recording as one after that many restarts;
+/// `box=none` records with no eye box, as a rig has none until one is built (XY-003); `over=WHO` ends the recording as wl-xcon's `close`
+/// with `over` does, with `session_over`; RIG is `SimRig`'s. The lab's time of the moment 5 s is always the same.
+int path(const std::vector<std::string>& given) {
+  std::vector<std::string> a;
+  bool no_box = false;
+  std::string over;
+  for (std::size_t k = 0; k < given.size(); ++k) {
+    if (k >= 13 && given[k] == "box=none") no_box = true;
+    else if (k >= 13 && given[k].starts_with("over=")) over = given[k].substr(5);
+    else a.push_back(given[k]);
+  }
   Setup setup = load_setup(a[2]);
   for (auto& eye : setup.eyes) eye.camera.image_delay = ImageDelay{0, 0};  // as `xeyes-track` has a file's images: at the exposure's end
   constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
@@ -229,7 +238,7 @@ int path(const std::vector<std::string>& a) {
   Hardware hardware{.cameras = {simulated_report(setup.eyes[0].camera), simulated_report(setup.eyes[1].camera)},
                     .heat = [&clock, start](Eye) { return std::optional(simulated_heat(static_cast<double>(clock.now() - start) / 1e9)); },
                     .pc = [] { return PcHeat{}; },
-                    .box = &box};
+                    .box = no_box ? nullptr : &box};
   Recorder recorder({a[3], a[4], a[5], a[6], "example-" + a[6], "simulated", "both"}, setup, Keep::full, limits, clock,
                     [](std::int64_t ns) { return LabTime{kLab - kStart + ns}; }, std::move(hardware));
   if (restarts > 0) {  // as `xeyes-track` begins a recording that goes on with a session after its program stopped
@@ -245,14 +254,19 @@ int path(const std::vector<std::string>& a) {
   live::Message header;
   header.setup = setup.setup, header.settings = setup.number, header.optical_setup = optical_setup(setup);
   SimRig rig({a.begin() + 13, a.end()}, kStart, recorder);
-  std::optional<std::uint64_t> first;
+  std::optional<std::uint64_t> last;
+  std::int64_t shift = 0;  // a pulse's place from the first image, less the pulse: by the clock again where the count started over
   std::atomic<const Tracker*> running{nullptr};
   const auto before = [&](Eye eye, std::uint64_t pulse) {
     if (eye == Eye::right) return;
     const Tracker* const sends = running;
     while (sends && sends->counts().send.sent > listener.read + 3) std::this_thread::sleep_for(20us);  // few fit a socket
-    if (!first) first = pulse;
-    const std::uint64_t place = pulse - *first;
+    if (!last) shift = -static_cast<std::int64_t>(pulse);
+    if (last && pulse < *last) {
+      shift = std::llround(static_cast<double>(clock.now() - start) * setup.eyes[0].camera.rate_hz / 1e9) - static_cast<std::int64_t>(pulse);
+    }
+    last = pulse;
+    const auto place = static_cast<std::uint64_t>(static_cast<std::int64_t>(pulse) + shift);
     if (kill_at != 0 && place == kill_at) {
       while (std::filesystem::file_size(session + "/live.bin") < (kill_at - 310) * 440) std::this_thread::sleep_for(1ms);  // 256 pulses and a blink's pads are held back
       std::raise(SIGKILL);
@@ -275,6 +289,7 @@ int path(const std::vector<std::string>& a) {
   tracker.start();
   while (!tracker.wait(1s)) {
   }
+  if (!over.empty()) recorder.event({.event = "session_over", .who = over});  // as `close` with `over` writes it (control.cpp)
   return ended(recorder);
 }
 

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <functional>
 #include <list>
@@ -36,6 +37,8 @@ class HandCamera final : public Camera {
             live::Barcode barcode = live::Barcode::unknown) {
     ImageHeader header;
     header.pulse = header.frame = pulse;
+    // A camera's clock, one period a pulse: the tracker places each image by it (trigger_match.hpp).
+    header.camera_ns = std::llround(static_cast<double>(pulse) * 1e9 / facts().rate_hz);
     header.arrived_ns = arrived_ns;
     header.barcode = barcode;
     header.eye = Eye::left;  // whatever a camera says: whose image it is, is for the tracker to know

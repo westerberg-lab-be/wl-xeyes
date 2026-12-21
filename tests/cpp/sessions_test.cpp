@@ -55,13 +55,15 @@ struct Program {
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says.
+  /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says. `audits`: whether
+  /// condensed video keeps its audit stretches, which fall where the calendar's minute does, so a test of the events cannot know.
   explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
-                   double window_s = 10) {
+                   double window_s = 10, bool audits = true) {
     gone = drive_gone;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.window_s = window_s;
     parts.setup.space.look_s = 0.001;
+    if (!audits) parts.setup.condensed.audit_every_s = 0;
     parts.make = [this](const Setup&, Tracker::Options options) {
       auto l = std::make_unique<HandCamera>(), r = std::make_unique<HandCamera>();
       left = l.get(), right = r.get();
@@ -196,7 +198,7 @@ TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
 }
 
 TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
-  Program program;
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, false);  // an `audit` line came when a condensing fell in a minute's first 2 s
   const fs::path root = program.folder.at / "storage", lab = program.folder.at / "lab";
   fs::create_directories(lab);
   mark_lab_storage(lab.string());

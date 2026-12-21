@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-087.**
+**Next free ID: XY-090.**
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -80,6 +80,9 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-080** Make `Video::let_go` look only at the files kept for now, by a queue of them or a cursor to the oldest, not at every finished file at every image; and retry an unlink that keeps failing no more than once per file every so many images. Since XY-070 it runs for every image written or refused, and `files_` is never pruned, so a long session with many losses scans thousands of entries an image (M3 of the review of 2810307). The cost is unmeasured. — 2026-12-16, [src/record_files.cpp](../src/record_files.cpp) — waits on: nothing
 - **XY-035** Give the finder a way to fit one spot in a small piece of a picture, for the re-read of patches, which now draws a picture around them for the whole finder to find. — 2026-12-12, [how patches are read](contracts/improved.md#rowsbin-448-bytes-a-row) — waits on: somebody at work on the finder
 - **XY-025** Place the simulated eye's P4 from a ray trace: it comes nearest to P1 at about 5° right and 10° down only because its starting place was assumed. A trace through the published eye puts that where the eye looks halfway between lamp and camera, about 25° below straight ahead with the design's layout, off the screen. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: the layout of lamp and camera being settled
+
+- **XY-088** Make the golden sessions the same bytes each time `tools/make_golden_session.py` runs: recording ids and lab times differ, and so does the number of patches kept, because `stop_patches` goes through the recorder's queue while images are still being written; under load one run kept 4 MB of patches in `deeper-v1` and failed its size test. Rows are the same each run but for `lab_error_ns`. — 2026-12-21, [pitfall P58](pitfalls.md#in-the-repository) — waits on: nothing
+- **XY-089** Have `CLEANROOM.md` say how the trigger matching of XY-087 (`src/trigger_match.hpp`: an image's place from its camera's clock's steps) was made, if its method lines need it. No agent may open that file: a person cleared to read it does this. — 2026-12-21, [which pulse an image is](contracts/xeyes-files.md#words-that-sound-alike) — waits on: a person cleared for `CLEANROOM.md`
 
 ## Needs the rig
 

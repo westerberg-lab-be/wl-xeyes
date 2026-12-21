@@ -269,17 +269,19 @@ TimeAsker::Counts RigClock::counts() const noexcept {
 
 // A camera's clock -----------------------------------------------------------------------------------
 
-void CameraClock::image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::int64_t arrived_ns) noexcept {
-  if (!delay_ || !is_time(arrived_ns) || camera_ns <= -kNoClock || camera_ns >= kNoClock) return;
+CameraClock::Forgot CameraClock::image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::int64_t arrived_ns) noexcept {
+  if (!delay_ || !is_time(arrived_ns) || camera_ns <= -kNoClock || camera_ns >= kNoClock) return Forgot::nothing;
+  forgot_ = Forgot::nothing;
   const std::int64_t after = arrived_ns - camera_ns - exposure_ns;
   // Backward, or nothing for so long that the rate is anyone's guess.
-  if (open_ && (camera_ns < last_ || camera_ns - last_ > ClockPair::kSilentNs)) forget();
+  if (open_ && camera_ns < last_) forget(Forgot::went_back);
+  else if (open_ && camera_ns - last_ > ClockPair::kSilentNs) forget(Forgot::silent);
   if (!open_) apart_ = after;
   double late = static_cast<double>(after - apart_);
   if (known_) {
     const Middle now = offset(camera_ns);
     // Here sooner than any image can be: the camera's clock was set.
-    if (late - static_cast<double>(delay_->least_ns) < static_cast<double>(now.ns - now.error_ns)) forget();
+    if (late - static_cast<double>(delay_->least_ns) < static_cast<double>(now.ns - now.error_ns)) forget(Forgot::early);
   }
   if (!open_) {
     apart_ = after;
@@ -293,6 +295,7 @@ void CameraClock::image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::
     open_->late = late;
     open_->at = camera_ns;
   }
+  return forgot_;
 }
 
 /// Of the `kWindow` groups that end with the one so many before the last: the image that came soonest after its
@@ -343,10 +346,11 @@ void CameraClock::close() noexcept {
     const double at_most = g.late - static_cast<double>(delay_->least_ns) + (rate_ + rate_error_ + ClockPair::kWander) * dt;
     agree = at_least <= at_most + kGrainNs;
   }
-  if (!agree) forget();
+  if (!agree) forget(Forgot::late);
 }
 
-void CameraClock::forget() noexcept {
+void CameraClock::forget(Forgot why) noexcept {
+  forgot_ = why;
   open_.reset();
   count_ = 0;
   known_ = false;

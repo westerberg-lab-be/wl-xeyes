@@ -3,7 +3,8 @@
 What `xeyes-retrack` makes after a session: the same measurements, read again from the video and from the kept pixels by the same
 finder, with the recording's own settings or with better ones. For wl-xpreproc, and for anybody who reads a session.
 
-**`version` is 0 until wl-xpreproc has agreed**, as in `docs/contracts/xeyes-files.md`, which this page goes with.
+**`version` is 0 until wl-xpreproc has agreed.** `docs/contracts/xeyes-files.md`, which this page goes with, is version 1 and frozen since 2026-12-21;
+this page is not part of that freeze.
 
 - Written by `src/record_again.cpp`, read by `wl_xeyes.improved`. `improved.open(storage, number).check(session)` says in words what is wrong.
 - The file describes itself: a reader can be built from `improved.json` alone. `tests/test_retrack.py` holds this page to it.

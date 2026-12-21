@@ -58,6 +58,7 @@ void FileCamera::do_open() {
 void FileCamera::do_arm() {
   waiting_.reset();
   last_camera_ns_.reset();
+  last_arrived_ns_ = 0;
   due_ = clock_.now();
 }
 
@@ -79,13 +80,18 @@ Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     const auto header = unpack_image_header(std::span(bytes).first(static_cast<std::size_t>(got)));
     if (const std::string_view why = refuses(header); !why.empty()) return Ended{why};
     waiting_ = header;
-    if (last_camera_ns_ && header->camera_ns > *last_camera_ns_) {
+    // Its turn: by the times the file says its images arrived, where it says them; else by its camera's times. A camera's clock that
+    // was set moves its times, and not when its images came.
+    const bool by_arrival = last_arrived_ns_ != 0 && header->arrived_ns != 0;
+    if (by_arrival ? header->arrived_ns > last_arrived_ns_ : last_camera_ns_ && header->camera_ns > *last_camera_ns_) {
       // As unsigned, so that no two times can overflow it; past what `due_` can hold, it waits for good.
-      const auto step = static_cast<std::uint64_t>(header->camera_ns) - static_cast<std::uint64_t>(*last_camera_ns_);
+      const auto step = by_arrival ? static_cast<std::uint64_t>(header->arrived_ns) - static_cast<std::uint64_t>(last_arrived_ns_)
+                                   : static_cast<std::uint64_t>(header->camera_ns) - static_cast<std::uint64_t>(*last_camera_ns_);
       constexpr auto kEnd = std::numeric_limits<std::int64_t>::max();
       due_ = step > static_cast<std::uint64_t>(kEnd - due_) ? kEnd : due_ + static_cast<std::int64_t>(step);
     }
     last_camera_ns_ = header->camera_ns;
+    last_arrived_ns_ = header->arrived_ns;
   }
   if (paced_) {
     const std::int64_t until = Camera::until(clock_.now(), wait);

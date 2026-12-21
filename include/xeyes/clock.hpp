@@ -217,8 +217,16 @@ class CameraClock {
  public:
   explicit CameraClock(std::optional<ImageDelay> delay) noexcept : delay_(delay) {}
 
-  /// An image that came, measured or not, in order.
-  void image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::int64_t arrived_ns) noexcept;
+  /// Why it forgot what it knew of the camera's clock, at one image.
+  enum class Forgot : std::uint8_t {
+    nothing,    ///< it did not
+    went_back,  ///< the camera's time ran backward
+    silent,     ///< no image for longer than `ClockPair::kSilentNs` by the camera's clock, so its rate is anyone's guess
+    early,      ///< the image came sooner than any image can: the camera's clock was set
+    late,       ///< its images came later than its clock allows, for half a second together: it was set, or ran off
+  };
+  /// An image that came, measured or not, in order. Whether this image made it forget, and why (`camera_clock_set` in the files).
+  Forgot image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::int64_t arrived_ns) noexcept;
 
   struct Middle {
     std::int64_t ns;        ///< ours
@@ -243,7 +251,7 @@ class CameraClock {
   const Group& group(std::size_t age) const noexcept { return groups_[(end_ - 1 - age) % kGroups]; }
   Line quickest(std::size_t newest, double rate) const noexcept;
   void close() noexcept;
-  void forget() noexcept;
+  void forget(Forgot why) noexcept;
   Middle offset(std::int64_t camera_ns) const noexcept;  // our clock less the camera's, less `apart_`
 
   const std::optional<ImageDelay> delay_;
@@ -254,6 +262,7 @@ class CameraClock {
   double rate_ = 0, rate_error_ = ClockPair::kFastest;
   Line line_;
   bool known_ = false;
+  Forgot forgot_ = Forgot::nothing;  // at the image being taken
   std::uint64_t started_over_ = 0;
 };
 

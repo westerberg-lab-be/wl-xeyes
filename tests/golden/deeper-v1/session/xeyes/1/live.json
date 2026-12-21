@@ -1,18 +1,18 @@
 {
  "format": "xeyes-files",
- "version": 0,
- "recording": "beaabf99a8a45658",
+ "version": 1,
+ "recording": "4ce2a27cbe3d6116",
  "session": null,
  "animal": null,
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "c2a8657ff35e8c5c014c2e84049a8be40a17eaee",
+  "commit": "c0a3f9d3e6fabe06e3def9fb3335d54e8d9b6442",
   "dirty": true,
   "build": {
-   "type": "Release",
-   "compiler": "AppleClang 21.0.0.21000401",
+   "type": "RelWithDebInfo",
+   "compiler": "AppleClang 21.0.0.21000503",
    "sanitizers": null
   },
   "libraries": {
@@ -1322,8 +1322,8 @@
    "crc32": "0xb0b6cfd4"
   },
   "events.jsonl": {
-   "bytes": 931,
-   "crc32": "0xa0908660"
+   "bytes": 929,
+   "crc32": "0x473ac4a7"
   },
   "settings.jsonl": {
    "bytes": 0,

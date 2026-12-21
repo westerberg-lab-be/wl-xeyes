@@ -2,7 +2,7 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
-## Where the build is (2026-12-16)
+## Where the build is (2026-12-21)
 
 **What needs no hardware is built and merged into `main`** (176af7c, 2026-12-16), by the plan
 `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`: Tasks 1 to 13, with 12a, 12b and 12c, the whole-build review's fixes, and the
@@ -31,8 +31,8 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
 - **Task 6 is built: the files a session leaves.** `docs/contracts/xeyes-files.md`, written by `include/xeyes/record.hpp` on
   threads of its own and read by `wl_xeyes/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
-  500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 0 until wl-xpreproc agrees**, and no real session may name `xeyes`
-  in a DONE until its reader is merged. (`DONE` is now wl-xpreproc's DoneMarker: Task 12c.)
+  500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 1, frozen on 2026-12-21** (XY-087): a change to its bytes is
+  version 2. No real session may name `xeyes` in a DONE until wl-xpreproc's reader (its branch `feat/xeyes-reader`) is merged. (`DONE` is now wl-xpreproc's DoneMarker: Task 12c.)
 - **Task 7 is built: the rig's time on every sample, and its error.** `include/xeyes/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xeyes-track --time HOST:PORT` asks the rig; `python -m wl_xeyes.timepeer` stands in for it. Two
   things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
@@ -96,6 +96,16 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
   can take it (no tracker running, or the session not recorded again after a restart); the lamp, the speed and the slides wait for a session
   that is open but not recorded since a restart (**welfare items 2 and 4, stricter only; the PI's review of them is still to come**); the
   drive is judged by condensed video before a session; `DONE` never lists a copy's unfinished file. What they left: XY-061 to XY-063.
+- **XY-087, version 1 of the files (2026-12-21, branch `xy087-v1`)**, with wl-xpreproc's question (b) answered case by case in its asks.
+  On the PI's rulings that day: **each image's `pulse` is its trigger, placed by the steps of its camera's own clock** (`src/trigger_match.hpp`,
+  in `Tracker::Path::receive`), so a trigger one camera missed is a row with `came` 0 in that eye and the eyes stay aligned; where the clock
+  cannot say, the back end's count is taken and `trigger_unsure` says so, one line for a run of such images; where `CameraClock` drops what it knew, `camera_clock_set` says why.
+  A clock set forward is caught by how soon the camera's images come after their exposures, with nothing measured (`camera_clock_set`), and
+  each `why` of both events is a closed list in the contract. The review's fixes (1 critical, 3 important, 9 minor) the re-review's (1 important,
+  2 minor: after a long pause both eyes are placed by this PC's arrivals, which they share) and the second re-review's (an eye whose image
+  at a pause came late; what still splits the eyes is said, and the contract gives the reader a check) are the three commits before the
+  bump, each test seen to fail with its fix broken by hand. New goldens for wl-xpreproc's reader: `files-v1/pieces`, `absent`, `missed` (`docs/asks/wl-xpreproc.md`, "Version 1, frozen"). A pushed or
+  drawn camera in a test must now expose on its trigger period (pitfall P58; `tests/test_timepeer.py`'s cameras run at 200/s for it).
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
 - **The design:** `docs/superpowers/specs/2026-12-12-wl-xeyes-design.md`. The PI's decisions:
@@ -126,16 +136,11 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
 
 ## What is next
 
-1. **XY-072, the lamp warning's dead band, is built on branch `xy072-lamp-band`** (the PI said yes, 2026-12-16): once the lamp is said to be dim,
-   it is said until P1 is back at 0.7 plus `lamp_dim_band` (0.05, an engineering default), set on the console with `warn`
-   ([control.md](contracts/control.md#the-lamps-warning-warn)). The warning only: the lamp's levels and cap are untouched. Its review's six minor
-   findings are fixed in a second commit: the hold outlives a restart, every way it ends is written down, a kept or file band that cannot be used
-   is narrowed or dropped with a warning, and a `warn` while a session is not recorded is recorded. A third commit fixes the second review's
-   four: that `warn` is kept as one entry however many are asked, the log never holds up a restart's lamp, `xeyes-copy` takes away a
-   half-written band file, and wl-xpreproc's asks name the file. Welfare item 2, so it goes to the PI as built, and merges on his word.
+1. **Merge `xy087-v1`**, on the coordinator's word, after its review: the file format's version 1, frozen. wl-xpreproc's reader
+   (`feat/xeyes-reader`) merges only after it, against the goldens its asks name. Its two loose ends are XY-088 (goldens not the same
+   bytes each run) and XY-089 (`CLEANROOM.md`, for a person cleared to open it).
 2. **XY-076, the split wait**, with welfare item 1's review (`docs/contracts/faults.md`).
-3. Then the backlog's lines that wait on nothing. The file format is still version 0; it may become version 1 once wl-xpreproc has built its
-   reader against `main` (its owner's go-ahead is pending).
+3. Then the backlog's lines that wait on nothing.
 
 GitHub's runner differs from the Docker job in two ways that broke tests: its UDP buffer is a stock kernel's 208 KiB and its clock is
 synchronized (pitfalls P53, P54). The `test` job takes about 15 minutes there; its limit is 25.

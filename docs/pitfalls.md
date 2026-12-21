@@ -209,3 +209,10 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   `Log.a_refused_write_goes_again_row_by_row_to_the_last_of_the_room`). Lines (`events.jsonl`, `settings.jsonl`) have no size of
   their own and are left as before; video already writes one image's record at a time. `test_the_disk_filling` keeps its bound
   of one write and 2 blocks.
+- **P58. A simulated late image moved its exposure with its arrival.** `tests/sessions.py` drew a late image with its camera's time half a period
+  later too, since a paced file camera times arrivals by camera time, and the golden sessions carried it: a camera clock that stepped 1.5 and then
+  0.5 periods. wl-xpreproc set the tolerances of its reader on those steps (its question (b), 2026-12-21), and once the tracker placed images by
+  their camera's clock, each such step was a `trigger_unsure`. A triggered camera's exposure begins at the trigger whatever the image does after.
+  *We:* `tests/sessions.draw` keeps every late image's exposure on its trigger, and a paced file camera takes its turns by the arrivals the
+  file records (by camera time only where it records none), so a late image is late in arrival alone, played either way (2026-12-21). `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
+  had been taken, 2 to 3 ms apart at a stated 1000/s, and read as missed triggers: they are triggered at 200/s now.

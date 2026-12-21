@@ -729,7 +729,7 @@ def test_recordings_json_holds_the_record(over):
     assert "DONE written" in run.stdout
     all_there(over, before)
     said = files.recordings_json(session_of(over))
-    assert (said["format"], said["version"], said["sums"].split(",")[0]) == ("xeyes-recordings", 0, "BLAKE3")
+    assert (said["format"], said["version"], said["sums"].split(",")[0]) == ("xeyes-recordings", 1, "BLAKE3")
     assert said["storage"]["root"] == str(over.lab.resolve()) and said["session_folder"] == str(session_of(over).resolve())
     one, two = said["recordings"]
     assert (one["state"], one["closed"], two["state"], two["closed"]) == ("whole", False, "whole", True)
