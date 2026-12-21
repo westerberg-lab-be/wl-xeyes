@@ -1,9 +1,13 @@
-# The files a session leaves (format version 0)
+# The files a session leaves (format version 1, frozen)
 
 What wl-xeyes writes while it runs: one row for every image pulse, why each refused number was refused, small patches of
 the images, and the video. For wl-xpreproc, and for anybody who reads a session years later.
 
-**`version` is 0 until wl-xpreproc has agreed** (`docs/asks/wl-xpreproc.md`); until then anything here may change.
+**Version 1, frozen on 2026-12-21** (XY-087), for wl-xpreproc's reader (`docs/asks/wl-xpreproc.md`): **any change to the bytes of any file
+here, a name, a column, an event's fields or what a value means, is version 2**, with goldens of its own. Each JSON file this page names
+says `version` 1 (`live.json`, `storage.json`, a video's description, `recordings.json`, `session_over.json`, `lamp_dim_band.*.json` and the
+lab storage's mark), and `wl_xeyes.files` refuses a `live.json` or `recordings.json` of another. An event this page does not list is a
+change too. Version 0 was read by nobody but us. The packing's own `version` (below) and `improved/` (`improved.md`) count on their own.
 
 - Written by `Recorder` (`include/xeyes/record.hpp`), read by `wl_xeyes.files`. `files.open(folder, storage)` is one recording,
   and its `check()` says in words everything that is missing, cut or damaged; an empty list is a whole recording.
@@ -505,7 +509,7 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `opened_by`, `closed_by` | `who` | A person asked for it at the console |
 | `lamp_level` | `value`, W/m² at the eye | The lamp's level for the whole session. No such line: no lamp was asked |
 | `automatic` | `value` 1 or 0, `who` | Suggested settings are taken up between trials without asking, or no more |
-| `lamp_dim_band` | `value`, `who`; `why` for one asked before this recording | A person changed how far above `lamp_dim_part` P1 must be back before `lamp_dim` ends (`warn`, [control.md](control.md#the-lamps-warning-warn)). Asked while the recording was open, at once. Asked while the session was not recorded since a restart, only the last band asked, in the recording it goes on in, after `restarted`, with "asked while the session was not recorded since a restart: the last of N, asked from lab_ns A to B" in `why`. One no recording could take is in `lamp_dim_band.<lab_ns>.json` beside the recordings: `format` "xeyes-lamp-dim-band", `version` 0, `event` "lamp_dim_band", `after` (the highest-numbered recording then), `lab_ns`, `value`, `who`, `asks`, `first_lab_ns`, `last_lab_ns`. DONE never lists a half-written one. The band in force at a recording's start is not written (XY-077) |
+| `lamp_dim_band` | `value`, `who`; `why` for one asked before this recording | A person changed how far above `lamp_dim_part` P1 must be back before `lamp_dim` ends (`warn`, [control.md](control.md#the-lamps-warning-warn)). Asked while the recording was open, at once. Asked while the session was not recorded since a restart, only the last band asked, in the recording it goes on in, after `restarted`, with "asked while the session was not recorded since a restart: the last of N, asked from lab_ns A to B" in `why`. One no recording could take is in `lamp_dim_band.<lab_ns>.json` beside the recordings: `format` "xeyes-lamp-dim-band", `version` 1, `event` "lamp_dim_band", `after` (the highest-numbered recording then), `lab_ns`, `value`, `who`, `asks`, `first_lab_ns`, `last_lab_ns`. DONE never lists a half-written one. The band in force at a recording's start is not written (XY-077) |
 | `worse_since_change` | `why` | At least twice as many samples are lost since the settings changed. The ones before are offered. Again in the first lines of a recording begun while the offer stands |
 | `not_taken_up` | `why` in words | What a restart could not take up from before, as `state` says it: the settings, the lamp's level, or the lamp warning's band; and a `lamp_dim_band` of the settings' file that was narrowed. The first lines of every recording while it is shown ([faults.md](faults.md)) |
 | `restarted` | `why`, `value`: how many restarts, `who` if somebody asked for it | A recording that goes on with a session after its program stopped ([faults.md](faults.md)). Not its first line: after the recorder's own first lines (`opened` and those it writes with it), this program's come in this order: `lamp_level` if a lamp was asked, each `not_taken_up`, `worse_since_change` if that offer stands, then `restarted`, then the last `lamp_dim_band` asked while it was not recorded. Lines of the images, such as `run`, may fall between them |
@@ -578,7 +582,7 @@ needs its own `session_over` line. `DONE` lists it like any other file.
 
 | Key | |
 |---|---|
-| `format`, `version` | `"xeyes-session-over"`, 0 |
+| `format`, `version` | `"xeyes-session-over"`, 1 |
 | `event`, `who` | `"session_over"`, and who said it, as in the line |
 | `after` | the highest recording number there was |
 | `lab_ns` | when it was written, by the PC's calendar clock |
@@ -614,7 +618,7 @@ What the first `DONE` of Task 12b held, unchanged in content, with `format` `"xe
 
 | Field | What |
 |---|---|
-| `format`, `version` | `"xeyes-recordings"`, 0 |
+| `format`, `version` | `"xeyes-recordings"`, 1 |
 | `session` | the session's id, as the recordings' `live.json` say it; null if they name none |
 | `lab_ns`, `program` | when it was written, by which program |
 | `sums` | in words: BLAKE3 (the 32 bytes of its standard output, in lowercase hex) of each file's bytes as they lie |

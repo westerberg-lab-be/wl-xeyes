@@ -7,5 +7,5 @@
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5001,"right_from":5001}
 {"lab_ns":1797000000102000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
 {"lab_ns":1797000000500000000,"run":1015568748,"pulse":5250,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":251}
-{"lab_ns":1797000001002000000,"run":1015568748,"pulse":5501,"event":"eye_box","pulses":221,"left_exposures":221,"right_exposures":221,"mismatches":0}
+{"lab_ns":1797000001004000000,"run":1015568748,"pulse":5502,"event":"eye_box","pulses":222,"left_exposures":222,"right_exposures":222,"mismatches":0}
 {"lab_ns":1797000001998000000,"run":1015568748,"pulse":5999,"event":"closed"}

@@ -20,7 +20,6 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Features not yet planned
 
-- **XY-087** Freeze the files' format as version 1 and remake the goldens wl-xpreproc's reader is checked against: recordings with `absent` frames and with restarts above 0, barcode 2, a `session_over`, the barcode running throughout, and pieces of at least 2 s; with it, answer wl-xpreproc's (b): how an uncounted pulse is read, and the `camera_ns` check. wl-xpreproc's reader (its branch feat/xeyes-reader, Tasks 1-16 built) merges only after this. — 2026-12-21, [the ask to wl-xpreproc](asks/wl-xpreproc.md) — waits on: nothing
 - **XY-001** Write the setup recipe for the tracker PC, with real-time priority, reserved cores and lab time. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: the PC
 - **XY-032** Have the tracker PC start `xeyes-run` with the system, and start it again should it end. — 2026-12-13, [the faults](contracts/faults.md#the-settings-of-xeyes-run) — waits on: the PC
 - **XY-002** Build the first camera back end, Aravis, as an optional part, which fills each image's input lines, trigger count and gain as applied into its header (raw video version 2) and checks GenICam's packed layouts against ours. — 2026-12-12, [design §4.1](superpowers/specs/2026-12-12-wl-xeyes-design.md#41-pieces) — waits on: one bench camera, and the PI's yes to the library's license

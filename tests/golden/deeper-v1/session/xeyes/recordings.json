@@ -1,29 +1,29 @@
 {
  "format": "xeyes-recordings",
- "version": 0,
+ "version": 1,
  "session": null,
- "lab_ns": 1797822579813591000,
+ "lab_ns": 1797823487156675000,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1"
  },
  "sums": "BLAKE3, its 32 bytes in hex, of each file's bytes as they lie: of video as it is stored, packed",
- "session_folder": "/private/var/folders/kf/khjjtprx18n98rdvpbxr6ft80000gn/T/tmpd4q58j1c/session/xeyes",
+ "session_folder": "/private/var/folders/kf/khjjtprx18n98rdvpbxr6ft80000gn/T/tmpxctgb1qo/session/xeyes",
  "storage": {
-  "root": "/var/folders/kf/khjjtprx18n98rdvpbxr6ft80000gn/T/tmpd4q58j1c/lab",
-  "id": "1b0d6c71dc23ecd6"
+  "root": "/var/folders/kf/khjjtprx18n98rdvpbxr6ft80000gn/T/tmpxctgb1qo/lab",
+  "id": "2e26086ea4073066"
  },
  "recordings": [
   {
    "number": 1,
    "state": "whole",
    "why": null,
-   "recording": "459c585fc1564688",
+   "recording": "4ce2a27cbe3d6116",
    "closed": true,
    "session_files": {
     "events.jsonl": {
-     "bytes": 928,
-     "blake3": "0df03377194bff330f308edfce65c6995b7fae8dc12feb64aa629f54db4551fc"
+     "bytes": 929,
+     "blake3": "3a27798034c7c9f6f5ce1c2ba37a0328ac810c492396b0862341c7953228fadf"
     },
     "exchanges.bin": {
      "bytes": 0,
@@ -35,7 +35,7 @@
     },
     "live.json": {
      "bytes": 28628,
-     "blake3": "4b7c5ee3686a4a6af30f82c03c6bfc17d41f523fe74033d28bb3ff4665772464"
+     "blake3": "d1d2244dc51d460e8396aa90f7a5bd851277a58295e2c82047809a5be931f558"
     },
     "settings.jsonl": {
      "bytes": 0,
@@ -46,8 +46,8 @@
     "path": "one/1",
     "files": {
      "patches.bin": {
-      "bytes": 153384,
-      "blake3": "ad9e0dfcbcc12e34cdda3c98849b752352ad09244f7d91227ff4580715ebef54"
+      "bytes": 223104,
+      "blake3": "b5e2b2184224d5c44043c580b1654b18c847ecd0f39b4118c68ce827f2eb807a"
      },
      "video/left-0001.ximz": {
       "bytes": 4952,

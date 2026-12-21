@@ -1,14 +1,14 @@
 {
  "format": "xeyes-files",
- "version": 0,
- "recording": "435cdb89f0cd9706",
+ "version": 1,
+ "recording": "d26fbbef2e87949c",
  "session": "example-killed",
  "animal": "simulated",
  "number": 2,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "6efb8d118bb9c68b15d0f787f7d9c8d05ca1e955",
+  "commit": "c0a3f9d3e6fabe06e3def9fb3335d54e8d9b6442",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",

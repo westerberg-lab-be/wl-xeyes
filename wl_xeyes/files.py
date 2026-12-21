@@ -31,7 +31,7 @@ from wl_xeyes.rawvideo import Eye, Record
 
 FORMAT = "xeyes-files"
 #: 0 until wl-xpreproc has agreed to the format (`docs/asks/wl-xpreproc.md`).
-FORMAT_VERSION = 0
+FORMAT_VERSION = 1
 #: What two cameras on one trigger may differ by (`kTogetherNs`), and what a camera's clock may gain on this PC's in 1 s
 #: (`ClockPair::kFastest` and `kWander`): for `Session.middles`.
 TOGETHER_NS, FASTEST = 20_000, 520e-6
@@ -733,8 +733,8 @@ def recordings_json(session: str | Path) -> dict | None:
     if not path.is_file():
         return None
     said = json.loads(path.read_text(encoding="utf-8"))
-    if said.get("format") != "xeyes-recordings":
-        raise FormatError(f"{path}: not the recordings of xeyes")
+    if not isinstance(said, dict) or said.get("format") != "xeyes-recordings" or said.get("version") != FORMAT_VERSION:
+        raise FormatError(f"{path}: not the recordings of xeyes, version {FORMAT_VERSION}")
     return said
 
 

@@ -132,16 +132,17 @@ publishes:
   - name: xeyes-files
     kind: document
     at: docs/contracts/xeyes-files.md
-    stability: provisional
+    stability: stable
     what: >-
       What a session leaves: one row for every image pulse with both eyes'
       measurements, the reason for each refused number and the number itself; the
       pixels around P1 and P4; the video, full or condensed, as recorded or
       packed on the lab's storage; events and settings. One folder for each
       recording of a session. The files describe their own columns. Format
-      version 0 until wl-xpreproc agrees to it (docs/asks/wl-xpreproc.md). Golden
-      sessions at 1000 and 500 images a second, and one whose program was
-      killed, in tests/golden/files-v1/.
+      version 1, frozen 2026-12-21: a change to its bytes is version 2. Golden
+      sessions at 1000 and 500 images a second, one whose program was killed,
+      and the cases wl-xpreproc's reader is checked against, in
+      tests/golden/files-v1/.
   - name: xeyes-improved
     kind: document
     at: docs/contracts/improved.md

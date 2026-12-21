@@ -838,7 +838,7 @@ def test_the_json_describes_every_byte(ran):
         values = [np.frombuffer(raw, kind, math.prod(column.get("shape", [1])), n * size + column["offset"])
                   for n in range(IMAGES)]
         assert np.concatenate(values).tobytes() == np.asarray(session.rows[column["name"]]).tobytes(), column["name"]
-    assert (about["format"], about["version"], about["rate_hz"], about["setup"]) == ("xeyes-files", 0, 1000, 3)
+    assert (about["format"], about["version"], about["rate_hz"], about["setup"]) == ("xeyes-files", 1, 1000, 3)
     assert about["barcode"] == {"line_bit": 2, "inverted": True, "protocol": None, "read_at": {"ns": 250, "error_ns": 40}}
     left = about["eyes"]["left"]
     assert (left["camera"]["width_px"], left["camera"]["height_px"]) == (WIDE, HIGH)
@@ -1429,7 +1429,7 @@ def test_what_is_not_such_a_session_is_refused(copied):
     about = json.loads(path.read_text())
     for change in ({"version": 7}, {"format": "other"}):
         path.write_text(json.dumps(about | change))
-        with pytest.raises(files.FormatError, match="not xeyes-files version 0"):
+        with pytest.raises(files.FormatError, match="not xeyes-files version 1"):
             files.open(copied / "one" / "xeyes" / "1")
     path.write_text(json.dumps(about | {"recording": "another"}))
     with pytest.raises(files.FormatError, match="another session's"):
@@ -1601,6 +1601,18 @@ def test_the_golden_missed_session_is_what_it_is_said_to_be():
     assert told(second, "camera_clock_set") == [("right", first_pulse + set_at["at_trigger"])]
     apart = (rows.right_camera_ns - rows.left_camera_ns).tolist()
     assert apart == [1] * set_at["at_trigger"] + [1 + set_at["by_ns"]] * (len(rows) - set_at["at_trigger"])
+
+
+def test_recordings_json_of_another_version_is_refused(tmp_path):
+    """Version 1 is frozen (XY-087): `recordings.json` of another version, or not one at all, is not read as one."""
+    shutil.copytree(DEEPER / "session", tmp_path / "session")
+    path = tmp_path / "session" / "xeyes" / "recordings.json"
+    said = json.loads(path.read_text())
+    assert files.recordings_json(path.parent) == said and said["version"] == files.FORMAT_VERSION == 1
+    for change in ({"version": 0}, {"version": 2}, {"format": "other"}):
+        path.write_text(json.dumps(said | change))
+        with pytest.raises(files.FormatError, match="not the recordings of xeyes, version 1"):
+            files.recordings_json(path.parent)
 
 
 def golden_recordings() -> list[files.Session]:

@@ -6,10 +6,10 @@
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"run","why":"the recording began"}
 {"lab_ns":1797000000000000000,"run":1,"pulse":5000,"event":"video_stopped","why":"shortened, to keep the example small","left_from":5001,"right_from":5001}
 {"lab_ns":1797000000040000000,"run":1,"pulse":5020,"event":"patches_stopped","why":"shortened, to keep the example small","from_row":21}
-{"lab_ns":1797000000110000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
-{"lab_ns":1797000001002000000,"run":1015568748,"pulse":5501,"event":"eye_box","pulses":221,"left_exposures":221,"right_exposures":221,"mismatches":0}
-{"lab_ns":1797000002004000000,"run":1015568748,"pulse":6002,"event":"eye_box","pulses":722,"left_exposures":722,"right_exposures":722,"mismatches":0}
-{"lab_ns":1797000002504000000,"run":1586005467,"pulse":0,"event":"run","why":"the pulse count started over"}
-{"lab_ns":1797000003012000000,"run":1586005467,"pulse":256,"event":"eye_box","pulses":1100,"left_exposures":1100,"right_exposures":1100,"mismatches":0}
-{"lab_ns":1797000004012000000,"run":1586005467,"pulse":756,"event":"eye_box","pulses":1576,"left_exposures":1576,"right_exposures":1576,"mismatches":0}
+{"lab_ns":1797000000108000000,"run":1015568748,"pulse":5050,"event":"run","why":"the rig's clock turned out to be another"}
+{"lab_ns":1797000001006000000,"run":1015568748,"pulse":5503,"event":"eye_box","pulses":223,"left_exposures":223,"right_exposures":223,"mismatches":0}
+{"lab_ns":1797000002008000000,"run":1015568748,"pulse":6004,"event":"eye_box","pulses":724,"left_exposures":724,"right_exposures":724,"mismatches":0}
+{"lab_ns":1797000002512000000,"run":1586005467,"pulse":0,"event":"run","why":"the pulse count started over"}
+{"lab_ns":1797000003008000000,"run":1586005467,"pulse":254,"event":"eye_box","pulses":1100,"left_exposures":1100,"right_exposures":1100,"mismatches":0}
+{"lab_ns":1797000004018000000,"run":1586005467,"pulse":759,"event":"eye_box","pulses":1579,"left_exposures":1579,"right_exposures":1579,"mismatches":0}
 {"lab_ns":1797000004698000000,"run":1586005467,"pulse":1099,"event":"closed"}

@@ -597,7 +597,7 @@ def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_
             storage.chmod(0o755)
     [written] = (folder / "owedshut" / "xeyes").glob("lamp_dim_band.*.json")
     kept = json.loads(written.read_text(encoding="utf-8"))
-    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 0, "lamp_dim_band", 1)
+    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 1, "lamp_dim_band", 1)
     assert (kept["value"], kept["who"], kept["asks"]) == (0.15, WHO, 2)
     assert 0 < kept["first_lab_ns"] <= kept["last_lab_ns"] <= kept["lab_ns"]
     copied_with_done(folder, "owedshut")

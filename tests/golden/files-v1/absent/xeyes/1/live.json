@@ -1,14 +1,14 @@
 {
  "format": "xeyes-files",
- "version": 0,
- "recording": "21b1cd52d8d28b4f",
+ "version": 1,
+ "recording": "eca4acef8c9846d7",
  "session": "example-absent",
  "animal": "simulated",
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "6efb8d118bb9c68b15d0f787f7d9c8d05ca1e955",
+  "commit": "c0a3f9d3e6fabe06e3def9fb3335d54e8d9b6442",
   "dirty": true,
   "build": {
    "type": "RelWithDebInfo",
@@ -1377,7 +1377,7 @@
   },
   "events.jsonl": {
    "bytes": 1950,
-   "crc32": "0xfc9090d3"
+   "crc32": "0x6740259d"
   },
   "settings.jsonl": {
    "bytes": 0,

@@ -891,7 +891,7 @@ struct Recorder::Work final : RowsTell {
     out.for_now = pulses(limits.for_now_s);
     out.last_part = pulses(limits.end_s);
     out.retry_s = limits.retry_s;
-    out.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", id}};
+    out.about = {{"format", "xeyes-video"}, {"version", 1}, {"recording", id}};
     out.lab = lab;
     out.at_thread_start = limits.at_thread_start;
     out.refuse = limits.refuse_video;
@@ -923,7 +923,7 @@ struct Recorder::Work final : RowsTell {
     const Json program = program_of(xeyes::program());
     about = {
         {"format", "xeyes-files"},
-        {"version", 0},
+        {"version", 1},
         {"recording", id},
         {"session", text_or_null(places.session_id)},
         {"animal", text_or_null(places.animal)},
@@ -982,7 +982,7 @@ struct Recorder::Work final : RowsTell {
     const BoxReport box = hardware.box ? hardware.box->report() : NoEyeBox().report();
     about["eye_box"] = {{"read", box.read}, {"maker", or_null(box.maker)}, {"model", or_null(box.model)}, {"serial", or_null(box.serial)},
                         {"firmware", or_null(box.firmware)}};
-    stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
+    stored = {{"format", "xeyes-storage"}, {"version", 1},          {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")}, {"closed", nullptr}};

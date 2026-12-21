@@ -32,10 +32,34 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
 ## The golden session it needs
 At 1000/s and at 500/s. In each eye: one blink, one loss of P4 alone, one dropped frame, one late sample.
 
+## Version 1, frozen (2026-12-21, XY-087)
+
+**`xeyes-files` is version 1 from 2026-12-21, and frozen: any change to its bytes is version 2**, with goldens of its own
+(`docs/contracts/xeyes-files.md`, its head). Every JSON file it names says `version` 1: `live.json` ("xeyes-files"), `storage.json`,
+a video's description, `recordings.json`, `session_over.json`, `lamp_dim_band.*.json` and the lab storage's mark. Your `READ_VERSIONS`
+of `{1}` reads it; nothing was ever written as version 0 outside our tests. Your question (b) is answered below, and two of its answers
+changed the files before the freeze: which trigger an image is, and two new events.
+
+The goldens, in `tests/golden/`, made by `tools/make_golden_session.py` (simulated; not the same bytes each time it runs: recording ids, lab times and the patches kept differ, XY-088) and each read by
+`wl_xeyes.files` in `tests/test_files.py` (`test_the_golden_*`):
+
+| Golden | What it holds | For your case |
+|---|---|---|
+| `files-v1/1000/xeyes/1` | 2 s at 1000/s: in each eye one blink, one loss of P4 alone, one dropped image, one late image (on time by its camera's clock, late to arrive); video and patches cut short, as its events say | |
+| `files-v1/500/xeyes/1` | the same at 500/s | |
+| `files-v1/killed/xeyes/1`, `/2` | a program killed and started again: the first recording cut, the second whole, the gap between | |
+| `deeper-v1/session` | 10-bit pixels, condensed video, copied to the lab's storage, with `recordings.json` and `DONE` | |
+| `files-v1/pieces/xeyes/1`, `/2` | 500/s. Recording 1: two pieces of 2.2 s each (`restarts` 0 from pulse 5000, then 1 from pulse 0, 0.3 s later); row barcode 2 at 1300 to 1320 ms of the session, both eyes unknown for 10 ms, then the two eyes opposite for 10 ms. Recording 2, 6 s in: one piece of 2.2 s and wl-xcon's `session_over` (who: console). wl-sync's barcode runs the whole way, a code a second (0x5EED0000 + n) | `restarts`, `barcode_unknown`, `session_over`, `two_long_pieces` |
+| `files-v1/absent/xeyes/1` | 500/s: 1 s, 11 s with no image from either camera (no rows, one `absent`: pulses 5500 to 10999), 1 s; a `camera_clock_set` in each eye at 11000, its clock learned again after the silence | `absent` |
+| `files-v1/missed/xeyes/1`, `/2` | 500/s, no eye box (`box_pulse` 4294967295). Recording 1, 1.5 s: pulse 5200 missed by both cameras and 5400 by the left alone (each a row, `came` 0 in the eye that missed it, aligned after), with the right camera's clock 7 s ahead of the left's. Recording 2, 1 s: the right camera's clock set back 50 ms at pulse 5250, with its `camera_clock_set` | question (b) 1(a), 1(b), 2(i) |
+
+The absent case is a session of its own because its pulse jumps inside one piece, and your test needs each of its pieces to hold
+the pulse before the hole. Their video and patches are cut short too, as their own events say.
+
 ## Built since: what to look at, not yet sent
 
-The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0**; it becomes 1, and is
-frozen, when you agree. Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
+The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0** then; version 1 since
+2026-12-21 (above). Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
 `what.json` there says where. Their rows are whole. Video is cut to the first images and patches to the first half second, which
 the sessions' own events say, so that they fit a repository.
 
