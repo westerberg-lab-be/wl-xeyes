@@ -16,6 +16,8 @@ constexpr double kPi = std::numbers::pi;
 constexpr int kSizes = 4;
 constexpr double kInner = 0.30, kOuter = 0.75;
 constexpr int kPlacesEvery = 3;
+constexpr double kPupilNearMm = 1.0;
+constexpr int kDarkPlaces = 6;
 constexpr double kContrastNoises = 5.0;
 constexpr double kEndsAt = 0.30, kEdgeStep = 0.25, kEdgeAt = 0.55;
 constexpr std::array kBesideMm{0.06, 0.12};
@@ -276,6 +278,14 @@ struct Finder::Work {
   std::vector<std::int64_t> corner;
   std::vector<std::int64_t> spread;
   std::array<std::array<int, 2>, kSizes> boxes{};
+  int grid_high = 0, grid_wide = 0;  // places looked at, down and across
+  std::vector<double> scores;        // each size's, at each place
+  std::vector<char> allowed;
+  struct Place {
+    Point rough;
+    Levels levels;
+  };
+  std::array<Place, 1 + kDarkPlaces> places{};
 
   int far_count;  // samples along a ray
   std::vector<double> dx, dy, away, raw, v, total;
@@ -300,6 +310,10 @@ struct Finder::Work {
     const auto blocks = static_cast<std::size_t>(small_wide) * small_high;
     sums.resize(blocks), small.resize(blocks), spread.resize(blocks);
     corner.resize(static_cast<std::size_t>(small_wide + 1) * (small_high + 1));
+    for (int y = kPlacesEvery / 2; y < small_high; y += kPlacesEvery) ++grid_high;
+    for (int x = kPlacesEvery / 2; x < small_wide; x += kPlacesEvery) ++grid_wide;
+    scores.resize(static_cast<std::size_t>(kSizes) * grid_high * grid_wide);
+    allowed.resize(static_cast<std::size_t>(grid_high) * grid_wide);
     for (int k = 0; k < kSizes; ++k) {
       const double size = px(s.pupil_mm[0] * std::pow(s.pupil_mm[1] / s.pupil_mm[0], (k + 0.5) / kSizes)) / s.shrink;
       const int inner = std::max(1, round_half_up(kInner * size));
@@ -367,9 +381,11 @@ struct Finder::Work {
     }
   };
 
-  std::optional<std::pair<Point, Levels>> dark_place() {
-    const int n = s.shrink, w = small_wide, h = small_high;
-    if (h < 8 || w < 8) return {};
+  /// Where the pupil may be: the best place within `kPupilNearMm` of the last pupil, if `near` says it is known, then the
+  /// best `kDarkPlaces` of the whole picture, each clear of the boxes of those before it. How many there are, in `places`.
+  int dark_places(bool near, Point last_at) {
+    const int w = small_wide, h = small_high;
+    if (h < 8 || w < 8) return 0;
     shrink();
     Counts all;
     for (const std::uint8_t value : small) all.add(value);
@@ -384,8 +400,7 @@ struct Finder::Work {
         corner[(y + 1) * across + x + 1] = corner[y * across + x + 1] + row;
       }
     }
-    double best = 0;
-    int best_y = 0, best_x = 0, inner = 0, outer = 0;
+    double* score = scores.data();
     for (const auto& [small_box, big_box] : boxes) {
       for (int y = kPlacesEvery / 2; y < h; y += kPlacesEvery) {
         const int iy0 = std::max(y - small_box, 0), iy1 = std::min(y + small_box + 1, h);
@@ -398,14 +413,64 @@ struct Finder::Work {
           const std::int64_t dark = i1[ix1] - i0[ix1] - i1[ix0] + i0[ix0];
           const std::int64_t both = o1[ox1] - o0[ox1] - o1[ox0] + o0[ox0];
           const int dark_n = (iy1 - iy0) * (ix1 - ix0), both_n = (oy1 - oy0) * (ox1 - ox0);
-          const double score = static_cast<double>(both - dark) / std::max(both_n - dark_n, 1) -
-                               static_cast<double>(dark) / dark_n;
-          if (score > best) best = score, best_y = y, best_x = x, inner = small_box, outer = big_box;
+          *score++ = static_cast<double>(both - dark) / std::max(both_n - dark_n, 1) - static_cast<double>(dark) / dark_n;
         }
       }
     }
-    if (!(best > 0)) return {};
+    const auto place_y = [](int row) { return kPlacesEvery / 2 + row * kPlacesEvery; };
+    struct Picked {
+      int row = -1, column = 0, size = 0;
+    };
+    // The best place allowed: by score, then by size, then in reading order.
+    const auto best = [&](auto ok) {
+      Picked picked;
+      double most = 0;
+      const std::size_t each = static_cast<std::size_t>(grid_high) * grid_wide;
+      for (int k = 0; k < kSizes; ++k) {
+        for (int row = 0; row < grid_high; ++row) {
+          for (int column = 0; column < grid_wide; ++column) {
+            const std::size_t at = static_cast<std::size_t>(row) * grid_wide + column;
+            if (ok(row, column, at) && scores[k * each + at] > most) most = scores[k * each + at], picked = {row, column, k};
+          }
+        }
+      }
+      return picked;
+    };
+    const auto clear_of = [&](const Picked& picked) {
+      const int outer = boxes[picked.size][1];
+      for (int row = 0; row < grid_high; ++row) {
+        for (int column = 0; column < grid_wide; ++column) {
+          if (std::abs(place_y(row) - place_y(picked.row)) <= outer && std::abs(place_y(column) - place_y(picked.column)) <= outer)
+            allowed[static_cast<std::size_t>(row) * grid_wide + column] = 0;
+        }
+      }
+    };
+    int count = 0;
+    const auto take = [&](const Picked& picked) {
+      if (const auto found = place(place_y(picked.row), place_y(picked.column), boxes[picked.size][0], boxes[picked.size][1]))
+        places[count++] = {found->first, found->second};
+      clear_of(picked);
+    };
+    std::fill(allowed.begin(), allowed.end(), 1);
+    if (near) {
+      const double reach = px(kPupilNearMm), n = s.shrink;
+      const Picked picked = best([&](int row, int column, std::size_t) {
+        const double dx = (place_y(column) + 0.5) * n - 0.5 - last_at[0], dy = (place_y(row) + 0.5) * n - 0.5 - last_at[1];
+        return dy * dy + dx * dx <= reach * reach;
+      });
+      if (picked.row >= 0) take(picked);
+    }
+    for (int k = 0; k < kDarkPlaces; ++k) {
+      const Picked picked = best([&](int, int, std::size_t at) { return allowed[at] != 0; });
+      if (picked.row < 0) break;
+      take(picked);
+    }
+    return count;
+  }
 
+  /// The levels around one place, and the middle of the dark in its box; nothing if it is not dark enough.
+  std::optional<std::pair<Point, Levels>> place(int best_y, int best_x, int inner, int outer) {
+    const int n = s.shrink, w = small_wide, h = small_high;
     const int iy0 = std::max(best_y - inner, 0), iy1 = std::min(best_y + inner + 1, h);
     const int ix0 = std::max(best_x - inner, 0), ix1 = std::min(best_x + inner + 1, w);
     const int oy0 = std::max(best_y - outer, 0), oy1 = std::min(best_y + outer + 1, h);
@@ -879,14 +944,27 @@ struct Finder::Work {
   // ---------------------------------------------------------------------------- all of it
 
   Found find() {
-    const auto dark = dark_place();
-    if (!dark) return {};
-    const auto& [rough, levels] = *dark;
+    // Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture.
+    // The first that gives a pupil with a full patch within P1's reach is taken; else the first that gives a pupil; else the
+    // first place, as a pupil not traced (wl_xeyes/finder.py, XY-091).
+    const int count_of_places = dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]});
+    if (count_of_places == 0) return {};
+    int taken = -1;
+    std::optional<std::pair<Ellipse, int>> fitted;
+    for (int k = 0; k < count_of_places; ++k) {
+      const auto here = pupil(places[k].rough, places[k].levels);
+      if (!here) continue;
+      full_spots({here->first.x, here->first.y});
+      if (spot_count > 0 || taken < 0) taken = k, fitted = here;
+      if (spot_count > 0) break;
+    }
+    const Point rough = places[std::max(taken, 0)].rough;
+    const Levels levels = places[std::max(taken, 0)].levels;
     Found out;
     out.noise_dn = levels.noise;
     std::optional<Ellipse> edge_of;
     Point middle = rough;
-    if (const auto fitted = pupil(rough, levels)) {
+    if (fitted) {
       const Ellipse& e = *(edge_of = fitted->first);
       middle = {e.x, e.y};
       const auto [upper, lower] = lids(e, e.x, levels);

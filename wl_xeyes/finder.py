@@ -99,11 +99,23 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     if image.ndim != 2 or image.dtype != np.uint8:
         raise ValueError("a picture is uint8, (height, width)")
     look = _Look(image, um_per_px, settings)
-    dark = look.dark_place()
-    if dark is None:
+    # Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture
+    # (the design, §4.3, step 1). The first that gives a pupil with a full patch within P1's reach is taken; else the first
+    # that gives a pupil; else the first place, as a pupil not traced (XY-091).
+    last = previous.pupil if previous is not None and math.isfinite(previous.pupil[0] + previous.p1[0]) else None
+    places = look.dark_places(last)
+    if not places:
         return Found()
-    rough, levels = dark
-    pupil, rays_used = look.pupil(rough, levels)
+    taken = None
+    for rough, levels in places:
+        pupil, rays_used = look.pupil(rough, levels)
+        if pupil is None:
+            continue
+        if look.full_spots((pupil.x, pupil.y)):
+            taken = (rough, levels, pupil, rays_used)
+            break
+        taken = taken or (rough, levels, pupil, rays_used)
+    rough, levels, pupil, rays_used = taken or (*places[0], None, 0)
     seen: dict = {"noise_dn": levels.noise}
     if pupil is not None:
         upper, lower = look.lids(pupil, pupil.x, levels)
@@ -147,6 +159,13 @@ UP, DOWN = -1, 1
 SIZES = 4
 INNER, OUTER = 0.30, 0.75
 PLACES_EVERY = 3
+#: The pupil is looked for first this near where it last was: farther than it moves between two pictures at the limit of
+#: believable speed (validity's `speed_mm_per_ms`, 0.12 mm a ms: 0.24 mm at 500 pictures a second, with room for a few
+#: missed), and nearer than the middle of a dark place as large as the smallest pupil (`pupil_mm`, 1.5 mm) beside it. Then,
+#: over the whole picture, at most this many places, best first, each clear of the boxes of those before it: enough to step
+#: along a black band across the picture (XY-091). Both are ours.
+PUPIL_NEAR_MM = 1.0
+DARK_PLACES = 6
 #: The pupil must be darker than what is around it by this many noises.
 CONTRAST_NOISES = 5.0
 #: The pupil ends this part of the way up from its level, and an edge is at least this part of the contrast.
@@ -349,13 +368,14 @@ class _Look:
 
     # 1. The dark place
 
-    def dark_place(self) -> tuple[tuple[float, float], _Levels] | None:
-        """Where the pupil is, roughly, and the levels around it: the place whose box is darkest against
-        the ring around it, at the best of a few sizes."""
+    def dark_places(self, last: tuple[float, float] | None) -> list[tuple[tuple[float, float], _Levels]]:
+        """Where the pupil may be, roughly, and the levels around each: the places whose box is darkest against the ring
+        around it, at the best of a few sizes. First the best within `PUPIL_NEAR_MM` of `last`; then the best
+        `DARK_PLACES` of the whole picture, each clear of the boxes of those before it."""
         n = self.s.shrink
         high, wide = self.high // n, self.wide // n
         if high < 8 or wide < 8:
-            return None
+            return []
         blocks = self.image[: high * n, : wide * n].reshape(high, n, wide, n).astype(np.int64)
         sums = blocks.sum((1, 3))
         small = (sums + n * n // 2) // (n * n)
@@ -370,7 +390,7 @@ class _Look:
             x0, x1 = np.maximum(xs - half, 0)[None], np.minimum(xs + half + 1, wide)[None]
             return corner[y1, x1] - corner[y0, x1] - corner[y1, x0] + corner[y0, x0], (y1 - y0) * (x1 - x0)
 
-        best = (0.0, 0, 0, 0, 0)
+        scores, boxes = [], []
         smallest, largest = self.s.pupil_mm
         for k in range(SIZES):
             size = self.px(smallest * (largest / smallest) ** ((k + 0.5) / SIZES)) / n
@@ -378,14 +398,41 @@ class _Look:
             outer = max(inner + 1, round_half_up(OUTER * size))
             (dark, dark_n), (all_, all_n) = box(inner), box(outer)
             ring_n = np.maximum(all_n - dark_n, 1)
-            score = (all_ - dark) / ring_n - dark / dark_n
-            at = int(score.argmax())
-            if score.flat[at] > best[0]:
-                best = (float(score.flat[at]), int(ys[at // len(xs)]), int(xs[at % len(xs)]), inner, outer)
-        score, y, x, inner, outer = best
-        if score <= 0:
-            return None
+            scores.append((all_ - dark) / ring_n - dark / dark_n)
+            boxes.append((inner, outer))
 
+        def best(allowed: np.ndarray) -> tuple[int, int, int, int] | None:
+            """The best place allowed: by score, then by size, then in reading order."""
+            found, most = None, 0.0
+            for (inner, outer), score in zip(boxes, scores, strict=True):
+                at = int(np.where(allowed, score, -np.inf).argmax())
+                if score.flat[at] > most and allowed.flat[at]:
+                    found, most = (at // len(xs), at % len(xs), inner, outer), float(score.flat[at])
+            return found
+
+        def clear_of(row: int, column: int, outer: int) -> np.ndarray:
+            return (np.abs(ys - ys[row])[:, None] > outer) | (np.abs(xs - xs[column])[None] > outer)
+
+        allowed, places = np.ones((len(ys), len(xs)), dtype=bool), []
+        if last is not None:
+            dx, dy = (xs + 0.5) * n - 0.5 - last[0], (ys + 0.5) * n - 0.5 - last[1]
+            near = self.px(PUPIL_NEAR_MM)
+            picked = best(dy[:, None] ** 2 + dx[None] ** 2 <= near**2)
+            if picked is not None:
+                places += self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
+                allowed &= clear_of(picked[0], picked[1], picked[3])
+        for _ in range(DARK_PLACES):
+            picked = best(allowed)
+            if picked is None:
+                break
+            places += self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
+            allowed &= clear_of(picked[0], picked[1], picked[3])
+        return places
+
+    def _place(self, small, blocks, sums, y: int, x: int, inner: int, outer: int) -> list:
+        """The levels around one place, and where the dark is in its box: in a list, empty if it is not dark enough."""
+        n = self.s.shrink
+        high, wide = small.shape
         in_rows, in_columns = _around(y, inner, high), _around(x, inner, wide)
         rows, columns = _around(y, outer, high), _around(x, outer, wide)
         ring = np.ones((high, wide), dtype=bool)
@@ -400,14 +447,14 @@ class _Look:
         variance = _ranked(spread, 2) / (n * n * (n * n - 1)) / _median_of_variance(n * n - 1)
         levels = _Levels(float(inside), float(around), max(math.sqrt(variance), SMALLEST_NOISE))
         if not levels.contrast >= CONTRAST_NOISES * levels.noise:
-            return None
+            return []
         down, right = np.nonzero(small[rows, columns] <= end)
         count = len(down)
-        return (
+        return [(
             ((float((right + columns.start).sum()) / count + 0.5) * n - 0.5,
              (float((down + rows.start).sum()) / count + 0.5) * n - 0.5),
             levels,
-        )
+        )]
 
     # 2. The pupil's edge
 

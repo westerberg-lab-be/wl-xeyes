@@ -328,6 +328,40 @@ def test_without_a_pupil_p4_is_where_it_last_was(engine, tmp_path):
 
 
 @both
+@pytest.mark.parametrize("what", ["corner", "band", "disc", "lit disc"])
+def test_a_dark_place_beside_the_eye_does_not_take_the_pupil(engine, what):
+    """XY-091, case A1 of the behavioral comparison: the darkest place of the whole picture was taken for the pupil. A black
+    corner of the picture (an occluder), a black band over its lower part, or a disc as dark and as large as a pupil 1 mm
+    beyond its edge, there from the first picture: of a few dark places, one with P1 beside it is taken. The same disc
+    with a glint of its own, there from the fifth picture: the pupil is looked for near where it last was first. The eye
+    drifts, then jumps."""
+    cam, rng = camera(400, 340), np.random.default_rng(91)
+    y, x = np.mgrid[0 : cam.height_px, 0 : cam.width_px]
+    px, n = 1000 / UM, count(engine, False, 0, 40, 10)
+    pictures, truths = [], []
+    for k in range(n):
+        state = State(-2.0 + 4.0 * k / n + (1.5 if k >= n // 2 else 0.0), 0.5, 5.0, 3.6, -4.0)
+        truth = simeyes.truth(cam, EYE, state)
+        light = simeyes.light(cam, EYE, state)
+        if what == "corner":
+            light[(x > cam.width_px - 4.2 * px) & (y < 4.2 * px)] = 0.0
+        elif what == "band":
+            light[y > truth.pupil[1] + 4.0 * px] = 0.0
+        elif what == "disc" or k >= 4:
+            middle = truth.pupil[0] + 5.0 * px, truth.pupil[1]
+            light[np.hypot(x - middle[0], y - middle[1]) < 1.5 * px] = EYE.pupil_level_e
+            if what == "lit disc":
+                (rows, columns), bell = simeyes.spot(light.shape, middle[0] - 0.3 * px, middle[1] + 0.4 * px, 32 / UM)
+                light[rows, columns] += 30 * cam.well_e * bell
+        pictures.append(simeyes.expose(cam, light, rng))
+        truths.append(truth)
+    found = look(pictures, engine)[0]
+    misses = [math.hypot(f.pupil[0] - t.pupil[0], f.pupil[1] - t.pupil[1]) for f, t in zip(found, truths, strict=True)]
+    assert all(miss <= 1.0 for miss in misses), misses  # a pupil not found is NaN, and fails as well
+    assert all(math.isfinite(f.p1[0]) for f in found)
+
+
+@both
 def test_nothing_is_found_where_nothing_is(engine):
     rng = np.random.default_rng(14)
     shape = (340, 400)

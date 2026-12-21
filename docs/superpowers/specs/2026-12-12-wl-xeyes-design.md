@@ -256,7 +256,7 @@ Per eye: one receive thread and one finder thread, each on a reserved core at re
 ### 4.3 The finder
 
 Written from papers: Ressmeyer 2026 (stages), Wu 2023 (spot fitting), general literature. Steps for each image:
-1. Shrink 4×; find the dark pupil near where it last was; if absent, search the whole image.
+1. Shrink 4×; find the dark pupil within 1 mm of where it last was, if the image before showed it and P1; if that gives no pupil with a saturated P1 patch beside it, try the six best dark places of the whole image in turn, each clear of those before it, and take the first such pupil, else the first pupil, else none (XY-091). A dark corner, a band or a pupil-sized shadow is then passed over.
 2. At full size, find the pupil's edge along rays; drop rays crossed by a lid or a reflection; fit an ellipse.
 3. **P1:** the brightest small spot of the right width and roundness, within reach of the pupil and of where it last was. With one lamp there is no second P1 to check it against, so a glint on a lid or tear that passes these tests is the main way to be fooled (§12).
 4. **P4:** predict its place from P1 and the pupil's center, using a small per-animal model learned in setup. Look only within 0.3 mm of it.

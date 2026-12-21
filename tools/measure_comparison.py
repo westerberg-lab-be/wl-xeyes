@@ -11,7 +11,9 @@ held to it picture by picture by `tests/test_agreement.py`.
 - **c2** (XY-090): P4 missing (or 4 noises, too dim), one bright pixel 5 to 100 noises high, 0.1 to 0.25 mm from where P4
   should be. How often fine is good, which it never should be; and, beside it, how often a real P4 is still good.
 - **a1** (XY-091): a dark place beside the eye: a black corner of the image 4.2 mm square (an occluder), a black band
-  over the lower part of it, and a disc as dark as the pupil and as large as one, 1 mm beyond its edge. The eye drifts and jumps; how many images give the pupil where it is, elsewhere, or not at all.
+  over the lower part of it, and a disc as dark as the pupil and as large as one, 1 mm beyond its edge, all there from
+  the first image; and the disc with a glint of its own as bright as P1, from the fifth. The eye drifts and jumps; how
+  many images give the pupil where it is, elsewhere, or not at all.
 - **b2** (XY-037): P1 as the lamp die's image, a square 68 um wide (16.7 mrad, design §3.2, at the traced cornea's 4.07
   mm a radian), blurred and saturated, moved across a pixel in steps of 0.05: the worst mean error over 20 places, in px
   and in arcmin of P1 - P4 for the simulated person (0.144 mm a degree).
@@ -95,7 +97,7 @@ def a1(frames: int = 60) -> dict:
     y, x = np.mgrid[0 : cam.height_px, 0 : cam.width_px]
     px = 1000 / UM
     results = {}
-    for name, level_e in (("corner", 0.0), ("band", 0.0), ("disc", eye.pupil_level_e)):
+    for name, level_e in (("corner", 0.0), ("band", 0.0), ("disc", eye.pupil_level_e), ("lit disc", eye.pupil_level_e)):
         rng = np.random.default_rng(91)
         right = right_of = wrong = lost = 0
         before = None
@@ -108,9 +110,15 @@ def a1(frames: int = 60) -> dict:
                 where = (x > cam.width_px - 4.2 * px) & (y < 4.2 * px)
             elif name == "band":
                 where = y > truth.pupil[1] + 4.0 * px
-            else:
+            elif name == "disc" or k >= 4:  # the lit disc comes while the eye is followed
                 where = np.hypot(x - (truth.pupil[0] + (2.5 + 1.0 + 1.5) * px), y - truth.pupil[1]) < 1.5 * px
-            picture = simeyes.expose(cam, _darken(simeyes.light(cam, eye, state), where, level_e), rng)
+            else:
+                where = np.zeros(x.shape, dtype=bool)
+            light = _darken(simeyes.light(cam, eye, state), where, level_e)
+            if name == "lit disc" and k >= 4:  # with a glint of its own, as bright as P1
+                (rows, columns), bell = simeyes.spot(light.shape, truth.pupil[0] + 4.7 * px, truth.pupil[1] + 0.4 * px, 32 / UM)
+                light[rows, columns] += 30 * cam.well_e * bell
+            picture = simeyes.expose(cam, light, rng)
             before = finder.find(picture, UM, finder.Settings(), before)
             judge.judge(before, UM, k)
             if not math.isfinite(before.pupil[0]):

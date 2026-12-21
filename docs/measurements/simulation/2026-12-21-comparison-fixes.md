@@ -21,3 +21,21 @@ reason is in `wl_xeyes/validity.py`: the narrowest P4 any lamp of the design can
 (design §3.2) at 3.4 to 3.8 mm a radian through the traced eye of `wl_xeyes/reach.py` (Atchison and Charman 2024), 57 to 63 µm
 across, which the bell fits at 0.0167 mm or wider at 30 µm a pixel. Real P4 at 8 noises is good in about half the pictures
 before and after: that is the `p4_min_snr` limit, unchanged.
+
+## A1, a dark place beside the eye taken for the pupil (XY-091)
+
+A 5 mm pupil drifting 4 degrees and then jumping 1.5, 60 pictures, each found with the one before (as live). Beside it: a
+black corner of the picture 4.2 mm square (an occluder); a black band over the picture's lower part, from 4 mm below the
+pupil's middle; a disc as dark as the pupil and 3 mm across, 1 mm beyond its edge, all three there from the first picture;
+and that disc with a glint of its own as bright as P1, there from the fifth. "Right" is within 1 px of the true pupil.
+
+| Pictures of 60 | Before: right / elsewhere / lost | After: right / elsewhere / lost |
+|---|---|---|
+| Black corner | 0 / 0 / 60 | 60 / 0 / 0 |
+| Black band | 0 / 0 / 60 | 60 / 0 / 0 |
+| Dark disc | 8 / 52 / 0 | 60 / 0 / 0 |
+| Dark disc with a glint, from the fifth picture | 14 / 46 / 0 | 60 / 0 / 0 |
+
+Every picture right also had P1. The corner and the band are found because several dark places are tried, the disc because
+the one with P1 beside it is taken, and the lit disc because the pupil is looked for near where it last was first
+(`tests/test_finder.py::test_a_dark_place_beside_the_eye_does_not_take_the_pupil`, each broken in turn).
