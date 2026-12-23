@@ -50,7 +50,12 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 ## 3. Hardware
 
-### 3.1 The camera: open (the only camera-specific section)
+### 3.1 The camera (the only camera-specific section)
+
+> **The camera is chosen (PI, 2026-12-19): two Teledyne Blackfly S BFS-U3-04S2M-CS at 500/s,** each on fiber through one Newnex FireNEX-5000H+ (its
+> booth unit on 12 to 24 V, the camera on 12 V at its GPIO plug), each on its own USB controller in the tracker's PC. There is no faster pair, no card for one, and no 29 January
+> date; the Blackflys are ordered by 12 February. **Read what follows, and every "example camera" and 1000/s figure in this document, as the survey that led there.** Still open: the lens's
+> sharpness at 43 cm. Full size at 500/s needs the camera's 8-bit converter ([Teledyne's page](https://softwareservices.flir.com/BFS-U3-04S2/latest/Model/spec.html), read 2026-12-19).
 
 **No camera is chosen (PI, round 15).** This section holds what any camera must do, the candidates, and how the choice gets made. A choice changes only this section, its file `cameras/<model>.toml`, one camera back end, and §3.6's camera table. Nothing else in the software may hold a camera's numbers.
 
@@ -427,4 +432,4 @@ Building all of it: about 13-16 weeks (ESTIMATE: the spike's 7-10 weeks plus the
 
 ## 13. Questions for the PI
 
-None open. The camera waits for the makers' answers (§3.1). Two dates to keep: **29 January 2027** to order a fast pair, **12 February** to order the Blackfly pair as the 500/s fallback.
+None open. The camera is chosen (§3.1). One date to keep: **12 February 2027**, to order the Blackfly pair.

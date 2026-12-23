@@ -173,5 +173,4 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"
    read as the pupil's middle covered.
-8. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
-   the Blackfly pair as the 500/s fallback. Both are the PI's purchases.
+8. One date from the design: **12 February 2027** to order the Blackfly pair, chosen on 2026-12-19 (design §3.1). The purchase is the PI's.
