@@ -397,7 +397,7 @@
     {
      "setting": "covered",
      "label": "Blink: pupil covered",
-     "means": "or when the upper lid hides this part of the pupil's edge.",
+     "means": "or when the upper lid hides this part of the pupil's edge. The fine signal stays while P1 and P4 are clearly seen.",
      "unit": "",
      "low": 0.05,
      "high": 0.95,

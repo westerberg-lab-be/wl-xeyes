@@ -64,6 +64,7 @@ class Judge {
   void forget() noexcept;
   double middle(const Ring& ring) noexcept;
   bool blink(const Found& found, bool has_pupil, double hidden, std::uint64_t pulse) noexcept;
+  bool clear_of_the_lid(const Found& found, double mm) const noexcept;
   bool p4_holds(const Found& found, bool has_pupil, double mm) const noexcept;
   live::Mark believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept;
   double ms_since(std::uint64_t then, std::uint64_t now) const noexcept {
@@ -77,7 +78,8 @@ class Judge {
   Ring openings_, uppers_, recent_;
   std::vector<double> sorted_;
   bool blinking_ = false;
-  std::uint64_t began_ = 0, held_ = 0;
+  std::uint64_t began_ = 0, held_ = 0, unclear_ = 0;  // unclear: a blink last began, or the lid last fell, or hid the pupil's middle or P4
+  double fell_ = 0;  // how far the opening shrank within `lid_drop_ms`, in mm
   Last fine_, coarse_;
 };
 

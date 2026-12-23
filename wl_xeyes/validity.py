@@ -45,7 +45,9 @@ class Limits:
     #: A signal is not believable if it moved faster than this since it was last good.
     speed_mm_per_ms: float = 0.12
     #: A blink: the opening between the lids falls by this part of its usual size within this time, or
-    #: the upper lid hides this part of the pupil's edge.
+    #: the upper lid hides this part of the pupil's edge. The fine signal is kept all the same while it is clearly
+    #: seen: P1 and P4 hold, and for `blink_ends_ms` since this began the lid has not fallen so, nor hidden the pupil's
+    #: middle, nor come within `p4_edge_mm` of P4, nor been about to at the speed it falls. The coarse signal is then marked lost (XY-020).
     lid_drop: float = 0.30
     lid_drop_ms: float = 10.0
     covered: float = 0.25
@@ -86,7 +88,8 @@ class Judge:
         self._uppers: deque[float] = deque(maxlen=second)
         self._recent: deque[tuple[int, float]] = deque()
         self._blinking = False
-        self._began = self._held = 0
+        self._began = self._held = self._unclear = 0
+        self._fell = 0.0  # how far the opening shrank within `lid_drop_ms`, in mm
         self._fine: tuple[int, float, float] | None = None
         self._coarse: tuple[int, float, float] | None = None
 
@@ -107,6 +110,16 @@ class Judge:
         fine = coarse = NAN2
         if self._blink(found, has_pupil, hidden, pulse):
             fine_mark = coarse_mark = Mark.BLINK
+            if not self._clear_of_the_lid(found, mm):
+                self._unclear = pulse
+            clear = (pulse - self._unclear) * self._ms >= self._limits.blink_ends_ms
+            if clear and has_p1 and self._p4_holds(found, has_pupil, mm):
+                # Welfare item 3. A lid that rests over part of the pupil: the fine signal is kept while P1 and P4 are
+                # clearly seen, and the coarse one, whose pupil the lid hides, is marked lost (the PI, 2026-12-21; XY-020).
+                kept = (found.p1[0] - found.p4[0], found.p1[1] - found.p4[1])
+                mark, believed = self._believed(kept, self._fine, mm, pulse)
+                if mark == Mark.GOOD:
+                    fine, self._fine, fine_mark, coarse_mark = kept, believed, Mark.GOOD, Mark.PUPIL_LOST
         elif not has_p1:
             fine_mark = coarse_mark = Mark.P1_LOST
         else:
@@ -140,10 +153,14 @@ class Judge:
             self._recent.append((pulse, opening))
 
         holds = hidden >= limits.covered
+        dropped = widest - opening >= limits.lid_drop * usual  # False beside a NaN
+        if dropped:
+            self._unclear = pulse
+        self._fell = max(widest - opening, 0.0) if math.isfinite(widest - opening) else 0.0
         if not self._blinking:
-            holds = holds or widest - opening >= limits.lid_drop * usual  # False beside a NaN
+            holds = holds or dropped
             if holds:
-                self._blinking, self._began = True, pulse
+                self._blinking, self._began, self._unclear = True, pulse, pulse  # a blink until it is seen to rest
         elif (pulse - self._began) * self._ms <= limits.blink_longest_ms:
             # Over only once the lids are seen open again: both, or the upper where the lower is not in view;
             # where no lid ever is, once the pupil is back.
@@ -178,6 +195,12 @@ class Judge:
             and math.hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits.p4_from_p1_mm
             and (not has_pupil or _inside(found, found.p4) * mm >= limits.p4_edge_mm)
         )
+
+    def _clear_of_the_lid(self, found: Found, mm: float) -> bool:
+        """Whether the upper lid is above the pupil's middle and `p4_edge_mm` or more above P4, as P4 must be from the
+        pupil's edge, and would be if it fell as far again as in the last `lid_drop_ms`. False where the lid, or P4, is
+        not seen."""
+        return found.lid_upper_mm > 0 and found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - self._fell >= self._limits.p4_edge_mm
 
     def _believed(self, now, last, mm: float, pulse: int):
         """The mark for a signal at `now`, and where it was last good."""

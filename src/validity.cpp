@@ -66,7 +66,7 @@ Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 /
 void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
-  began_ = held_ = 0;
+  began_ = held_ = unclear_ = 0, fell_ = 0;
   fine_ = coarse_ = {};
 }
 
@@ -96,6 +96,19 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
   if (blink(found, has_pupil, hidden, pulse)) {
     out.fine_mark = out.coarse_mark = Mark::blink;
+    if (!clear_of_the_lid(found, mm)) unclear_ = pulse;
+    const bool clear = ms_since(unclear_, pulse) >= limits_.blink_ends_ms;
+    if (clear && has_p1 && p4_holds(found, has_pupil, mm)) {
+      // Welfare item 3. A lid that rests over part of the pupil: the fine signal is kept while P1 and P4 are clearly seen,
+      // and the coarse one, whose pupil the lid hides, is marked lost (the PI, 2026-12-21; XY-020).
+      const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
+      if (believed(fine, fine_, mm, pulse) == Mark::good) {
+        out.p1 = floats(found.p1[0], found.p1[1]);
+        out.fine_mark = Mark::good, out.coarse_mark = Mark::pupil_lost;
+        out.fine = floats(fine[0], fine[1]);
+        out.fine_confidence = static_cast<float>(1 - limits_.p4_min_snr * found.noise_dn / found.p4_height);
+      }
+    }
     return out;
   }
   if (!has_p1) {
@@ -133,9 +146,12 @@ bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64
   if (std::isfinite(opening)) recent_.add(opening, pulse);
 
   bool holds = hidden >= limits_.covered;
+  const bool dropped = widest - opening >= limits_.lid_drop * usually;  // false beside a NaN
+  if (dropped) unclear_ = pulse;
+  fell_ = std::isfinite(widest - opening) ? std::max(widest - opening, 0.0) : 0.0;
   if (!blinking_) {
-    holds = holds || widest - opening >= limits_.lid_drop * usually;  // false beside a NaN
-    if (holds) blinking_ = true, began_ = pulse;
+    holds = holds || dropped;
+    if (holds) blinking_ = true, began_ = unclear_ = pulse;  // a blink until it is seen to rest
   } else if (ms_since(began_, pulse) <= limits_.blink_longest_ms) {
     const double part = 1 - limits_.lid_drop;
     const bool open = std::isfinite(opening) && std::isfinite(usually) ? opening >= part * usually
@@ -153,6 +169,12 @@ bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64
   if (!blinking_ && std::isfinite(opening)) openings_.add(opening, pulse);
   if (!blinking_ && std::isfinite(found.lid_upper_mm)) uppers_.add(found.lid_upper_mm, pulse);
   return blinking_;
+}
+
+/// Whether the upper lid is above the pupil's middle and `p4_edge_mm` or more above P4, and would be if it fell as far again
+/// as in the last `lid_drop_ms`; false where the lid or P4 is not seen.
+bool Judge::clear_of_the_lid(const Found& found, double mm) const noexcept {
+  return found.lid_upper_mm > 0 && found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - fell_ >= limits_.p4_edge_mm;
 }
 
 bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {

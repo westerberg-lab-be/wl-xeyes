@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The behavioral comparison's four finder cases, measured on simulated eyes by the numpy finder and judge.
 
-    python tools/measure_comparison.py [--only c2,a1,b2,d1] [--out FILE.json]
+    python tools/measure_comparison.py [--only c2,a1,b2,d1,d1b] [--out FILE.json]
 
 Each case is drawn the same way every time (fixed seeds), so the same code gives the same numbers on any machine. Run it
 on the code before a fix and after it: the record `docs/measurements/simulation/2026-12-21-comparison-fixes.md` holds
@@ -19,6 +19,9 @@ held to it picture by picture by `tests/test_agreement.py`.
   and in arcmin of P1 - P4 for the simulated person (0.144 mm a degree).
 - **d1** (XY-020): the upper lid resting over 30, 35 and 40% of the pupil's edge, P1 and P4 in plain view below it, for
   a second at 1000/s. How much of the fine signal is kept, and how far off it is.
+- **d1b** (XY-020): real blinks, the other way round: every blink of five simulated minutes at 500/s, each with 0.2 s of open
+  eye before it and 0.15 s after. How many images of them give a fine signal under a lid that is not open; none may with the
+  pupil's middle covered; and how far off that signal is.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import cameras, finder, simeyes, validity
+from wl_xeyes import cameras, finder, simeyes, simmotion, validity
 from wl_xeyes.live import Mark
 from wl_xeyes.simeyes import Eye, State
 
@@ -212,12 +215,52 @@ def d1(seconds: float = 1.0) -> dict:
     return results
 
 
+def d1b(seconds: float = 300.0, rate_hz: float = 500.0) -> dict:
+    cam, eye, rng = camera(400, 340), Eye(), np.random.default_rng(21)
+    trace = simmotion.trace(seconds, rate_hz, rng)
+    down = np.array([s.lid_upper_mm for s in trace]) < simmotion.LID_UPPER_MM - 1e-9
+    starts = np.flatnonzero(down & ~np.r_[False, down[:-1]])
+    ends = np.flatnonzero(down & ~np.r_[down[1:], False])
+    before, after = round(0.2 * rate_hz), round(0.15 * rate_hz)
+    blinks = images = middle_covered = good_covered = 0
+    each, off, open_off = [], [], []
+    for start, end in zip(starts.tolist(), ends.tolist(), strict=True):
+        if start < before or end + after >= len(trace):
+            continue
+        states = trace[start - before : end + after]
+        blinks += 1
+        kept = 0
+        for k, (s, (_, e)) in enumerate(zip(states, judged((simeyes.render(cam, eye, s, rng)[0] for s in states), rate_hz), strict=True)):
+            truth = simeyes.truth(cam, eye, s)
+            error = np.subtract(e.fine, np.subtract(truth.p1, truth.p4))
+            if not before <= k < before + end - start + 1:
+                if e.fine_mark == Mark.GOOD:
+                    open_off.append(error)
+                continue
+            images += 1
+            covered = s.lid_upper_mm <= 0
+            middle_covered += covered
+            if e.fine_mark == Mark.GOOD:
+                good_covered += covered
+                if e.coarse_mark == Mark.PUPIL_LOST:
+                    kept += 1
+                    off.append(error)
+        each.append(kept)
+    return {
+        "blinks": blinks, "images_lid_moving_or_down": images, "pupil_middle_covered": middle_covered,
+        "fine_good_with_middle_covered": good_covered, "kept_fine_under_the_lid": sum(each), "most_in_one_blink": max(each),
+        "their_error_sd_px": None if not off else [round(float(v), 4) for v in np.std(off, 0)],
+        "their_worst_error_px": None if not off else round(float(np.abs(off).max()), 4),
+        "open_eye_error_sd_px": [round(float(v), 4) for v in np.std(open_off, 0)],
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--only", default="c2,a1,b2,d1")
+    parser.add_argument("--only", default="c2,a1,b2,d1,d1b")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
-    cases = {"c2": c2, "a1": a1, "b2": b2, "d1": d1}
+    cases = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b}
     answer = {}
     for name in args.only.split(","):
         answer[name] = cases[name]()

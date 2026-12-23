@@ -36,7 +36,8 @@ Looked look(std::span<const std::vector<std::uint8_t>> images, const CameraFacts
     out.found.push_back(finder.find(images[k]));
     const Found& f = out.found.back();
     const live::EyeSample said = judge.judge(f, camera.um_per_px, k);
-    if (said.fine_mark == live::Mark::blink || !std::isfinite(f.pupil[0])) continue;
+    // Not open, or a lid at rest over part of the pupil (validity.hpp): no settings would bring coarse back.
+    if (said.fine_mark == live::Mark::blink || said.coarse_mark == live::Mark::pupil_lost || !std::isfinite(f.pupil[0])) continue;
     ++out.open;
     out.good += said.fine_mark == live::Mark::good && said.coarse_mark == live::Mark::good;
   }

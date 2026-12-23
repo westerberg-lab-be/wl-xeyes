@@ -227,7 +227,8 @@ def _split(flat, like):
 @sizes
 @rates
 def test_blinks_are_marked(engine, full, rate):
-    """And each by the time the lid has been on the pupil for 10 ms, as one unbroken blink."""
+    """And each by the time the lid has been on the pupil for 10 ms, as one unbroken blink, in coarse: fine may
+    be back while the lid all but rests clear of P4 (XY-020)."""
     n = count(engine, full, 200, 6, 1)
     cam, rng = camera(300, 300), np.random.default_rng(3)
     blinks = _blinks(n, rate, rate)
@@ -245,8 +246,9 @@ def test_blinks_are_marked(engine, full, rate):
             marked += 1
             late = (np.flatnonzero(is_blink)[0] - np.flatnonzero(on_pupil)[0]) * 1000 / rate
             assert 0 <= late <= 10
-            broken += np.count_nonzero(np.diff(is_blink.astype(int)) == 1) != 1
-            assert not is_blink[-1]
+            away = np.array([e.coarse_mark != Mark.GOOD for e in judged])
+            assert away[is_blink].all() and not away[-1]
+            broken += np.count_nonzero(np.diff(away.astype(int)) == 1) != 1
     assert marked >= 0.99 * n and broken <= 0.01 * n
     assert covered > 10 * n * rate / 1000 and good <= 0.01 * covered
 
@@ -291,11 +293,14 @@ def test_a_blink_ends_10_ms_after_the_lids_are_open(rate):
     # The same where the lower lid is out of view.
     out = [replace(f, lid_lower_mm=math.nan) for f in seen]
     assert [e.fine_mark == Mark.BLINK for e in _judge_all(out, rate)] == blink
-    # Half open is not open: the opening must be back to 70% of what it was.
+    # Half open is not open: the opening must be back to 70% of what it was. Coarse stays away; fine is back once P4 has been
+    # clear of the lid for 10 ms (XY-020).
     # By the upper lid alone where the lower is out of view.
     half = [_lid(3.6)] * 100 + [_lid(0.5)] * 20 + [_lid(2.1, -1.8)] * 50
     for seen in (half, [replace(f, lid_lower_mm=math.nan) for f in half]):
-        assert all(e.fine_mark == Mark.BLINK for e in _judge_all(seen, rate)[100:])
+        half_open = _marks(_judge_all(seen, rate))[100:]
+        waits = 19 + round(10 / step)
+        assert set(half_open[:waits]) == {(Mark.BLINK, Mark.BLINK)} and set(half_open[waits:]) == {(Mark.GOOD, Mark.PUPIL_LOST)}
 
 
 def test_a_pupil_gone_in_a_blink_is_still_that_blink():
@@ -310,15 +315,95 @@ def test_a_pupil_gone_in_a_blink_is_still_that_blink():
 
 @pytest.mark.parametrize("lower_in_view", (True, False))
 def test_a_lid_that_stays_down_is_the_eyes_new_rest(lower_in_view):
-    """Drowsy: the lids rest less open than before, off the pupil. After a second that is no blink, and the
-    next blink is judged by the new rest."""
+    """Drowsy: the lids rest less open than before, off the pupil. After a second that is no blink, and coarse is back; fine
+    was by 10 ms of rest (XY-020). The next blink is judged by the new rest."""
     rest = _lid(2.4, -1.9)  # 4.3 mm, after 7.6
     seen = [_lid(3.6)] * 300 + [_lid(0.5)] * 20 + [rest] * 1100 + [_lid(0.5)] * 20 + [rest] * 380
     if not lower_in_view:
         seen = [replace(f, lid_lower_mm=math.nan) for f in seen]
-    blink = np.array([e.fine_mark == Mark.BLINK for e in _judge_all(seen)])
-    assert blink[300:1300].all() and not blink[1340:1420].any()
-    assert blink[1420:1440].all() and not blink[1455:].any()
+    judged = _judge_all(seen)
+    away = np.array([e.coarse_mark != Mark.GOOD for e in judged])
+    assert away[300:1300].all() and not away[1340:1420].any()
+    assert away[1420:1440].all() and not away[1455:].any()
+    blink = np.array([e.fine_mark == Mark.BLINK for e in judged])
+    assert blink[300:320].all() and not blink[331:1420].any() and blink[1420:1440].all() and not blink[1455:].any()
+
+
+def _lid_resting(cam, rng, part: float, fall_ms: float, rest_ms: float, rate_hz: float = 250.0):
+    """Pictures of an eye open for 200 ms, whose lid then comes down over `fall_ms` to hide `part` of the pupil's edge as
+    the judge counts it, and rests there; where the rest begins; and the true P1 - P4 at rest."""
+    half = 1.0 / (1 - 2 * simeyes.covered(cam, EYE, State(0.0, 0.0, 5.0, 1.0, -4.0)))  # the pupil's half height, seen
+    lid = half * math.cos(part * math.pi)
+    fall, rest = round(fall_ms * rate_hz / 1000), round(rest_ms * rate_hz / 1000)
+    states = [State(0.0, 0.0, 5.0, 3.6, -4.0)] * round(0.2 * rate_hz)
+    states += [State(0.0, 0.0, 5.0, 3.6 - (3.6 - lid) * min(1.0, (k + 1) / fall), -4.0) for k in range(fall)]
+    states += [State(0.0, 0.0, 5.0, lid, -4.0)] * rest
+    truth = simeyes.truth(cam, EYE, states[-1])
+    return [simeyes.render(cam, EYE, s, rng)[0] for s in states], len(states) - rest, (truth.p1[0] - truth.p4[0], truth.p1[1] - truth.p4[1])
+
+
+@both
+def test_a_lid_resting_over_part_of_the_pupil_keeps_the_fine_signal(engine):
+    """XY-020, case D1 of the behavioral comparison; welfare item 3. The PI, 2026-12-21: "Keep fine signal if visible".
+    A lid that comes down slowly and rests over a third of the pupil's edge is past `covered`, a blink until now, in
+    both signals. Now the fine signal is kept while P1 and P4 hold and P4 is clear of the lid, and the coarse signal,
+    whose pupil the lid hides, is marked lost."""
+    cam, rng = camera(400, 340), np.random.default_rng(20)
+    pictures, fall, true_fine = _lid_resting(cam, rng, 0.35, 400, 200)
+    judged = look(pictures, engine, rate_hz=250.0)[1]
+    rest = judged[fall:]
+    assert all((j.fine_mark, j.coarse_mark) == (Mark.GOOD, Mark.PUPIL_LOST) for j in rest), [(j.fine_mark, j.coarse_mark) for j in rest]
+    assert np.allclose(np.mean([j.fine for j in rest], 0), true_fine, atol=0.05)
+    assert all(math.isnan(j.coarse[0]) and j.coarse_confidence == 0 for j in rest)
+
+
+@both
+def test_a_lid_that_falls_is_a_blink_until_it_rests(engine):
+    """XY-020: a lid that falls over a third of the edge within 4 ms is a blink in both signals while it falls and for
+    10 ms after; then the fine signal is kept, as under any lid at rest."""
+    cam, rng = camera(400, 340), np.random.default_rng(21)
+    pictures, fall, _ = _lid_resting(cam, rng, 0.35, 4, 400)
+    judged = look(pictures, engine, rate_hz=250.0)[1]
+    marks = [(j.fine_mark, j.coarse_mark) for j in judged[fall - 1 :]]  # from the picture it fell in, 4 ms apart
+    assert marks[:3] == [(Mark.BLINK, Mark.BLINK)] * 3, marks[:8]
+    assert set(marks[7:]) == {(Mark.GOOD, Mark.PUPIL_LOST)}, marks[:12]
+
+
+@both
+def test_a_lid_over_the_pupil_s_middle_is_a_blink_however_slowly_it_came(engine):
+    """XY-020: what stays a blink, for as long as it lasts: `closed`, as people label it in `docs/contracts/comparing.md`."""
+    cam, rng = camera(400, 340), np.random.default_rng(22)
+    pictures, fall, _ = _lid_resting(cam, rng, 0.6, 400, 1200)
+    judged = look(pictures, engine, rate_hz=250.0)[1]
+    assert {(j.fine_mark, j.coarse_mark) for j in judged[fall:]} == {(Mark.BLINK, Mark.BLINK)}
+
+
+def test_p4_is_kept_only_while_well_below_the_lid():
+    """XY-020: P4, 0.405 mm above the pupil's middle here, must stay `p4_edge_mm` (0.15 mm) clear of the lid, and have been
+    for `blink_ends_ms`; and P1 and P4 must hold by the limits they always have."""
+    def after(rest, n=60):
+        return _marks(_judge_all([_lid(3.6)] * 100 + [rest] * n))[100:]
+
+    kept, blink = (Mark.GOOD, Mark.PUPIL_LOST), (Mark.BLINK, Mark.BLINK)
+    # At 1000/s: the fall is seen for 10 pictures more, and 10 ms after its last the signal is clear.
+    marks = after(_lid(0.6))
+    assert marks[:19] == [blink] * 19 and set(marks[21:]) == {kept}
+    assert set(after(_lid(0.5))) == {blink}  # 0.095 mm above P4
+    assert set(after(replace(_lid(-0.1), p4=(230.0, 180.0)))) == {blink}  # clear of P4, over the middle
+    for wrong in (dict(p4_height=15.0), dict(p4_misfit=3.1), dict(p4_sigma_px=0.47), dict(p1_misfit=10.1), dict(p1=NONE)):
+        assert set(after(replace(_lid(0.6), **wrong))) == {blink}, wrong
+    # P4 under the lid for a moment costs 10 ms again.
+    marks = _marks(_judge_all([_lid(3.6)] * 100 + [_lid(0.6)] * 60 + [_lid(0.5)] + [_lid(0.6)] * 30))[160:]
+    assert marks[:10] == [blink] * 10 and set(marks[10:]) == {kept}
+    # However slowly a lid comes to cover a quarter of the edge, that is a blink for its first 10 ms: a real one may be beginning.
+    marks = _marks(_judge_all([_lid(3.6)] * 100 + [_lid(3.6 - 0.022 * k) for k in range(1, 101)] + [_lid(1.4)] * 20))
+    first = marks.index(blink)
+    assert marks[first - 1] == (Mark.GOOD, Mark.GOOD) and marks[first : first + 10] == [blink] * 10
+    assert set(marks[first + 10 :]) == {kept}
+    # A lid that rested and now falls on, 0.08 mm a picture, too slowly to be a blink by its fall alone: blink before it is at P4.
+    down = [_lid(3.6)] * 100 + [_lid(1.4)] * 60 + [_lid(1.4 - 0.08 * k) for k in range(1, 9)]
+    marks = _marks(_judge_all(down))
+    assert marks[159] == kept and marks[-1] == blink  # 0.355 mm above P4 now, 0.64 mm higher 8 ms ago
 
 
 # ------------------------------------------------------------------------------------- after the fact

@@ -44,7 +44,7 @@ inline constexpr std::array<SettingFact, 28> kSettingFacts{{
     {"speed_mm_per_ms", "Fastest believable movement", "mm/ms", 0.02, 1, 0.01, false, "A signal that moved faster than this is not believed."},
     {"lid_drop", "Blink: lid falls by", "", 0.05, 0.95, 0.05, false, "A blink begins when the opening between the lids shrinks by this part of its usual size,"},
     {"lid_drop_ms", "Blink: within", "ms", 1, 200, 1, false, "within this time,"},
-    {"covered", "Blink: pupil covered", "", 0.05, 0.95, 0.05, false, "or when the upper lid hides this part of the pupil's edge."},
+    {"covered", "Blink: pupil covered", "", 0.05, 0.95, 0.05, false, "or when the upper lid hides this part of the pupil's edge. The fine signal stays while P1 and P4 are clearly seen."},
     {"blink_ends_ms", "Blink: ends after", "ms", 1, 500, 1, false, "It ends when the lids have been open for this long."},
     {"blink_longest_ms", "Blink: longest", "ms", 100, 10'000, 100, false, "An eye shut for longer than this is lost, not blinking."},
 }};

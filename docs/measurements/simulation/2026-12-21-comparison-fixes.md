@@ -69,6 +69,32 @@ within it: a square that sharp and that full has few unsaturated pixels on its e
 placed as before: 0.0061 px SD either way, before and after. Which pictures give P1
 at all ("Found") is unchanged: a small full patch is not always taken for P1, which this does not touch.
 
+## D1, a lid at rest over part of the pupil (XY-020; welfare item 3)
+
+The upper lid comes down over 0.4 s and rests for a second at 1000/s over part of the pupil's edge, P1 and P4 in view below it
+(`d1` in the tool).
+
+| Edge hidden | Fine good, before | Fine good, after | Its mean error, x and y | Its SD |
+|---|---|---|---|---|
+| 30% | 0 of 1000 (blink) | **1000 of 1000** | -0.0003, 0.0004 px | 0.028, 0.027 px |
+| 35% | 0 of 1000 (blink) | **1000 of 1000** | -0.0003, 0.0004 px | 0.028, 0.027 px |
+| 40% | 0 of 1000 (blink) | 0 of 1000 (blink) | | |
+
+After, coarse is *pupil lost* in the first two. At 40% the lid's edge is 0.24 mm above P4, inside the 0.3 mm the finder looks for
+P4 in, and the finder takes the lid, which is brighter, and gives no P4: a loss, never a false position (XY-110).
+
+**Real blinks, the other way round** (`d1b`): the 29 blinks of five simulated minutes at 500/s, 3175 images with the lid moving or
+down, every one a chance to call a hidden eye good.
+
+| | After |
+|---|---|
+| Images with the pupil's middle covered, called good in fine | **0 of 1181** |
+| Images with the lid elsewhere on its way, fine kept | 227 of 3175, at most 20 (40 ms) in one blink |
+| Their error, SD; the worst | 0.028, 0.026 px; 0.092 px |
+| The open eye's in the same runs, SD | 0.027, 0.027 px |
+
+Before, `main` calls every one of those 227 a blink by its rule: it had no way to keep fine while a blink lasts.
+
 ## The finder's time, C2, A1 and B1/B2 together
 
 On a development machine that other work shared, not the tracker PC: an Apple M3 Max, 14 cores, 2026-12-23. The two builds

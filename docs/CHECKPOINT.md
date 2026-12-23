@@ -9,6 +9,10 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 Linux build (g++ on Ubuntu 24.04; GitHub's `test` job runs there). **No camera is chosen, nothing is ordered, nothing has been measured.**
 The merge carries the PI's approval of one welfare change only (below, Open 5); every welfare item still goes to the PI as built before any animal.
 
+**The behavioral comparison's first five fixes are built** (2026-12-23, branch `comparison-fixes`): a hot pixel is no P4 (XY-090), the pupil is looked
+for where it last was first (XY-091), a camera that missed its first triggers is said to be apart (XY-092), a sharp full P1 is fitted as a square
+(XY-037, still open for the sharpest), and fine under a resting lid (XY-020). Their numbers: `docs/measurements/simulation/2026-12-21-comparison-fixes.md`.
+
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python
   (`wl_xeyes/live.py`), with golden files both read (`tests/golden/live-v1/`).
@@ -173,5 +177,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"
    read as the pupil's middle covered.
-8. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
+8. **Welfare item 3, the blink wait**: a lid at rest over part of the pupil no longer ends the fine signal while P1 and P4 are clearly seen (his
+   ruling of 2026-12-21; XY-020; `src/validity.cpp`, `wl_xeyes/validity.py`). It awaits his review as built, before any animal.
+9. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

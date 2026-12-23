@@ -184,6 +184,36 @@ TEST(Judge, RefusesLimitsThatCannotWork) {
   refused([](Limits&) {}, kNotFound);
 }
 
+/// Welfare item 3 (XY-020). A lid at rest over part of the pupil leaves fine good; over the pupil's middle never, not even where
+/// P4 is lower still, which no simulated picture shows. And no memory is asked for.
+TEST(Judge, KeepsFineUnderALidAtRestAndNeverWithTheMiddleHidden) {
+  Found f;
+  f.pupil = {200, 170}, f.axes_px = {167, 137}, f.angle_rad = 0, f.rays_used = 64, f.noise_dn = 2;
+  f.p1 = {194.6, 197.5}, f.p1_height = 7200, f.p1_sigma_px = 1.33, f.p1_misfit = 1.1;
+  f.p4 = {218.9, 156.5}, f.p4_height = 90, f.p4_sigma_px = 1.07, f.p4_misfit = 1;
+  f.lid_upper_mm = 3.6, f.lid_lower_mm = -4;
+  Judge judge(Limits{}, 1000);
+  std::uint64_t pulse = 0;
+  live::EyeSample last;
+  const std::size_t before = allocations();
+  for (int k = 0; k < 100; ++k) last = judge.judge(f, kUm, ++pulse);
+  EXPECT_EQ(last.coarse_mark, live::Mark::good);
+  f.lid_upper_mm = 0.7;  // 0.295 mm above P4
+  for (int k = 0; k < 60; ++k) last = judge.judge(f, kUm, ++pulse);
+  EXPECT_EQ(last.fine_mark, live::Mark::good);
+  EXPECT_EQ(last.coarse_mark, live::Mark::pupil_lost);
+  EXPECT_NEAR(last.fine[0], -24.3, 1e-4);
+  EXPECT_GT(last.fine_confidence, 0);
+  EXPECT_TRUE(std::isnan(last.coarse[0]));
+  f.lid_upper_mm = -0.1, f.p4 = {230, 180};  // 0.2 mm above P4, and past the middle
+  for (int k = 0; k < 60; ++k) {
+    last = judge.judge(f, kUm, ++pulse);
+    ASSERT_EQ(last.fine_mark, live::Mark::blink);
+    ASSERT_EQ(last.coarse_mark, live::Mark::blink);
+  }
+  EXPECT_EQ(allocations(), before);
+}
+
 /// Both lids in view, or the upper alone: half open ends no blink, until a second has made that the rest.
 TEST(Judge, ABlinkEndsWhenTheLidsAreOpenAgain) {
   for (const double lower : {-4.0, kNotFound}) {

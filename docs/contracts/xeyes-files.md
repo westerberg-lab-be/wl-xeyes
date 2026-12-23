@@ -85,6 +85,10 @@ the subject's right moves everything to the image's left. `docs/contracts/live-s
 a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
 starts down, earlier than the loss of the pupil that those two numbers were measured from.
 
+**A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
+4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or
+over the pupil's middle, or near P4, within the last 10 ms (since 2026-12-23; the design, §4.4).
+
 ## What `live.json` says of the program and the rig
 
 What only the session itself could have written down: by the next day a lens has been swapped or a camera's firmware updated, and

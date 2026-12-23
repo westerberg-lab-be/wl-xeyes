@@ -274,7 +274,10 @@ def test_better_settings_are_used_throughout_and_written_down(copied):
     assert (one.rows.settings == 77).all() and not (one.rows.left_fine_mark == Mark.GOOD).any()
     lost = one.rows.left_fine_mark == Mark.P4_LOST
     assert lost.sum() > 100 and np.isfinite(one.rows.left_refused_fine_x[lost]).sum() > 100, "refused, and still there to see"
-    assert (one.rows.left_coarse_mark == live.left_judged_coarse_mark).all()
+    # Coarse is as it was; but without a P4, a lid that rested over part of the pupil is a blink again (XY-020).
+    differ = one.rows.left_coarse_mark != live.left_judged_coarse_mark
+    assert (live.left_judged_coarse_mark[differ] == Mark.PUPIL_LOST).all() and (live.left_judged_fine_mark[differ] == Mark.GOOD).all()
+    assert (one.rows.left_coarse_mark[differ] == Mark.BLINK).all()
     settings = one.about["settings"]
     assert settings["from"] == "a file" and settings["number"] == 77 and settings["left"]["p4_min_snr"] == 1000
     assert settings["file"] == "better.toml" and str(copied) not in json.dumps(one.about), "a machine's path is in no file"
