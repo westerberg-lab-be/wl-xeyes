@@ -45,7 +45,8 @@ by arithmetic from a published figure. Coming back to fine puts it right **in on
 **Told the pupil's size as well, it can: `step(t, fine, coarse, pupil_mm)`** (added 2026-12-23, weakness A6; not told, no answer changes, so this is
 still version 1). `pupil_mm` is the sample's own. **wl-xcon does not send it yet**, and each step it is left out of is as above.
 
-- While fine is in use and both signals are good, least squares of fine − coarse on the pupil's size, for this eye, since the joiner began.
+- While fine is in use and both signals are good, least squares of fine − coarse on the pupil's size, for this eye, since the joiner began; a sample at a time
+  ([Welford 1962](https://doi.org/10.1080/00401706.1962.10490022), its title checked on 2026-12-23), so in a fixed amount of work.
 - When fine goes, that slope is set, with the mean size over the same 0.5 s as `shift`. Coarse is then moved by the slope for every mm that the pupil
   has changed since. Both stand still until fine has come back and gone again. A step without a size has the last one's.
 - **No slope is used** (`slope` is None) before 10 s of both signals good, or while the sizes seen spread by less than 0.15 mm (SD), or if it comes out

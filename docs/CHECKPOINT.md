@@ -13,6 +13,13 @@ The merge carries the PI's approval of one welfare change only (below, Open 5); 
 for where it last was first (XY-091), a camera that missed its first triggers is said to be apart (XY-092), a sharp full P1 is fitted as a square
 (XY-037, still open for the sharpest), and fine under a resting lid (XY-020). Their numbers: `docs/measurements/simulation/2026-12-21-comparison-fixes.md`.
 
+**So are its eight weaknesses, A1 to A8** (2026-12-23, the same branch and record; simulated eyes only). In the finder and the judge: P1 and P4 as streaks when the
+eye turns during the exposure; a P1 that fills no pixel; two spots that could each be P1, refused for 50 images and not forever; a P4 of two peaks refused
+(`p4_longest_mm`, a new limit); no P4 on a lid (XY-110); the first value after a gap waits for the next to agree. On the console, in words only
+(`src/watch.hpp`): P1 dim or guessed, the image getting softer, the eye moved in the image. The joining reference takes the pupil's size out of
+coarse, once wl-xcon tells it (XY-118). What they left: XY-111 to XY-119. **Streaks, guesses and P4's stretch are
+`Found` fields that no file holds**: version 1 is frozen.
+
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python
   (`wl_xeyes/live.py`), with golden files both read (`tests/golden/live-v1/`).
@@ -179,5 +186,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    read as the pupil's middle covered.
 8. **Welfare item 3, the blink wait**: a lid at rest over part of the pupil no longer ends the fine signal while P1 and P4 are clearly seen (his
    ruling of 2026-12-21; XY-020; `src/validity.cpp`, `wl_xeyes/validity.py`). It awaits his review as built, before any animal.
+   **With it, the weaknesses' fixes that change when a sample is good**: A1, A2, A3, A7, A8 and XY-110; and A2 for item 2, since the lamp's warning now also sees a
+   dim P1.
 9. Two dates from the design: **29 January 2027** to order a fast camera pair, **12 February** to order
    the Blackfly pair as the 500/s fallback. Both are the PI's purchases.

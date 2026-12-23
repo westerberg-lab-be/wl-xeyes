@@ -251,3 +251,17 @@ off joined gaze is at the end, with coarse noise of 0.05° and maps that differ 
 
 **What it costs:** with no wrong value, the first true one after a gap of 10 ms or more was good and is now refused, so every blink and loss that long lasts
 one image more: 2 ms at 500 a second, 1 ms at 1000. Two wrong values in a row that agree with each other are still believed.
+
+## The finder's time, weaknesses A1 to A8 and XY-110 together
+
+`tools/measure_find.py --machine dev-mac --against` a build of 342bdf2, on 2026-12-23, on a development Mac that other work was
+sharing (load 28 to 26); each picture counts by its fastest pass, and the two builds take turns.
+
+| Finder and judge, ms | 342bdf2 | 7e3d9cf |
+|---|---|---|
+| middle | 0.402 | 0.442 |
+| 99% | 0.588 | 0.720 |
+| longest | 0.648 | 1.016 |
+
+So the weaknesses cost 10% in the middle, 22% at 99%, and 57% in the longest picture, which is still half of the 2 ms between two images at 500 a second.
+One run on a busy machine: it says which build is slower, not what the rig's PC will take.
