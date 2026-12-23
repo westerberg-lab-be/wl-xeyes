@@ -50,7 +50,12 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 ## 3. Hardware
 
-### 3.1 The camera: open (the only camera-specific section)
+### 3.1 The camera (the only camera-specific section)
+
+> **The camera is chosen (PI, 2026-12-19): two Teledyne Blackfly S BFS-U3-04S2M-CS at 500/s,** each on fiber through one Newnex FireNEX-5000H+ (its
+> booth unit on 12 to 24 V, the camera on 12 V at its GPIO plug), each on its own USB controller in the tracker's PC. There is no faster pair, no card for one, and no 29 January
+> date; the Blackflys are ordered by 12 February. **Read what follows, and every "example camera" and 1000/s figure in this document, as the survey that led there.** Still open: the lens's
+> sharpness at 43 cm. Full size at 500/s needs the camera's 8-bit converter ([Teledyne's page](https://softwareservices.flir.com/BFS-U3-04S2/latest/Model/spec.html), read 2026-12-19).
 
 **No camera is chosen (PI, round 15).** This section holds what any camera must do, the candidates, and how the choice gets made. A choice changes only this section, its file `cameras/<model>.toml`, one camera back end, and §3.6's camera table. Nothing else in the software may hold a camera's numbers.
 
@@ -210,6 +215,10 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 | **Full** | 14.3 TB | **71 TB** | 36 h: **does not finish overnight** | **3.6 h: finishes** |
 | **Condensed** | about 3.2 TB | **about 16 TB** | about 8 h: finishes | under 1 h |
 
+- **For the cameras chosen, a Blackfly pair at 500/s (PI, 2026-12-19), plan on about 0.37 TB an hour, 7.5 TB a week for each rig** (720 × 540 at 8 bits, both eyes; 4 hours a
+  day, 5 days a week; ARITHMETIC, before compression). In it: 4 minutes in full a session, the blinks reckoned below, the images kept as a check
+  whatever the tracker sees (2 s a minute, 1 in 50), and the measurements. The table above is for 1000/s and leaves the check images out. The hours are assumed, and an
+  animal that loses the signal more often costs more: full video is 1.4 TB an hour.
 - A night is 14 h; links at 0.11 and 1.1 GB/s (ASSUMED). At 10 gigabit the rest must keep up too: compressing, the NAS writing, and reading back to check, each at 0.28 GB/s or more. At 1 gigabit, compression would have to shrink full video 2.6 times.
 - **What compression saves is unknown until real images are tested.** It depends on noise: if the noise is 2 brightness steps, nothing lossless can do better than about 2.6 times; at 4 steps, 2 times (ARITHMETIC).
 - Condensed assumes 10 blinks a minute, 0.25 s each with 0.5 s kept on both sides. Primates average about 7, with a wide spread ([Tada 2013](https://pmc.ncbi.nlm.nih.gov/articles/PMC3669291), search text). Lost stretches come on top. Measurements and patches add 0.2 TB a week.
@@ -425,4 +434,4 @@ Building all of it: about 13-16 weeks (ESTIMATE: the spike's 7-10 weeks plus the
 
 ## 13. Questions for the PI
 
-None open. The camera waits for the makers' answers (§3.1). Two dates to keep: **29 January 2027** to order a fast pair, **12 February** to order the Blackfly pair as the 500/s fallback.
+None open. The camera is chosen (§3.1). One date to keep: **12 February 2027**, to order the Blackfly pair.

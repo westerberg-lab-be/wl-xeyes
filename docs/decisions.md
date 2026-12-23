@@ -49,6 +49,8 @@ A new decision is added here in the commit that acts on it, with its date.
 ## Cameras
 | Decision | Round |
 |---|---|
+| **The eye cameras are a Teledyne Blackfly S pair, BFS-U3-04S2M-CS, at 500 images a second** (2026-12-19). A 1000/s pair's cost and fans ruled it out. Not ordered. *Replaces "i dont want to commit yet" (15) and the fast pair with a Blackfly pair beside it (12)* | 2026-12-19 |
+| Each camera leaves the booth on fiber, through one Newnex FireNEX-5000H+: "Newnex extender". Its booth unit runs on 12 to 24 V, the camera on 12 V at its GPIO plug | 2026-12-19 |
 | **No camera is chosen:** "cameras, i dont want to commit yet." *Replaces "Buy two now" (12) and "baumer is our standard at the moment" (13)* | 15 |
 | A Blackfly pair beside the fast one, as the live backup and for the same-video comparison. wl-xeyes must read Blackfly video too. Not ordered | 12 |
 | The PI buys. Agents never order | 12 |
