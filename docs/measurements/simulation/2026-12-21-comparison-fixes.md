@@ -89,11 +89,11 @@ down, every one a chance to call a hidden eye good.
 | | After |
 |---|---|
 | Images with the pupil's middle covered, called good in fine | **0 of 1181** |
-| Images with the lid elsewhere on its way, fine kept | 227 of 3175, at most 20 (40 ms) in one blink |
+| Images with the lid elsewhere on its way, fine kept | 221 of 3175, at most 19 (38 ms) in one blink (as the branch is now, with XY-110 and weakness A8 below) |
 | Their error, SD; the worst | 0.028, 0.026 px; 0.092 px |
 | The open eye's in the same runs, SD | 0.027, 0.027 px |
 
-Before, `main` calls every one of those 227 a blink by its rule: it had no way to keep fine while a blink lasts.
+Before, `main` calls every one of those a blink by its rule: it had no way to keep fine while a blink lasts.
 
 ## The finder's time, C2, A1 and B1/B2 together
 
@@ -116,19 +116,20 @@ each section. These cases are the second list's own A1 to A8: its A1 is not the 
 
 ## Weakness A1, an eye that turns during the exposure
 
-The eye turns evenly while the image is exposed, in four directions, 80 images each seen alone (`blur`). P1 of 0.10 mm is
+The eye turns evenly while the image is exposed, in four directions, 80 images each (`blur`). Before: each seen alone. After: each with one image before it, 2 ms earlier, in which the eye was 0.6 of the
+streak behind, since a P1 that did not move by half its streak is now no streak (I2 below); an eye really on its way is farther behind than that. P1 of 0.10 mm is
 1160 degrees a second at the example camera's 0.95 ms. "Worst" is the farthest a good P4 lay from where it was at the exposure's middle.
 
 | P1's streak, P4's SNR | P1 good, before | Fine good, before | P4's worst, before | P1 good, after | Fine good, after | P4's worst, after |
 |---|---|---|---|---|---|---|
-| none, 45 | 80 | 80 | 0.10 px | 80 | 80 | 0.10 px |
-| 0.03 mm, 45 | 80 | 80 | 0.10 px | 80 | 80 | 0.08 px |
-| 0.06 mm, 45 | 80 | **17** | 0.21 px | 80 | **80** | 0.12 px |
+| none, 45 | 80 | 80 | 0.10 px | 80 | 80 | 0.07 px |
+| 0.03 mm, 45 | 80 | 80 | 0.10 px | 80 | 77 | 0.09 px |
+| 0.06 mm, 45 | 80 | **17** | 0.21 px | 80 | **80** | 0.13 px |
 | 0.08 mm, 45 | **61** | **0** | | 80 | **80** | 0.14 px |
-| 0.10 mm, 45 | **15** | **1** | 1.56 px | 80 | **80** | 0.18 px |
-| 0.12 mm, 45 | **0** | **0** | | 80 | **80** | 0.29 px |
-| 0.08 mm, 24 | 62 | 58 | 1.25 px | 80 | 80 | 0.28 px |
-| 0.10 mm, 24 | 20 | 12 | 1.85 px | 80 | 71 | 0.41 px |
+| 0.10 mm, 45 | **15** | **1** | 1.56 px | 80 | **80** | 0.21 px |
+| 0.12 mm, 45 | **0** | **0** | | 80 | **80** | 0.25 px |
+| 0.08 mm, 24 | 62 | 58 | 1.25 px | 80 | 80 | 0.32 px |
+| 0.10 mm, 24 | 20 | 12 | 1.85 px | 80 | 79 | 0.30 px |
 
 What is still lost at 24 is P4 below `p4_min_snr`: its light is spread over a longer line. No mark says that a sample was
 taken while the eye moved: that needs a value the frozen live signal does not have (XY-044).
@@ -157,17 +158,16 @@ that it is not P4. The other end, a core over 0.45 mm, needs a P1 of 0.05 mm wid
 
 ## Weakness A3, two spots that could each be P1
 
-A second spot just like P1 beside it from the first image on, P4 hidden for a second at 500/s and then seen for 100 images (`two`).
+A second spot just like P1 beside it from the first image on, P4 hidden for a second at 500/s and then seen for 100 images (`two`). For a day this
+branch chose one by a guess after 50 images; the PI took that away on 2026-12-23 ("give no signal"), and what it did is in "The independent review's findings" below.
 
-| Apart | Coarse good while P4 is hidden, before | After | First P1, before | After | The true P1 once P4 is seen, before | After |
-|---|---|---|---|---|---|---|
-| 0.4 mm | **0 of 500** | **450** | never | the 51st image | 0 of 100 | 100 of 100 |
-| 0.7 mm | **0 of 500** | **450** | when P4 came | the 51st image | 100 | 100 |
-| 1.0 mm | **0 of 500** | **450** | when P4 came | the 51st image | 100 | 100 |
+| Apart | Coarse good while P4 is hidden, before and now | The true P1 once P4 is seen, before | Now |
+|---|---|---|---|
+| 0.4 mm | 0 of 500 | 0 of 100 | 0 of 100 |
+| 0.7 mm | 0 of 500 | 100 | 100 |
+| 1.0 mm | 0 of 500 | 100 | 100 |
 
-At 0.2 mm the two grow into one patch that is no spot, and P1 is lost before and after. The guess is the spot nearest the pupil's center.
-Here that is the true one; where it is not, coarse is off by the distance between the two, and is called good, until P4 is
-seen (`test_p4_tells_which_of_two_it_was_after_a_wrong_guess`).
+At 0.4 mm the second spot's P4 is looked for where the true one is, so P4 does not tell, and there is no signal. At 0.2 mm the two fill one patch, and P1 is lost before and now.
 
 ## Weakness A7, a split P4
 
@@ -177,11 +177,11 @@ P4 as two peaks, the second to the right of the first, 40 images each at SNR 45 
 |---|---|---|---|---|
 | 0 (an ordinary P4) | - | 40 of 40 | **40** | 0.3 |
 | 1 | the same | 40 | 40 | 6.2 |
-| 1.25 | the same | 38 | 15 | 7.6 |
+| 1.25 | the same | 38 | 12 | 7.6 |
 | 1.5 | the same | 2 | 0 | 8.7 |
-| 1.5 | half | **40** | 17 | 4.9 |
+| 1.5 | half | **40** | 16 | 4.8 |
 | 2 | half | 3 | 0 | 4.8 |
-| 2 | a third | **39** | 19 | 2.9 |
+| 2 | a third | **39** | 19 | 2.7 |
 
 **Two peaks one width apart or less still pass**, up to about 6 arcmin off: that near, two bells look like one that is a little wide.
 How far from round P4 is comes from one more linear step after its fit. Noise alone makes a round P4 long too, the more the dimmer it is, so
@@ -192,9 +192,9 @@ SNR 8, 0.016 at 45 and 0.012 at 90. A streak is long too, so a P4 that moved is 
 ## XY-110, a lid just above P4 (welfare item 3)
 
 P4 is no longer looked for on the upper lid, nor within 0.10 mm below its edge. `d1` at 40% of the pupil's edge hidden: **fine good in 0 of
-1000 images before, 991 after** (the 9 are those right after the lid came to rest), 0.0004 px off on average, SD 0.028 px. 30% and
+1000 images before, 990 after** (the 10 are those right after the lid came to rest), 0.0004 px off on average, SD 0.028 px. 30% and
 35% are as they were. In the blinks of `d1b`, a fine signal while the pupil's middle is covered: **0 of 1181** as before; kept with the
-lid elsewhere on its way: 251 of 3175 (227 before), at most 20 images (40 ms) in one blink, 0.092 px off at worst. A lid nearer to P4 than
+lid elsewhere on its way: 221 of 3175, at most 19 images (38 ms) in one blink, 0.092 px off at worst (251 and 20 before weakness A8's wait). A lid nearer to P4 than
 0.15 mm is a blink still, by the rule of XY-020, which this does not touch.
 
 ## Weakness A4, focus
@@ -206,7 +206,7 @@ The same eye with more and more blur, its light the same, 100 images each (`focu
 | 0 | 0.040 mm | 0.032 mm | 100 | no | no |
 | 20 µm | 0.045 | 0.038 | 100 | no | no |
 | 25 µm | 0.047 | 0.041 | **100** | no | **yes** |
-| 30 µm | 0.050 | 0.044 | **21** | no | yes |
+| 30 µm | 0.050 | 0.044 | **11** | no | yes |
 | 35 µm | 0.053 | 0.048 | 0 | no | yes |
 
 So it is said before anything is lost. P1 is lost before P4 is.
@@ -265,3 +265,112 @@ sharing (load 28 to 26); each picture counts by its fastest pass, and the two bu
 
 So the weaknesses cost 10% in the middle, 22% at 99%, and 57% in the longest picture, which is still half of the 2 ms between two images at 500 a second.
 One run on a busy machine: it says which build is slower, not what the rig's PC will take.
+
+# The independent review's findings (2026-12-23)
+
+A review of all of the above, at 705fa26, found samples called good that were wrong. Here each finding is measured again on three builds: **before** the branch (9ef9b48),
+**as reviewed** (705fa26) and **now**. Made by `tools/measure_two_spots.py`, the C++ finder and judge on the same pictures for all three, at 500 a second. A coarse sample is wrong
+over 1 degree off, a fine one over 0.33. Simulated eyes only; a second spot is as wide and as bright as P1 unless said.
+
+## Two spots alike (C1, I1), and no guess
+
+A second spot toward the pupil's center, there from the first image; P4 hidden for 200 images, then in view for 300 (`first`).
+
+| Apart | As reviewed: P4 hidden, coarse good; all wrong | P4 in view: fine and coarse good; wrong | Now: P4 hidden | P4 in view |
+|---|---|---|---|---|
+| 0.3 mm | 150 of 200, 3.4° | 300 of 300; **all**, 2.1 and 3.4° | 0 | 0 |
+| 0.4 mm | 150, 4.5° | 300; **all**, 2.8 and 4.5° | 0 | 0 |
+| 0.5 mm | 150, 5.6° | 300; **all**, 3.5 and 5.6° | 0 | 0 |
+| 0.6 mm | 150, 6.7° | 300; none | 0 | 300; none wrong |
+| 0.8 mm | 150, 9.0° | 300; none | 0 | 299; none wrong |
+
+Before the branch: as now, but for one image. At a random place 0.3 to 1.5 mm from P1, 150 eyes each, P4 hidden for 120 images and then in view for 60:
+
+| Second spot there | Eyes with a wrong good sample, before | As reviewed | Now | Coarse good with P4 hidden: before, reviewed, now | Fine good with P4 in view: before, reviewed, now |
+|---|---|---|---|---|---|
+| from the start | 6 | **56** | **0** | 5%, 60%, 0% | 69%, 94%, 71% |
+| after a blink in which the eye turned | 7 | **40** | **0** | 6%, 99%, 0% | 69%, 93%, 70% |
+| after a blink in which it did not | 5 | 5 | **0** | 5%, 99%, 0% | 69%, 93%, 70% |
+
+**The rule now:** the spot with a good P4 is P1; if neither has one, the one clearly where P1 was in the image just before, if that image was believed; else no signal. Never a guess.
+A place more than one image old is never used, and two spots that share one P4 (nearer than about 0.5 mm) are never told apart by the place.
+
+## Eyes that look about and blink
+
+20 eyes of 2.4 s each in every row, with fast movements smeared, P4 there or not (`natural`), 24 000 images a row.
+
+| Second spot, P4 | Wrong among coarse good, before | As reviewed | Now | Coarse good, before | As reviewed | Now |
+|---|---|---|---|---|---|---|
+| from the start, P4 at times | 866 | 2459 | **0** | 71% | 96% | 60% |
+| from the start, never | 487 | 3664 | **0** | 20% | 95% | **0%** |
+| from the start, always | 814 | 2506 | **0** | 78% | 97% | 71% |
+| comes later, at times | 73 | 666 | **0** | 98% | 98% | 85% |
+| comes later, never | 444 | 443 | **0** | 98% | 98% | 96% |
+| comes later, always | 17 | 147 | **0** | 98% | 98% | 79% |
+| none, any | 0 | 0 | 0 | 98% | 98% | 98% |
+
+Fine, wrong in 919 images before, 3964 as reviewed: **none now**. So over 144 000 images with a second spot, from 120 eyes, not one good sample was wrong. That is what 120 eyes can say: true rates up to about
+1 eye in 40 are not ruled out. Without a second spot nothing is lost.
+
+**What it costs:** a second spot that comes within about 0.5 mm of a P1 already followed, with P4 in view, now ends the signal until it is gone (rows "later"): the two share one P4, and the
+place may not decide there. Before, P1 was followed there, and in some eyes the wrong one was.
+
+**Why a wrong one still won after a blink (the review's unexplained rest).** With the guess gone, 2 of its 20 eyes still settled on the wrong spot as the lid opened. Three causes, all closed:
+the wrong spot came out from under the lid first, alone, was taken with the P4 that both share, and then kept its place when the true P1 appeared; the same in images marked as a blink, whose place was kept
+too; and P1's own side was taken for the wrong spot's P4, or a chance bump in the noise was (6.1 noises high in 1 image of thousands), which then settled it. **What cannot be told from the images alone** is a
+wrong spot that is the only one in view while the lid still hides P1: every image of it is an image of an eye with one P1. It lasts until P1 appears; then there is no signal. It did not come up in these runs
+as a good sample over the limits, since the lid is mostly still a blink then.
+
+## Two spots side by side at rest (I2)
+
+100 images each, P4 in view (`near`). Good in fine, and how far coarse is off in the middle:
+
+| Second spot | Before | As reviewed | Now |
+|---|---|---|---|
+| as bright, 0.03 mm away | 100, 0.17° | 96, 0.17° | 100, 0.17° |
+| 0.06 mm | 25, 0.45° | **96**, 0.34° | 0 |
+| 0.08 mm | 0 | **96**, 0.45° | 0 |
+| 0.10 mm | 0 | **96**, 0.56° | 0 |
+| 0.15 mm | 5, 1.68° | 3, 1.68° | 0 |
+| 0.20 mm | 26, 0.02° | 26, 0.02° | 0 |
+| a third as bright, 0.08 mm | 0 | **96**, 0.32° | 0 |
+| a tenth as bright, 0.08 mm | 27, 0.05° | 96, 0.18° | 25, 0.05° |
+
+A streak is taken out of P1's width only if P1 moved at least half its length since the image before. From 0.13 mm on two spots share one patch of full pixels, and the fit settled on either: P1 must now lie within
+0.05 mm of its patch's middle. **Fast movements are kept** (`saccades`): of 1358 images of 150 jumps of 1 to 16° at up to 800° a second, fine is good in 1132 before, 1358 as reviewed, **1358 now**, none wrong.
+
+## Another spot where P1 was, P1 hidden (I3)
+
+P1 seen 20 times, then hidden, and a spot within 0.5 mm of its place (`dim`), P4 in view; 720 images each. Good, and of them wrong:
+
+| The spot's peak, DN of 255 | Before | As reviewed | Now |
+|---|---|---|---|
+| 100 | 0 | 571, **468** | **0** |
+| 140 | 0 | 703, **583** | **0** |
+| 200 | 0 | 704, **584** | **0** |
+| 400: some full pixels | 147, 142 | 704, 584 | 254, **206** |
+| 1500: full, as P1 is | 704, 584 | 704, 584 | 704, **584** |
+
+A spot without full pixels must now be at least half as bright as P1 was when it was last believed, or P4 must have dimmed with it, as when the lamp is turned down. **The full spots are the older case and are
+not fixed** (XY-123): holding them to P1's last brightness as well could shut out the true P1 for good after one image in which a brighter reflection was believed. P1 still dims by a tenth from image to image down to a peak of 131 DN, as above.
+
+## The time (I4)
+
+`tools/measure_find.py --machine dev-mac --against`, once for ordinary pictures and once with `--worst`, the three builds in turns, each picture by its fastest pass, on a development Mac that other work shared (load
+10 and 8). **It says which build is slower; every number that counts belongs to the tracker PC (XY-001).**
+
+| One eye's picture, ms | Before | As reviewed | Now |
+|---|---|---|---|
+| Ordinary: middle | 0.438 | 0.548 | **0.399** |
+| Ordinary: 99% | 0.516 | 0.868 | 0.718 |
+| Ordinary: longest | 0.539 | 1.224 | 0.796 |
+| Longest of: 8 round reflections | 0.936 | 1.107 | 0.666 |
+| 8 long ones | 0.985 | **2.542** | **1.128** |
+| 8 dim ones | 0.367 | 0.414 | 0.316 |
+| 7 streaks beside P1 | 0.989 | **2.614** | 0.906 |
+| 2 streaks beside P1 | 0.552 | 1.090 | 0.917 |
+| an eye shut | 0.108 | 0.204 | 0.194 |
+| six dark places, no eye | 0.229 | 0.836 | 0.836 |
+
+Half of the time beside many reflections went into finding the lid beside each: that is now done for sixteen rows at once, with the same result. A streak is fitted only near where P1 was, and in at most two spots of an
+image; with more there is no P1. The slowest of these pictures took up to 1.3 ms in earlier turns under more load. The ordinary longest is still half as long again as before the branch: an image that holds a streak.

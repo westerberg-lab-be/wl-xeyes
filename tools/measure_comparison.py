@@ -26,7 +26,7 @@ held to it picture by picture by `tests/test_agreement.py`.
 The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 above), by what each is about:
 
 - **blur** (A1): the eye turning at an even speed while the image is exposed, so that P1 is drawn over 0 to 0.12 mm and P4 over
-  2.6 times that; in four directions, each image alone. How often each signal is good, and P1's and P4's worst distance from
+  2.6 times that; in four directions, each image just after one in which the eye was 0.6 of the streak behind. How often each signal is good, and P1's and P4's worst distance from
   where they were at the exposure's middle.
 - **dim** (A2): P1's peak from 120 to 7200 DN, of 255, each image alone; P1 growing dimmer by a tenth from image to image, with
   P4 and without, and the dimmest at which it was still good; and P1 hidden with P4 in view, where no P1 may be given.
@@ -76,7 +76,7 @@ def judged(pictures, rate_hz: float = 1000.0, alone: bool = False):
     for pulse, picture in enumerate(pictures):
         if alone:
             judge, before = validity.Judge(validity.Limits(), rate_hz), None
-        before = finder.find(picture, UM, finder.Settings(), before)
+        before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(pulse))
         out.append((before, judge.judge(before, UM, pulse)))
     return out
 
@@ -143,7 +143,7 @@ def a1(frames: int = 60) -> dict:
                 (rows, columns), bell = simeyes.spot(light.shape, truth.pupil[0] + 4.7 * px, truth.pupil[1] + 0.4 * px, 32 / UM)
                 light[rows, columns] += 30 * cam.well_e * bell
             picture = simeyes.expose(cam, light, rng)
-            before = finder.find(picture, UM, finder.Settings(), before)
+            before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(k))
             judge.judge(before, UM, k)
             if not math.isfinite(before.pupil[0]):
                 lost += 1
@@ -290,7 +290,10 @@ def blur(each: int = 20) -> dict:
                     state, az_deg=state.az_deg + t * over * math.cos(math.radians(way)),
                     el_deg=state.el_deg + t * over * math.sin(math.radians(way)))) for t in parts) / 25
                 truth = simeyes.truth(cam, eye, state)
-                for found, e in judged((simeyes.expose(cam, light, rng) for _ in range(each)), alone=True):
+                # Each just after an image in which the eye was on its way here: by 0.6 of the streak, for a streak is only one if P1 moved.
+                was = simeyes.light(cam, eye, replace(state, az_deg=state.az_deg - 0.6 * over * math.cos(math.radians(way)),
+                                                      el_deg=state.el_deg - 0.6 * over * math.sin(math.radians(way))))
+                for found, e in (judged([simeyes.expose(cam, one, rng) for one in (was, light)], 500.0)[1] for _ in range(each)):
                     if e.coarse_mark == Mark.GOOD:
                         coarse += 1
                         p1_off.append(math.dist(found.p1, truth.p1))
