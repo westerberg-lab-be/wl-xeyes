@@ -1,6 +1,6 @@
 # The recording files, version 2: design
 
-**Status: format agreed with wl-xpreproc 2026-12-23 (b8c4cd9); §4.6's rule revised since.** wl-xpreproc has not yet agreed to the revised rule. §12 lists what its reviews changed. Nothing here is built.
+**Status: agreed with wl-xpreproc as a whole, 2026-12-23 (59f438a), with §4.6's rule and the wait at 1000 a second.** Since then one more case was simulated, inputs that delay rises and falls differently (§4.6). The rule held and did not change. §12 lists what its reviews changed. Nothing here is built.
 
 What it changes: [the files, version 1](../../contracts/xeyes-files.md), called "the contract page" below. What is not named here stays as that page has it.
 
@@ -271,7 +271,7 @@ At 500 a second how often depends on the codes in use, which is why wl-xpreproc'
 | What the edges show | It allows |
 |---|---|
 | All edges have shift k, and they fall at both points of the exposure (500 a second only) | k alone. This is a proof |
-| Shifts k − 1 and k + 1 are both there | k alone. The edges pass just now, and jitter moves them both ways |
+| Shifts k − 1 and k + 1 are both there | k alone. The edges pass just now, and jitter, or inputs that delay rises and falls differently (below), move them both ways |
 | Shifts k and k + 1 | k and k + 1 |
 | All edges have shift k, and they fall at one point of the exposure (always at 1000 a second) | k − 1, k and k + 1 |
 | Anything wider | Nothing |
@@ -320,7 +320,30 @@ These are times in the simulated session, not running times. Once proven, the an
 
 **The one case left** is a slip and a change of that camera's delay by the same whole period at the same moment, so that the arrivals do not move. SIMULATED, once in each of 90 one-hour sessions: at 500 a second 5 sessions had a false `together`, 48 frames in all; at 1000, 14 had a false `together`, 184 frames, and 3 a false `apart`, 2,813 frames. It takes two faults at once, and the frames find it later.
 
-The simulation works on frames and edges, not on images, and the slips are put in by hand. That the real matcher makes such slips was shown above. Its limits: no reading is lost, no read offset is above 100 µs, and the jitter and the late images are made up. A read offset near a quarter of a period would need another look. **The rule is final only once a real line has been seen.**
+**Inputs that delay rises and falls differently.** The planned camera, the Blackfly S BFS-U3-04S2, reads the barcode on Line 0, an opto-isolated input. Such an input passes a rise and a fall on after different delays, and two cameras need not have the same ones. So for a moment the rises can show one shift and the falls another, even in opposite directions. Teledyne's figures for this camera's input ([Input Timing Characteristics](https://softwareservices.flir.com/BFS-U3-04S2/latest/40-Installation/TimingInput.htm), page dated 2022-10-21, read 2026-12-23):
+
+| Delay | At 5 V, 1 kΩ | At 3 V, 200 Ω |
+|---|---|---|
+| Low to high | 20.9 µs | 19.7 µs |
+| High to low | 5.6 µs | 16.7 µs |
+
+The page gives no spread between cameras and no change with temperature. So the simulation has the published figures, and beyond them a sweep: each camera's delay for each direction drawn from 0 to 100 µs. The delays that move in mid-session are made up too, from one draw to another over the middle half hour.
+
+SIMULATED, sessions of an hour, as above: with and without ±20 µs jitter, with and without four slips, 120 sessions for each line and rate. False sessions are `apart` / `together`. The times are from the slip to its proof: median, 9 in 10, most.
+
+| Delays | First rule, false at 500 | At 1000 | Rule now, false at both | Slips proven at 500 | At 1000 |
+|---|---|---|---|---|---|
+| Published, both cameras alike | 0 / 0 | 0 / 0 | **0 / 0** | 240 of 240: 0.9, 1.3, 3.2 s | 232 of 240: 19, 63, 246 s |
+| Published, one at 5 V and one at 3 V | 0 / 0 | 0 / 0 | **0 / 0** | 240: 0.9, 1.3, 2.9 s | 229: 21, 70, 1,189 s |
+| Published, alike, and a read offset of 50 µs | 40 / 5 | 120 / 37 | **0 / 0** | 240: 0.9, 1.3, 7.9 s | 225: 26, 108, 732 s |
+| Sweep | 5 / 1 | 25 / 9 | **0 / 0** | 240: 0.9, 1.3, 4.2 s | 233: 24, 89, 344 s |
+| Sweep, and a read offset of 100 µs | 46 / 6 | 119 / 25 | **0 / 0** | 240: 0.9, 2.4, 35 s | 220: 29, 114, 1,193 s |
+| Opposite: one camera's rises 100 µs late, the other's falls | 0 / 0 | 0 / 0 | **0 / 0** | 240: 0.9, 1.2, 2.2 s | 225: 14, 58, 1,308 s |
+| Sweep, moving in mid-session | 15 / 1 | 54 / 9 | **0 / 0** | 240: 0.9, 1.3, 8.7 s | 229: 22, 84, 345 s |
+
+The rule now gave no false answer in 3,023,160 frames at each rate, and it is not changed. The reason: whatever the delays, each edge shows the true shift or one beside it, so what a frame allows always holds the true shift. If the rises show one more and the falls one less, the one between is the true one. And a pass needs the frames' first edge, a rise, to have moved past both reads, while a false shift that all edges share needs that same rise to lie between them.
+
+The simulation works on frames and edges, not on images, and the slips are put in by hand. That the real matcher makes such slips was shown above. Its limits: no reading is lost, no read offset is above 100 µs (with the inputs' delays, 200 µs), and the jitter and the late images are made up. A read offset near a quarter of a period would need another look. **The rule is final only once a real line has been seen.**
 
 **What it cannot catch:**
 
@@ -501,7 +524,7 @@ All in `tests/golden/files-v2/` unless said otherwise. Each is written by the pr
 | `silent-slip` | Case 5, both patterns, once each. The matcher writes no event, and the barcode finds the slip. Pattern 1 is in it only until XY-121 is fixed; then pattern 1 shows `camera_clock_set` |
 | `arrivals-only` | A stretch apart by arrivals, with no barcode to prove it: `not known` with a hint of 1, to the end |
 | `apart-one-eye` | A proven apart stretch, where in some rows only the behind eye's image came. `time_of` changes from row to row, and one eye's barcode column still reads as one line |
-| `read-offset` | No slip. The right camera always reads the line 50 µs later than the left, and the clocks drift until the edges have passed both reads. Once at 500 and once at 1000 a second. The state is `not known`, then `together`, and never `apart`, though many frames show a shift of 1 |
+| `read-offset` | No slip. The right camera always reads the line 50 µs later than the left, and the clocks drift until the edges have passed both reads. Once at 500 and once at 1000 a second. The state is `not known`, then `together`, and never `apart`, though many frames show a shift of 1 at 1000 a second. Then the same again with the published input delays (§4.6) added, the left at 5 V and the right at 3 V: in some frames the rises then show a shift that the falls do not, and still never `apart` |
 | `jitter` | Timing jitter in `camera_ns`, `arrived_ns` and where the line is read, some of it at the line's edges. The amounts are made up and stated in the folder. No camera of ours has been measured, so a golden with real jitter must wait for one (XY-002) |
 | `not-known` | Two cameras with different camera files and no barcode; and a recording killed before its first `eyes_compared` |
 | `warnings` | `found_flags` bit 0, and the four new events, each begun and ended |
@@ -512,10 +535,7 @@ All in `tests/golden/files-v2/` unless said otherwise. Each is written by the pr
 
 ### For wl-xpreproc
 
-1. Can you use §4.6's revised rule on your side too? It must be the same on both, since you refuse a piece where the two differ.
-2. At 1000 a second an answer can come minutes late, and never without drift. Is that acceptable until the eye box counts? The rows are good for each eye meanwhile.
-
-Answered 2026-12-23: the `suspected_` form is good; a count's first second or so may stay `not known`; each stretch can be placed by its own barcode **if it is at least 2 s long and holds two whole barcodes**. wl-xpreproc leaves shorter ones out, with a note. It marks both signals where P1 was guessed, and takes `pupil_mm` at mark 0 only.
+None. Answered 2026-12-23: §4.6's rule is used on both sides, since wl-xpreproc refuses a piece where the two differ; the wait at 1000 a second, minutes at times and endless without drift, is accepted until the eye box counts; the `suspected_` form is good; a count's first second or so may stay `not known`; each stretch can be placed by its own barcode **if it is at least 2 s long and holds two whole barcodes**. wl-xpreproc leaves shorter ones out, with a note. It marks both signals where P1 was guessed, and takes `pupil_mm` at mark 0 only.
 
 ### For the lab's owner
 
@@ -545,3 +565,4 @@ None. Whether a restart waits until the eyes are lined up was our call: it waits
 | Second review: a fixed read offset gives false proofs | Yes, reproduced. The rule is new | §4.6 |
 | Second review: let the arrivals confirm a change of one | In part. They end a run, but prove nothing, since they mislead when a camera's delay changes | §4.6 |
 | Second review: several frames at a count's start | Yes, and for every answer at 1000 a second: a whole pass, not a number of frames | §4.6 |
+| Third review: rises and falls delayed differently, and differently in the two cameras | Simulated with Teledyne's figures and a sweep. No false answer, so the rule stays. Added to the golden `read-offset` | §4.6, §10 |
