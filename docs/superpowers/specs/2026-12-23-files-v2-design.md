@@ -1,6 +1,6 @@
 # The recording files, version 2: design
 
-**Status: proposed, not agreed.** 2026-12-23, second draft of the day, after wl-xpreproc's review: it agrees to the shape (event lines, `time_of`, no renumbering, §9), and §12 lists what its review changed. Nothing here is built.
+**Status: format agreed with wl-xpreproc 2026-12-23 (b8c4cd9); §4.6's rule revised since.** wl-xpreproc has not yet agreed to the revised rule. §12 lists what its reviews changed. Nothing here is built.
 
 What it changes: [the files, version 1](../../contracts/xeyes-files.md), called "the contract page" below. What is not named here stays as that page has it.
 
@@ -85,7 +85,7 @@ What it changes: [the files, version 1](../../contracts/xeyes-files.md), called 
 - **The eye box**, once built. It counts both cameras' exposures itself.
 - **A measured `image_delay_ms`** for each camera. None has been measured.
 
-How well the barcode decides (CALCULATED, by shifting about 6,000 simulated codes by 1 to 50 rows at 500 a second, at one sampling phase): within one frame, a wrong shift of k rows puts at least 4 × k rows in conflict for k up to 5, and at least 20 rows from there on. So one clean frame is enough in the simulation. §4.6 has the rule. The search stops at 50 rows, because one frame looks much like the next. Past that the answer is "not known".
+How well the barcode decides (CALCULATED, by shifting about 6,000 simulated codes by 1 to 50 rows at 500 a second, at one sampling phase): within one frame, a wrong shift of k rows puts at least 4 × k rows in conflict for k up to 5, and at least 20 rows from there on. **But this holds only if both cameras read the line at the same moment.** If one always reads a little later, a frame can seem to show a shift of 1 that is not there. §4.6 has the rule that allows for it. The search stops at 50 rows, because one frame looks much like the next. Past that the answer is "not known".
 
 ### 4.2 Three shapes, and the choice
 
@@ -130,13 +130,13 @@ Every event also has `lab_ns`, `run` and `pulse`, as in version 1. Here they say
 **When the program writes one:**
 
 1. **When a count begins:** `not known`, with `first` its first row, and the arrivals' hint. If 32 images of each eye do not come within the bounded wait, there is no hint.
-2. **When a barcode frame, or the eye box, proves an answer that is new:** the answer, with `first` the first row it is proven for. That is the frame's first edge.
-3. **When the answer may no longer hold:** `not known`, with `first` the row after the last proof (§4.6). This is so after a silence of more than 250 periods, after `camera_clock_set`, where an eye joins late, when a frame shows another answer, and when two frames in a row show none, or none comes for 2 s.
+2. **When the barcode, or the eye box, proves an answer that is new:** the answer, with `first` the first row it is proven for. By barcode, that is the first edge of the first frame of the run that proved it (§4.6), so `first` can lie well before the row at which the line is written.
+3. **When the answer may no longer hold:** `not known`, with `first` the row after the last proof (§4.6). This is so after a silence of more than 250 periods, after `camera_clock_set`, where an eye joins late, when a run ends (§4.6), and when no frame comes for 2 s.
 4. After a silence or a clock set, once more with a new hint, and `first` the first row the hint is about.
 
 A frame that shows the same answer again writes nothing.
 
-**What the start of a count costs.** Its first rows stay `not known` up to the first edge of the first barcode frame: up to about 1 s. The answer is not carried back over them, because a slip before the first frame would be seen by nobody. They are good for each eye.
+**What the start of a count costs.** Its first rows stay `not known` up to the first edge of the first barcode frame: up to about 1 s. At 1000 a second the answer is written later than that, but holds from the same row. The answer is not carried back over the rows before the first frame, because a slip before the first frame would be seen by nobody. They are good for each eye.
 
 **A line is about the two eyes only.** It does not say which trigger of the box a row is. If the eye that is *not* behind slips, that eye's rows change their place too. So numbers of triggers must not be carried from one stretch to the next: each stretch is placed by its own barcode. Placed so, no two stretches give one trigger to two images of one eye. If they seem to, a reader refuses that piece.
 
@@ -197,24 +197,24 @@ All at 500 a second, so a period is 2 ms. Times are in ms after trigger 0. The i
 
 The two images of trigger 213 are the left eye's in row 213 and the right eye's in row 212. If the right camera was only slower, the first line would be the same, and the second would say `together`, 0. With §5 in place this start is case 1.
 
-**3a. One eye lost and back, within one count.** The last proof was in the frame at 712, at row 807. The right camera gives nothing from row 1000 on. Its next image is put in row 1400, but it is of trigger 1401.
+**3a. One eye lost and back, within one count.** The last proof was in the frame at 712, at row 812. The right camera gives nothing from row 1000 on. Its next image is put in row 1400, but it is of trigger 1401.
 
 | `pulse` | Left | Right | `right_came` | Answer |
 |---|---|---|---|---|
-| 807 | L 807 | R 807 | 1 | together |
-| 808 … 999 | L 808 … | R 808 … | 1 | not known. They were good, but nothing proves it |
+| 812 | L 812 | R 812 | 1 | together |
+| 813 … 999 | L 813 … | R 813 … | 1 | not known. They were good, but nothing proves it |
 | 1000 … 1399 | L 1000 … | none | 0 | not known. There is nothing to pair |
 | 1400 … 1711 | L 1400 … | R 1401 … | 1 | not known, with a hint |
 | 1712 | L 1712 | R 1713 | 1 | apart, right behind by 1 |
 
 ```json
 {"event":"trigger_unsure","pulse":1400,"eye":"right"}
-{"event":"eyes_compared","pulse":1400,"restarts":0,"first":808,"state":"not known","triggers":null,"suspected_triggers":null}
+{"event":"eyes_compared","pulse":1400,"restarts":0,"first":813,"state":"not known","triggers":null,"suspected_triggers":null}
 {"event":"eyes_compared","pulse":1431,"restarts":0,"first":1400,"state":"not known","triggers":null,"suspected_behind":"right","suspected_triggers":1}
 {"event":"eyes_compared","pulse":1872,"restarts":0,"first":1712,"state":"apart","behind":"right","triggers":1,"by":"barcode"}
 ```
 
-If two frames pass while the right camera is silent, the second of these lines comes then, and not at row 1400.
+If no frame can be read for 2 s while the right camera is silent, the second of these lines comes then, and not at row 1400.
 
 **3b. One eye's camera lost for good, then back.** A lost camera comes back only when the program starts again. So recording 1 ends with rows where `right_came` is 0, and recording 2 begins as in case 4.
 
@@ -228,16 +228,16 @@ If two frames pass while the right camera is silent, the second of these lines c
 
 The lines are those of case 1. This is recording 2, so its `restarts` is 0. The images before trigger 7040 have no row and are not kept. If the count starts over within a recording, the same happens, with `restarts` one higher.
 
-**5. A slip that no event tells.** The frame at 712 agreed, with its last proof at row 807. At trigger 950 the right camera misses a trigger, and its clock is set back by one period at the same moment. The program sees a normal step.
+**5. A slip that no event tells.** The frame at 712 agreed, with its last proof at row 812. At trigger 950 the right camera misses a trigger, and its clock is set back by one period at the same moment. The program sees a normal step.
 
 | `pulse` | Left | Right | What the program believed then | Answer in the file |
 |---|---|---|---|---|
-| 808 … 949 | L 808 … | R 808 … | together | not known. They were good, but nothing proves it |
+| 813 … 949 | L 813 … | R 813 … | together | not known. They were good, but nothing proves it |
 | 950 | L 950 | R 951 | together | not known |
 | 1212 | L 1212 | R 1213 | together | apart, right behind by 1 |
 
 ```json
-{"event":"eyes_compared","pulse":1372,"restarts":0,"first":808,"state":"not known","triggers":null,"suspected_triggers":null}
+{"event":"eyes_compared","pulse":1372,"restarts":0,"first":813,"state":"not known","triggers":null,"suspected_triggers":null}
 {"event":"eyes_compared","pulse":1372,"restarts":0,"first":1212,"state":"apart","behind":"right","triggers":1,"by":"barcode"}
 ```
 
@@ -252,27 +252,75 @@ The lines are those of case 1. This is recording 2, so its `restarts` is 0. The 
 
 Pattern 1 is a fault of the tracker today: it has the sign that the clock was set, and drops it. It is filed as XY-121. For pattern 2 the camera's own data give only a hint, afterward: its images then come one period later for good. The barcode or the eye box must prove it.
 
-**The rule, as simulated here.** Both sides should use one rule, so this is the draft. It is final only once a real line has been seen.
+**What went wrong with the first rule.** It took one frame at its word: the shift that fits is proven. wl-xpreproc found that this gives false proofs. If the right camera always reads the line a few microseconds later than the left, then an edge that falls between the two reads shows one row earlier in the right eye. The exposures drift slowly against the line, so this lasts for several frames each time the edges pass the reads. At 1000 a second, 5 ms is a whole number of rows, so *all* edges of a frame fall at the same point of the exposure. All of them then show a shift of 1, and nothing in the frame says that it is false. At 500 a second, 5 ms is 2.5 rows, so the edges fall at two points, half a period apart, and only one of them can be affected.
 
-1. A frame begins at the first high reading of either eye after 150 rows without one.
-2. 160 rows later, the two readings are compared around that frame, shifted by every k from −50 to 50 rows. A row counts as a conflict where both eyes read 0 or 1 and they differ.
-3. The k with the fewest conflicts is proven if it has at most 1 conflict and the next best has at least 3 more. Else the frame shows nothing. One conflict is allowed because an edge can fall just where the two cameras read the line.
-4. **The last proof** is the frame's last edge but one that both eyes show. The last edge does not count: a slip just before it gives one conflict, which the rule allows.
+Reproduced here with the first rule (SIMULATED, 400 sessions of 12 s without a slip, 20 ppm between the clocks, no jitter). Sessions with a false `apart`:
 
-These numbers are for 500 a second. At 1000 a second a frame is twice as many rows, so all but the 50 and the conflicts double. That rate was not simulated.
+| The right camera reads later by | 0 | 5 µs | 20 µs | 50 µs | 100 µs |
+|---|---|---|---|---|---|
+| 500 a second | 0 | 0 | 1 | 2 | 7 |
+| 1000 a second | 0 | 5 | 64 | 102 | 117 |
 
-**`first` is never later than the slip.** wl-xpreproc proposed the row after the last frame that agreed. That can be too late: a slip between that frame's last two edges passes as one conflict. So `first` is the row after the last proof. A quiet line proves nothing, so rows after it are not known, even though most of them were good.
+At 500 a second how often depends on the codes in use, which is why wl-xpreproc's own numbers are higher there.
 
-**What it catches, and how soon** (SIMULATED: 300 sessions of 6,000 triggers for each fault, one fault in each, through the real matcher; each camera reads the line within ±20 µs of the same moment, an assumption):
+**The rule now.** A frame no longer proves by itself what it cannot tell apart. What the frames show together does.
 
-| Fault | Slips | Found | Rows from the slip to the answer, median and most | `first` later than the slip |
-|---|---|---|---|---|
-| Pattern 1, with a missed trigger | 300 | 299 | 401, 869 | 0 |
-| Pattern 1, with a late image | 300 | 299 | 413, 4,578 | 0 |
-| Pattern 2 | 300 | 298 | 420, 2,253 | 0 |
-| No fault | – | 0 false answers in 3,390 clear frames | – | – |
+1. **A frame** begins at the first high reading of either eye after 150 rows without one. It is decided 160 rows later. Both eyes must show the same edges, the same number and in the same order. The *shift* of an edge is its row in the one eye less its row in the other. A frame with a shift past 50 rows, or that cannot be read, shows nothing.
+2. **What a frame allows.** Each frame allows one, two or three neighboring shifts:
 
-If the first whole frame after a slip is clear, the answer comes at most 660 rows after the slip (CALCULATED: 500 to the next frame and 160 to decide it), so 1.3 s. The longer ones had frames that showed nothing: 38 of 3,428 without a fault. **This is the draft rule's weak point.** Where the exposures happen to fall on the line's edges, every frame has 2 or more conflicts, for as long as that lasts. In the four slips not found it lasted the whole simulated session. No answer was wrong there: no frame proved anything, so the state was `not known` throughout. A better rule would leave out conflicts beside an edge, and is to be tried when this is built. After two frames that show nothing, a `not known` line is written, so such rows are not paired wrongly.
+| What the edges show | It allows |
+|---|---|
+| All edges have shift k, and they fall at both points of the exposure (500 a second only) | k alone. This is a proof |
+| Shifts k − 1 and k + 1 are both there | k alone. The edges pass just now, and jitter moves them both ways |
+| Shifts k and k + 1 | k and k + 1 |
+| All edges have shift k, and they fall at one point of the exposure (always at 1000 a second) | k − 1, k and k + 1 |
+| Anything wider | Nothing |
+
+3. **A run** is a row of frames in which the eyes did not slip. A run ends when the arrivals' offset between the eyes has moved by half a period or more since the run began, when a frame shows nothing, or when what a frame allows has nothing in common with what the run allows. The offset is the least over the 32 rows before the frame, and again over the 32 rows before its decision. **Arrivals only end a run. They never prove an answer.**
+4. **A run has one answer**, proven when only one shift is left that all its frames allow, or by a *pass*: the edges moved once past the reads of both eyes. Seen in the rows, the frames show k, then something else for a while or not at all, then k again, and meanwhile each eye's frames have moved by one row, the same way. The frames that showed k must be at least 4 times as many as the pass was long. A false shift lasts only while the edges are between the two reads, so it cannot fill that.
+5. **A proven answer holds for the whole run, from the first edge of its first frame.** So at 1000 a second it is written late, but few rows are lost.
+6. **A proven run also ends** when its frames show another shift, all edges alike, for more than twice as long as the pass that proved it (with none, more than 2 frames). The new run then begins at the first of those frames.
+7. **The last proof** is the last edge of the run's last frame. `first` of the `not known` line is the row after it. It cannot be later than a slip: a slip before that edge would have moved the arrivals in the 32 rows before the decision, and the run would have ended a frame earlier. (The first rule needed the last edge but one. wl-xpreproc's own proposal was this one.)
+
+The numbers of rows in point 1 are for 500 a second and double at 1000, except the 50.
+
+**wl-xpreproc's suggestion** was: a change by one trigger also needs the arrivals to have moved by one period, and a count's start needs several frames. Checked against the cases where arrivals mislead (SIMULATED, one hour each, 30 sessions for each case, read offsets of 50 and 100 µs, ±20 µs jitter; for the start, three clear frames alike):
+
+| Case | The suggestion | The rule now |
+|---|---|---|
+| A camera always slower by a period, so that lining up put the count apart | False answers in 4 of 60 sessions at 1000 a second, all from the start. None at 500 | None |
+| A camera becomes slower by a period in mid-session, with no slip | False `apart` in 60 of 60 at 1000, 26 of 60 at 500: the arrivals did move, and the next false shift passes | None |
+| A burst of images half a period late | False in 1 of 60 at 1000, from the start | None |
+| The clock set back at a missed trigger | A true slip. The arrivals move, and it is found | Found |
+| A slip and a change of the same camera's delay at the same moment, so that the arrivals do not move | Not found, or answers false for long | See below |
+
+So arrivals are good for saying *that something changed*, not *what the answer is*. That is how they are used now.
+
+**A delay carried forward (§5)** comes from a proven answer and the arrivals. A false proof would have been carried with it, so it is now learned only from a run proven by this rule. It still changes no state, only the hint and the lining up.
+
+**Before and after** (SIMULATED: for each rate 240 sessions of an hour without a slip and 240 with four slips each; read offsets of 0, 20, 50 and 100 µs either way; without jitter and with ±20 µs; clocks up to 50 ppm apart; 1 image in 100 late by 0.3 to 1.2 periods). Counted are sessions with any false answer, and all false frames, one a second:
+
+| Rate | Read offset | First rule: false `apart` | First rule: false `together` | Suggestion: false, both kinds | Rule now, both kinds |
+|---|---|---|---|---|---|
+| 500 | 0 | 0 of 120 | 0 of 120 | 0 | **0** |
+| 500 | 20 to 100 µs | 130 of 360, 534 frames | 15 of 360, 53 frames | 15 frames | **0 of 360** |
+| 1000 | 0 | 0 of 120 | 0 of 120 | 0 | **0** |
+| 1000 | 20 to 100 µs | 324 of 360, 49,993 frames | 79 of 360, 3,687 frames | 2,009 frames | **0 of 360** |
+
+The last column has 1,295,640 frames with a read offset at each rate.
+
+| How long until a slip is proven | First rule | Rule now |
+|---|---|---|
+| 500 a second, 960 slips | 957 proven. Median 0.8 s, 9 in 10 within 1.3 s, most 96 s | 957 proven. Median 0.9 s, 9 in 10 within 1.3 s, most 113 s |
+| 1000 a second, 960 slips | 960 proven, some to a false number for a while. Median 0.8 s, 9 in 10 within 1.3 s, most 21 s | 911 proven. Median 26 s, 9 in 10 within 104 s, most 1,111 s |
+
+These are times in the simulated session, not running times. Once proven, the answer reached back to 0.5 s after the slip (median) and at most 1.1 s, at both rates. The rows in between stay `not known`. In all, 99.96% of the frames in sessions with slips had an answer at 500 a second, and 99.2% at 1000. The first rule's weak point, edges that stay on the reads, is gone at 500: such frames no longer break a run.
+
+**The price is at 1000 a second.** The answer needs a pass, so it comes the later the closer the two clocks run: with 20 ppm between them, about 27 to 39 s (median), and at most 58 s. With 2 ppm, 200 to 364 s, and 5% to 8% of the frames had no answer. **With no drift at all it never comes**, and the state is `not known` throughout. That is right: nothing in the readings could tell. At 500 a second a slip was typically proven in about 1 s even then (at most 205 s). The eye box's own count (XY-003) does away with the wait.
+
+**The one case left** is a slip and a change of that camera's delay by the same whole period at the same moment, so that the arrivals do not move. SIMULATED, once in each of 90 one-hour sessions: at 500 a second 5 sessions had a false `together`, 48 frames in all; at 1000, 14 had a false `together`, 184 frames, and 3 a false `apart`, 2,813 frames. It takes two faults at once, and the frames find it later.
+
+The simulation works on frames and edges, not on images, and the slips are put in by hand. That the real matcher makes such slips was shown above. Its limits: no reading is lost, no read offset is above 100 µs, and the jitter and the late images are made up. A read offset near a quarter of a period would need another look. **The rule is final only once a real line has been seen.**
 
 **What it cannot catch:**
 
@@ -280,9 +328,10 @@ If the first whole frame after a slip is clear, the answer comes at most 660 row
 - A slip that goes back before the next frame, such as one or two images with a wrong stamp.
 - A slip after the recording's last whole frame. **The last rows of a count, up to about 660, are taken to be as before, not proven.**
 - More than 50 rows. The frame then shows nothing.
+- At 1000 a second, anything for as long as the two clocks do not drift against each other.
 - Anything at all if a camera does not read the line. The state is then `not known`, and the hint is all there is.
 
-**Where it runs, and what it costs.** In the recorder's thread, which already gets both cameras' readings for each row and writes the events. It is not the thread that pairs the eyes and sends the samples, and no image waits for it. Memory is fixed: the last 512 rows of both eyes at two bits each, 256 bytes. For each row it sets a few bits. Once a frame it compares 101 shifts over about 210 rows, which is 4 words of 64 bits: about 2,000 operations on whole words a second at 500 a second, and about 2,500 at 1000 (CALCULATED). Nothing allocates. **Its time is not measured,** and it is measured before it is switched on. To the live path it gives one number, whether the eyes are proven apart, which the pairing thread reads without waiting. Without an open recording there is no comparison, and the live path judges by arrivals as today.
+**Where it runs, and what it costs.** In the recorder's thread, which already gets both cameras' readings for each row and writes the events. It is not the thread that pairs the eyes and sends the samples, and no image waits for it. For each row and eye it compares the reading with the one before, and keeps the row's number where it changed. Once a frame it takes the differences of at most 34 edges, and two least values over 32 rows. Of a run it keeps, for each of at most three shifts, how often it was seen, where last, and its shortest pass. So memory is fixed, well under 4 KiB, and the work is a few hundred operations a second beyond a few for each row (CALCULATED). Nothing allocates. **Its time is not measured,** and it is measured before it is switched on. To the live path it gives one number, whether the eyes are proven apart, which the pairing thread reads without waiting. Without an open recording there is no comparison, and the live path judges by arrivals as today.
 
 ## 5. Preventing it
 
@@ -306,12 +355,12 @@ If one camera's images always come a whole period later, lining up by arrivals w
 
 | Question | Answer (PROPOSED) |
 |---|---|
-| What proves it | Two barcode frames in a row, in one count, that give the same whole number of periods, 1 or more. In each, the arrivals' offset is taken over the last 32 images of each eye |
+| What proves it | A run proven by §4.6. The delay is that run's arrivals' offset less the proven shift, a whole number of periods, 1 or more. One frame, or two alike, is not enough: a false shift can last for many |
 | Where it is kept | In the tracker, and in what `xeyes-run` keeps for a restart. Not in a settings file |
 | Where it is recorded | The event `camera_delay`, below: when it is proven or forgotten, and among the first lines of each recording that begins with one |
-| When it is forgotten | Another camera file, another rate, another camera (by its serial number), a program started afresh, or a frame that shows another delay |
-| After a restart by `xeyes-run` | It is kept. This is where it is needed most, since each restart lines up anew. The cameras are opened again, so it may have changed: until a frame confirms it, the event says `kept` |
-| What if it is wrong | The hint is wrong, and the count may begin apart. No state is wrong, because only the barcode or the box gives one. The next clear frame says `apart`, a reader shifts, and the delay is forgotten |
+| When it is forgotten | Another camera file, another rate, another camera (by its serial number), a program started afresh, or a proven run that shows another delay |
+| After a restart by `xeyes-run` | It is kept. This is where it is needed most, since each restart lines up anew. The cameras are opened again, so it may have changed: until a proven run confirms it, the event says `kept` |
+| What if it is wrong | The hint is wrong, and the count may begin apart. No state is wrong, because only the barcode or the box gives one. The next proven run says `apart`, a reader shifts, and the delay is forgotten |
 
 | Field of `camera_delay` | Type | Unit | Meaning | Null when |
 |---|---|---|---|---|
@@ -452,6 +501,7 @@ All in `tests/golden/files-v2/` unless said otherwise. Each is written by the pr
 | `silent-slip` | Case 5, both patterns, once each. The matcher writes no event, and the barcode finds the slip. Pattern 1 is in it only until XY-121 is fixed; then pattern 1 shows `camera_clock_set` |
 | `arrivals-only` | A stretch apart by arrivals, with no barcode to prove it: `not known` with a hint of 1, to the end |
 | `apart-one-eye` | A proven apart stretch, where in some rows only the behind eye's image came. `time_of` changes from row to row, and one eye's barcode column still reads as one line |
+| `read-offset` | No slip. The right camera always reads the line 50 µs later than the left, and the clocks drift until the edges have passed both reads. Once at 500 and once at 1000 a second. The state is `not known`, then `together`, and never `apart`, though many frames show a shift of 1 |
 | `jitter` | Timing jitter in `camera_ns`, `arrived_ns` and where the line is read, some of it at the line's edges. The amounts are made up and stated in the folder. No camera of ours has been measured, so a golden with real jitter must wait for one (XY-002) |
 | `not-known` | Two cameras with different camera files and no barcode; and a recording killed before its first `eyes_compared` |
 | `warnings` | `found_flags` bit 0, and the four new events, each begun and ended |
@@ -462,10 +512,10 @@ All in `tests/golden/files-v2/` unless said otherwise. Each is written by the pr
 
 ### For wl-xpreproc
 
-1. Is `not known` with a `suspected_` hint (§4.3) as good for you as `apart` by `arrivals` with a rule? It gives the same behavior, and is harder to misread.
-2. Is the comparison's rule in §4.6 one you can use on your side too, as the draft?
-3. The start of each count is `not known` until the first barcode frame, up to about 1 s. Is that acceptable?
-4. Stretches are placed by their own barcode, not by counting on from the one before (§4.3). Does your piece logic allow that?
+1. Can you use §4.6's revised rule on your side too? It must be the same on both, since you refuse a piece where the two differ.
+2. At 1000 a second an answer can come minutes late, and never without drift. Is that acceptable until the eye box counts? The rows are good for each eye meanwhile.
+
+Answered 2026-12-23: the `suspected_` form is good; a count's first second or so may stay `not known`; each stretch can be placed by its own barcode **if it is at least 2 s long and holds two whole barcodes**. wl-xpreproc leaves shorter ones out, with a note. It marks both signals where P1 was guessed, and takes `pupil_mm` at mark 0 only.
 
 ### For the lab's owner
 
@@ -480,7 +530,7 @@ None. Whether a restart waits until the eyes are lined up was our call: it waits
 
 | It asked for | Taken in | Where |
 |---|---|---|
-| A. Compare by barcode all the time | Yes. `first` begins earlier than it proposed | §4.6, case 5 |
+| A. Compare by barcode all the time | Yes | §4.6, case 5 |
 | B. Only `barcode` or `box` permits a shift | Yes, and arrivals no longer give a state at all | §4.3 |
 | C. Carry a proven delay forward | Yes, also through a restart by `xeyes-run` | §5 |
 | 1. The bounded wait in `live.json` | Yes, `lining_up` | §5 |
@@ -492,3 +542,6 @@ None. Whether a restart waits until the eyes are lined up was our call: it waits
 | Refuse only the count or piece; unknown eye in a warning is a note | Yes | §6 |
 | Four golden files | Yes. Jitter is made up until a camera is measured | §10 |
 | The rule for the barcode decision | A draft, simulated | §4.6 |
+| Second review: a fixed read offset gives false proofs | Yes, reproduced. The rule is new | §4.6 |
+| Second review: let the arrivals confirm a change of one | In part. They end a run, but prove nothing, since they mislead when a camera's delay changes | §4.6 |
+| Second review: several frames at a count's start | Yes, and for every answer at 1000 a second: a whole pass, not a number of frames | §4.6 |
