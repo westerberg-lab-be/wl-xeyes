@@ -169,11 +169,35 @@ def test_a_fast_saccade_is_believed(engine, rate):
 def test_a_jump_is_not_believed_until_there_was_time_for_it(rate):
     """1 mm in 1 ms cannot be; 1 mm since it was last good 9 ms ago can."""
     aside = replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))  # 1 mm
-    got = _marks(_judge_all([WELL] + [aside] * 12, rate))
+    got = _marks(_judge_all([WELL, WELL] + [aside] * 12, rate))[1:]
     step = 1000 / rate
     for k, pair in enumerate(got):
         believed = k == 0 or k * step > 1 / 0.12
         assert pair == ((Mark.GOOD,) * 2 if believed else (Mark.NOT_BELIEVABLE,) * 2), k
+
+
+@pytest.mark.parametrize("rate", [250, 500, 1000])
+def test_one_wrong_value_after_a_gap_binds_nothing(rate):
+    """Weakness A8: after 0.2 s without P1 one value 1 mm off was called good, and the true ones after it refused for 8 ms."""
+    lost, wrong = replace(WELL, p1=NONE), replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))
+    before = [WELL] * 20 + [lost] * (rate // 5)
+    good, no = (Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2
+    assert _marks(_judge_all([*before, wrong, WELL, WELL, WELL], rate))[-4:] == [no, no, good, good]
+    # A true one costs that one image; and the next must come soon, or it says as little.
+    assert _marks(_judge_all([*before, WELL, WELL, WELL], rate))[-3:] == [no, good, good]
+    assert _marks(_judge_all([*before, WELL, *[lost] * (rate // 50), WELL, WELL], rate))[-2:] == [no, good]
+
+
+def test_a_gap_is_10_ms_and_more_than_one_image():
+    marks = lambda rate, gap: _marks(_judge_all([WELL] * 3, rate, pulses=[0, 1, 1 + gap]))[-1][0]  # noqa: E731
+    assert [marks(1000, gap) for gap in (1, 9, 10)] == [Mark.GOOD, Mark.GOOD, Mark.NOT_BELIEVABLE]
+    assert [marks(500, gap) for gap in (4, 5)] == [Mark.GOOD, Mark.NOT_BELIEVABLE]
+    assert [marks(50, gap) for gap in (1, 2)] == [Mark.GOOD, Mark.NOT_BELIEVABLE], "at 50 a second every image is 20 ms after the last"
+
+
+def test_a_wrong_first_value_of_all_is_soon_left():
+    wrong = replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))
+    assert _marks(_judge_all([wrong, WELL, WELL, WELL])) == [(Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2, (Mark.GOOD,) * 2]
 
 
 def test_fine_and_coarse_are_believed_each_by_itself():
@@ -187,7 +211,7 @@ def test_a_pulse_that_does_not_rise_starts_over():
     """After a restart of the count nothing from before is held against the eye."""
     aside = replace(WELL, p1=(WELL.p1[0] + 60, WELL.p1[1]))
     assert _marks(_judge_all([WELL, aside], pulses=[500, 3]))[1] == (Mark.GOOD, Mark.GOOD)
-    assert _marks(_judge_all([WELL, aside], pulses=[500, 600]))[1] == (Mark.GOOD, Mark.GOOD)
+    assert _marks(_judge_all([WELL, aside, aside], pulses=[500, 600, 601]))[1:] == [(Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2]
     assert _marks(_judge_all([WELL, aside], pulses=[500, 501]))[1] == (Mark.NOT_BELIEVABLE,) * 2
 
 
@@ -299,7 +323,7 @@ def test_a_blink_ends_10_ms_after_the_lids_are_open(rate):
     half = [_lid(3.6)] * 100 + [_lid(0.5)] * 20 + [_lid(2.1, -1.8)] * 50
     for seen in (half, [replace(f, lid_lower_mm=math.nan) for f in half]):
         half_open = _marks(_judge_all(seen, rate))[100:]
-        waits = 19 + round(10 / step)
+        waits = 19 + round(10 / step) + 1  # and the next image agrees with the first (weakness A8)
         assert set(half_open[:waits]) == {(Mark.BLINK, Mark.BLINK)} and set(half_open[waits:]) == {(Mark.GOOD, Mark.PUPIL_LOST)}
 
 
@@ -395,21 +419,21 @@ def test_p4_is_kept_only_while_well_below_the_lid():
         return _marks(_judge_all([_lid(3.6)] * 100 + [rest] * n))[100:]
 
     kept, blink = (Mark.GOOD, Mark.PUPIL_LOST), (Mark.BLINK, Mark.BLINK)
-    # At 1000/s: the fall is seen for 10 pictures more, and 10 ms after its last the signal is clear.
+    # At 1000/s: the fall is seen for 10 pictures more, and 10 ms after its last the signal is clear, and the image after that agrees with it.
     marks = after(_lid(0.6))
-    assert marks[:19] == [blink] * 19 and set(marks[21:]) == {kept}
+    assert marks[:20] == [blink] * 20 and set(marks[22:]) == {kept}
     assert set(after(_lid(0.5))) == {blink}  # 0.095 mm above P4
     assert set(after(replace(_lid(-0.1), p4=(230.0, 180.0)))) == {blink}  # clear of P4, over the middle
     for wrong in (dict(p4_height=15.0), dict(p4_misfit=3.1), dict(p4_sigma_px=0.47), dict(p1_misfit=10.1), dict(p1=NONE)):
         assert set(after(replace(_lid(0.6), **wrong))) == {blink}, wrong
-    # P4 under the lid for a moment costs 10 ms again.
+    # P4 under the lid for a moment costs 10 ms again, and that image.
     marks = _marks(_judge_all([_lid(3.6)] * 100 + [_lid(0.6)] * 60 + [_lid(0.5)] + [_lid(0.6)] * 30))[160:]
-    assert marks[:10] == [blink] * 10 and set(marks[10:]) == {kept}
-    # However slowly a lid comes to cover a quarter of the edge, that is a blink for its first 10 ms: a real one may be beginning.
+    assert marks[:11] == [blink] * 11 and set(marks[11:]) == {kept}
+    # However slowly a lid comes to cover a quarter of the edge, that is a blink for its first 10 ms and one image: a real one may be beginning.
     marks = _marks(_judge_all([_lid(3.6)] * 100 + [_lid(3.6 - 0.022 * k) for k in range(1, 101)] + [_lid(1.4)] * 20))
     first = marks.index(blink)
-    assert marks[first - 1] == (Mark.GOOD, Mark.GOOD) and marks[first : first + 10] == [blink] * 10
-    assert set(marks[first + 10 :]) == {kept}
+    assert marks[first - 1] == (Mark.GOOD, Mark.GOOD) and marks[first : first + 11] == [blink] * 11
+    assert set(marks[first + 11 :]) == {kept}
     # A lid that rested and now falls on, 0.08 mm a picture, too slowly to be a blink by its fall alone: blink before it is at P4.
     down = [_lid(3.6)] * 100 + [_lid(1.4)] * 60 + [_lid(1.4 - 0.08 * k) for k in range(1, 9)]
     marks = _marks(_judge_all(down))

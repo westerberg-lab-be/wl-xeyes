@@ -56,6 +56,11 @@ class Judge {
     std::uint64_t pulse = 0;
     std::array<double, 2> at{};
   };
+  /// Where a signal was last good; whether a second value agreed with it; and the newest refused, which the next may agree with.
+  struct Trail {
+    Last at, waits;
+    bool sure = false;
+  };
   /// The newest so many numbers. Full, it forgets the oldest.
   struct Ring {
     std::vector<double> value;
@@ -71,7 +76,7 @@ class Judge {
   bool clear_of_the_lid(const Found& found, double mm) const noexcept;
   bool split(const Found& found, double mm) const noexcept;
   bool p4_holds(const Found& found, bool has_pupil, double mm) const noexcept;
-  live::Mark believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept;
+  live::Mark believed(const std::array<double, 2>& now, Trail& trail, double mm, std::uint64_t pulse) const noexcept;
   double ms_since(std::uint64_t then, std::uint64_t now) const noexcept {
     return static_cast<double>(now - then) * ms_;
   }
@@ -85,7 +90,7 @@ class Judge {
   bool blinking_ = false;
   std::uint64_t began_ = 0, held_ = 0, unclear_ = 0;  // unclear: a blink last began, or the lid last fell, or hid the pupil's middle or P4
   double fell_ = 0;  // how far the opening shrank within `lid_drop_ms`, in mm
-  Last fine_, coarse_;
+  Trail fine_, coarse_;
   Last p4_;  // where P4 last was in the picture, good or not
 };
 

@@ -70,6 +70,7 @@ in a row cost nothing.
 | 52 | u32 | | reserved |
 
 **Marks:** 0 good, 1 blink, 2 P1 lost, 3 P4 lost, 4 pupil lost, 5 late, 6 not believable, 7 no image.
+6 is a signal that moved faster than an eye can, or the first value after 10 ms or more without a good one, which the next image has yet to agree with.
 Fine 0 with coarse 4 can be a pupil not found, or one that a resting lid partly hides while P1 and P4 are clearly seen.
 
 ## What the values mean

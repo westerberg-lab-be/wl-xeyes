@@ -287,7 +287,8 @@ TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
     const auto message = rig.message();
     ASSERT_TRUE(message) << k;
     const Sample& sample = message->samples[0];
-    EXPECT_EQ(sample.left.fine_mark, Mark::good);
+    // From count 3 to 903 is a gap to the left eye's judge: its first value after it waits for the next to agree.
+    EXPECT_EQ(sample.left.fine_mark, sample.pulse == 903 ? Mark::not_believable : Mark::good) << sample.pulse;
     if (sample.right.fine_mark == Mark::good) {
       ++both;
     } else {

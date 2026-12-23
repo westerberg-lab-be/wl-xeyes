@@ -12,6 +12,7 @@ using live::Mark;
 
 /// The eye's usual opening is the middle one of this long, blinks left out.
 constexpr double kUsualMs = 1000.0;
+constexpr double kGapMs = 10.0;  // a signal not good for this long has a gap (wl_xeyes/validity.py)
 constexpr double kSplitNoise = 12.5;  // how long noise makes a round P4 (wl_xeyes/validity.py)
 
 /// The part of the pupil's edge, 0 to 1, that the upper lid hides; 0 if that lid is not seen.
@@ -72,7 +73,7 @@ void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
   began_ = held_ = unclear_ = 0, fell_ = 0;
-  fine_ = coarse_ = p4_ = {};
+  fine_ = coarse_ = {}, p4_ = {};
 }
 
 double Judge::middle(const Ring& ring) noexcept {
@@ -200,12 +201,28 @@ bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexce
          (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);
 }
 
-Mark Judge::believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept {
-  if (last.known) {
-    const double moved = std::hypot(now[0] - last.at[0], now[1] - last.at[1]) * mm;
-    if (moved > limits_.speed_mm_per_ms * ms_since(last.pulse, pulse)) return Mark::not_believable;
+/// Good if no farther from where it was last good than an eye can have moved since. After a gap that is almost anywhere, so there one value
+/// alone is not believed: the next must agree with it. Nor does the very first of all bind the next (wl_xeyes/validity.py, `_believed`).
+Mark Judge::believed(const std::array<double, 2>& now, Trail& trail, double mm, std::uint64_t pulse) const noexcept {
+  const auto reached = [&](const Last& at) {
+    return std::hypot(now[0] - at.at[0], now[1] - at.at[1]) * mm <= limits_.speed_mm_per_ms * ms_since(at.pulse, pulse);
+  };
+  const auto long_ago = [&](const Last& at) { return pulse - at.pulse > 1 && ms_since(at.pulse, pulse) >= kGapMs; };
+  const Last here{true, pulse, now};
+  if (!trail.at.known) {
+    trail.at = here;
+    return Mark::good;
   }
-  last = {true, pulse, now};
+  if (!reached(trail.at)) {
+    trail.waits = here;  // those refused may agree with each other, so that the first one in reach is good
+    if (!trail.sure) trail.at = here;  // one of the first two is wrong, and nothing says which
+    return Mark::not_believable;
+  }
+  if (long_ago(trail.at) && (!trail.waits.known || long_ago(trail.waits) || !reached(trail.waits))) {
+    trail.waits = here;
+    return Mark::not_believable;
+  }
+  trail = {here, {}, true};
   return Mark::good;
 }
 

@@ -40,6 +40,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   looks 10 degrees each way, that slides, and that does both.
 - **size** (A6): how far off joined gaze is, degrees, at the end of 3 s on coarse alone in which the pupil grows to 6 mm, told its size or
   not, after a minute with both signals in which it varied by 0.1 to 0.4 mm (SD).
+- **gap** (A8): after 0.2 s without P1 one value 1 mm off and then true ones: whether the wrong one is called good, and how many true ones
+  are refused before the first good one; and the same with no wrong one.
 """
 
 from __future__ import annotations
@@ -449,7 +451,25 @@ def size(rate: int = 500) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus, "slide": slide, "size": size}
+def gap(gap_ms: float = 200.0) -> dict:
+    """What a judge is given, made up: an eye that stands still, no P1 for a while, one value 1 mm off, and the true ones again."""
+    nothing, results = (math.nan, math.nan), {}
+    well = finder.Found(
+        pupil=(200.0, 170.0), axes_px=(167.0, 137.0), angle_rad=0.0, rays_used=64, p1=(194.6, 197.5), p1_height=7200.0, p1_sigma_px=1.33,
+        p1_misfit=1.1, p4=(218.9, 156.5), p4_height=90.0, p4_sigma_px=1.07, p4_misfit=1.0, noise_dn=2.0, lid_upper_mm=3.6, lid_lower_mm=-4.0)
+    off = replace(well, p1=(well.p1[0] + 1000 / UM, well.p1[1]))
+    for rate in (500, 1000):
+        before = [well] * rate + [replace(well, p1=nothing)] * round(gap_ms * rate / 1000)
+        for name, first in (("one_wrong_value", [off]), ("none_wrong", [])):
+            judge = validity.Judge(Limits(), rate)
+            marks = [judge.judge(f, UM, k).fine_mark for k, f in enumerate([*before, *first, *[well] * 50])][len(before) :]
+            results[f"{name}_{rate}hz"] = {
+                "wrong_values_called_good": sum(m == Mark.GOOD for m in marks[: len(first)]),
+                "true_images_until_good": marks[len(first) :].index(Mark.GOOD), "ms": marks[len(first) :].index(Mark.GOOD) * 1000 / rate}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus, "slide": slide, "size": size, "gap": gap}
 
 if __name__ == "__main__":
     sys.exit(main())

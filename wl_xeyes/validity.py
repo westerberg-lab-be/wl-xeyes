@@ -22,6 +22,9 @@ from wl_xeyes.live import EyeSample, Mark, SaidBy
 USUAL_MS = 1000.0
 #: How long noise makes a round P4, squared, px: this times its width, px, over its brightness in noises (`Judge._split`).
 SPLIT_NOISE = 12.5
+#: A signal not good for this long has a gap: the first value after it must be agreed with by the next (`Judge._believed`). By then an eye may
+#: be 1.2 mm away, 14 degrees in fine, at the limit of believable speed. Ours.
+GAP_MS = 10.0
 
 
 @dataclass(frozen=True)
@@ -97,8 +100,7 @@ class Judge:
         self._began = self._held = self._unclear = 0
         self._fell = 0.0  # how far the opening shrank within `lid_drop_ms`, in mm
         self._p4: tuple[int, float, float] | None = None  # where P4 last was in the picture, good or not
-        self._fine: tuple[int, float, float] | None = None
-        self._coarse: tuple[int, float, float] | None = None
+        self._fine, self._coarse = _Trail(), _Trail()
 
     def judge(self, found: Found, um_per_px: float, pulse: int) -> EyeSample:
         """This picture's sample. A pulse count that does not rise starts over, as after a restart."""
@@ -124,19 +126,18 @@ class Judge:
                 # Welfare item 3. A lid that rests over part of the pupil: the fine signal is kept while P1 and P4 are
                 # clearly seen, and the coarse one, whose pupil the lid hides, is marked lost (the PI, 2026-12-21; XY-020).
                 kept = (found.p1[0] - found.p4[0], found.p1[1] - found.p4[1])
-                mark, believed = self._believed(kept, self._fine, mm, pulse)
-                if mark == Mark.GOOD:
-                    fine, self._fine, fine_mark, coarse_mark = kept, believed, Mark.GOOD, Mark.PUPIL_LOST
+                if self._believed(kept, self._fine, mm, pulse) == Mark.GOOD:
+                    fine, fine_mark, coarse_mark = kept, Mark.GOOD, Mark.PUPIL_LOST
         elif not has_p1:
             fine_mark = coarse_mark = Mark.P1_LOST
         else:
             fine_mark, coarse_mark = Mark.P4_LOST, Mark.PUPIL_LOST
             if self._p4_holds(found, has_pupil, mm):
                 fine = (found.p1[0] - found.p4[0], found.p1[1] - found.p4[1])
-                fine_mark, self._fine = self._believed(fine, self._fine, mm, pulse)
+                fine_mark = self._believed(fine, self._fine, mm, pulse)
             if has_pupil:
                 coarse = (found.pupil[0] - found.p1[0], found.pupil[1] - found.p1[1])
-                coarse_mark, self._coarse = self._believed(coarse, self._coarse, mm, pulse)
+                coarse_mark = self._believed(coarse, self._coarse, mm, pulse)
         if math.isfinite(found.p4[0]):
             self._p4 = (pulse, *found.p4)
         good_fine, good_coarse = fine_mark == Mark.GOOD, coarse_mark == Mark.GOOD
@@ -225,13 +226,40 @@ class Judge:
         not seen."""
         return found.lid_upper_mm > 0 and found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - self._fell >= self._limits.p4_edge_mm
 
-    def _believed(self, now, last, mm: float, pulse: int):
-        """The mark for a signal at `now`, and where it was last good."""
-        if last is not None:
-            moved = math.hypot(now[0] - last[1], now[1] - last[2]) * mm
-            if moved > self._limits.speed_mm_per_ms * (pulse - last[0]) * self._ms:
-                return Mark.NOT_BELIEVABLE, last
-        return Mark.GOOD, (pulse, *now)
+    def _believed(self, now, trail: _Trail, mm: float, pulse: int) -> Mark:
+        """The mark for a signal at `now`, which `trail` then goes on from. It is good if it is no farther from where it was last good
+        than an eye can have moved since. After a gap that is almost anywhere, so there one value alone is not believed: the next one
+        must agree with it (weakness A8). Nor does the very first of all bind the next."""
+
+        def reached(at) -> bool:
+            return math.hypot(now[0] - at[1], now[1] - at[2]) * mm <= self._limits.speed_mm_per_ms * (pulse - at[0]) * self._ms
+
+        def long_ago(at) -> bool:
+            return pulse - at[0] > 1 and (pulse - at[0]) * self._ms >= GAP_MS
+
+        here = (pulse, *now)
+        if trail.at is None:
+            trail.at = here
+            return Mark.GOOD
+        if not reached(trail.at):
+            trail.waits = here  # those refused may agree with each other, so that the first one in reach is good
+            if not trail.sure:
+                trail.at = here  # one of the first two is wrong, and nothing says which
+            return Mark.NOT_BELIEVABLE
+        if long_ago(trail.at) and (trail.waits is None or long_ago(trail.waits) or not reached(trail.waits)):
+            trail.waits = here
+            return Mark.NOT_BELIEVABLE
+        trail.at, trail.waits, trail.sure = here, None, True
+        return Mark.GOOD
+
+
+class _Trail:
+    """Where a signal was last good, as (pulse, x, y), px; whether a second value agreed with it; and the newest refused, which the next may agree with."""
+
+    def __init__(self) -> None:
+        self.at: tuple[int, float, float] | None = None
+        self.waits: tuple[int, float, float] | None = None
+        self.sure = False
 
 
 def _middle(values: Sequence[float]) -> float:

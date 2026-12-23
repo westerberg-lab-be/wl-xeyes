@@ -239,3 +239,15 @@ off joined gaze is at the end, with coarse noise of 0.05° and maps that differ 
 | not at all | 0.2 mm | 0.11° | 0.12° |
 
 **It helps no session until wl-xcon hands the joiner the size.** The effect is a straight line here by construction; a real eye's need not be.
+
+## Weakness A8, the first value after a gap
+
+0.2 s without P1, then one value 1 mm off, then true ones, given to the judge directly (`gap`).
+
+| Images a second | The wrong value called good, before | After | True images refused after it, before | After |
+|---|---|---|---|---|
+| 500 | **yes** | **no** | 4 (8 ms) | 1 (2 ms) |
+| 1000 | **yes** | **no** | 8 (8 ms) | 1 (1 ms) |
+
+**What it costs:** with no wrong value, the first true one after a gap of 10 ms or more was good and is now refused, so every blink and loss that long lasts
+one image more: 2 ms at 500 a second, 1 ms at 1000. Two wrong values in a row that agree with each other are still believed.

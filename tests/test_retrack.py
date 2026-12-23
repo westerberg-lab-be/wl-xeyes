@@ -312,7 +312,8 @@ def test_a_change_during_the_recording_is_made_again_where_it_was(copied):
     good = {eye: one.rows[f"{eye}_fine_mark"] == Mark.GOOD for eye in EYES}
     was = {eye: live[f"{eye}_judged_fine_mark"] == Mark.GOOD for eye in EYES}
     pulse = one.rows.pulse
-    assert (good["left"] == was["left"] & ((pulse < 220) | (pulse >= 300))).all() and (good["right"] == was["right"] & (pulse < 300)).all()
+    # The left eye is good again from 301 on: after a gap the first value waits for the next to agree (weakness A8).
+    assert (good["left"] == was["left"] & ((pulse < 220) | (pulse > 300))).all() and (good["right"] == was["right"] & (pulse < 300)).all()
     assert [c["number"] for c in one.about["settings"]["changes"]] == [15, 16, 16]
     # A change that was lost is said, and not guessed.
     (session / "settings.jsonl").write_text("")
