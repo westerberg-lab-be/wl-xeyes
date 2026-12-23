@@ -38,13 +38,29 @@ def _everything(cam, runs, rng):
         for turn in (0.3, 1.4, 2.6):
             over = degrees * math.cos(turn), degrees * math.sin(turn)
             yield simeyes.expose(cam, smeared(cam, Eye(), State(over[0], over[1], 5.0, 3.6, -4.0), over), rng)
-    # Two spots like P1 and no P4, for longer than they are refused, after nothing; then with P4.
+    # The same length, at rest: no streak.
+    for _ in range(2):
+        yield simeyes.expose(cam, smeared(cam, Eye(), State(0.0, 0.0, 5.0, 3.6, -4.0), (0.9, 0.0)), rng)
+    # Two spots like P1 and no P4, after nothing; then with P4. Then one alone, both, and both with one P4 between them.
     yield np.zeros((cam.height_px, cam.width_px), np.uint8)
     far = Eye(p1_from_pupil_mm=(1.2, 0.0))  # so that neither lies where P1 was
-    for k in range(60):
-        yield simeyes.expose(cam, two_p1s(cam, far, State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0 if k < 56 else 45.0), 0.7), rng)
+    for k in range(10):
+        yield simeyes.expose(cam, two_p1s(cam, far, State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0 if k < 6 else 45.0), 0.7), rng)
+    for k in range(9):
+        state = State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0 if k < 6 else 45.0)
+        yield simeyes.expose(cam, simeyes.light(cam, far, state) if k < 3 else two_p1s(cam, far, state, 0.7 if k < 6 else 0.4), rng)
+    # Two so near that they are one long spot, at rest; and more streaks than are fitted.
+    for apart in (0.06, 0.06, 0.08, 0.1):
+        yield simeyes.expose(cam, two_p1s(cam, Eye(), State(0.0, 0.0, 5.0, 3.6, -4.0), apart), rng)
+    many = smeared(cam, Eye(), State(0.4, 0.0, 5.0, 3.6, -4.0), (0.9, 0.0))
+    for k in range(5):
+        for part in range(12):
+            (rows, columns), spot = simeyes.spot(many.shape, 170 + 16 * k + 0.25 * part, 150.0, 40 / cam.um_per_px)
+            many[rows, columns] += 600 / cam.dn_per_e * spot / spot.max()
+    yield simeyes.expose(cam, many, rng)
     # P1 too dim to fill a pixel: with P4, without it, dimmer than can be told, and gone with P4 in view.
-    for peak, snr in ((7000, 45), (300, 45), (200, 45), (150, 45), (150, 0), (145, 0), (110, 0), (150, 0), (150, 90), (41, 90), (41, 90)):
+    for peak, snr in ((7000, 45), (300, 45), (7000, 45), (3600, 45), (1900, 0), (1000, 0), (520, 45), (300, 45), (200, 45), (150, 45), (150, 0),
+                      (145, 0), (110, 0), (150, 0), (150, 90), (41, 90), (41, 90)):
         yield simeyes.expose(cam, p1_at_peak(cam, Eye(), State(0.5, 0.2, 5.0, 3.6, -4.0, p4_snr=float(snr)), peak), rng)
     trace = simmotion.trace(60.0, 1000, rng)
     lid = np.array([s.lid_upper_mm for s in trace])
@@ -79,7 +95,7 @@ def test_cpp_agrees_with_the_judge(full):
     for k, (f, g, i, j) in enumerate(zip(theirs[0], ours[0], theirs[1], ours[1], strict=True)):
         assert (i.fine_mark, i.coarse_mark) == (j.fine_mark, j.coarse_mark), k
         seen |= {i.fine_mark, i.coarse_mark}
-        assert (f.rays_used, f.p1_dim, f.p1_guessed) == (g.rays_used, g.p1_dim, g.p1_guessed), k
+        assert (f.rays_used, f.p1_dim, f.p1_two) == (g.rays_used, g.p1_dim, g.p1_two), k
         for name in ("pupil", "p1", "p4"):
             assert _same(getattr(f, name), getattr(g, name), 0.002), (k, name)
         for name in ("p1_smear_px", "p4_smear_px", "p4_stretch_px"):

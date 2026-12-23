@@ -342,8 +342,10 @@ def p1_fills_no_pixel(folder: Path) -> None:
 
         assert not warned()
         state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
-        dim = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(p1_over_p4=2.0), state), np.random.default_rng(6)).tobytes()
-        hand.images[0] = replace(hand.images[0], pixels=dim)
+        for times in (28, 16, 9, 5, 3, 2):  # P4's brightness: P1 dims by less than half at each step, as a lamp does that fails slowly
+            dim = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(p1_over_p4=float(times)), state), np.random.default_rng(6)).tobytes()
+            hand.images[0] = replace(hand.images[0], pixels=dim)
+            hand.to(hand.at + 5)
         [words] = wait_for(warned)
         assert words.startswith("the left eye's bright reflection") and "It is still measured there" in words
         hand.to(hand.at + 20)

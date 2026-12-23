@@ -33,7 +33,7 @@ Looked look(std::span<const std::vector<std::uint8_t>> images, const CameraFacts
   Judge judge(with.judge, per_second);
   Looked out;
   for (std::size_t k = 0; k < images.size(); ++k) {
-    out.found.push_back(finder.find(images[k]));
+    out.found.push_back(finder.find(images[k], judge.p1_held(k)));
     const Found& f = out.found.back();
     const live::EyeSample said = judge.judge(f, camera.um_per_px, k);
     // Not open, or a lid at rest over part of the pupil (validity.hpp): no settings would bring coarse back.

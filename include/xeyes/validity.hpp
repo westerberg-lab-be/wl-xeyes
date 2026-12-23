@@ -46,6 +46,10 @@ class Judge {
   /// This picture's sample. A pulse count that does not rise starts over, as after a restart.
   live::EyeSample judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept;
 
+  /// Whether the image just before `pulse`, and no older one, gave a good signal, and so a P1 that was believed. For `Finder::find`, before
+  /// it looks at the image of `pulse`.
+  bool p1_held(std::uint64_t pulse) const noexcept { return started_ && good_ && pulse == pulse_ + 1; }
+
   /// Other limits from the next picture on. What it knows of the lids and of the last good places stays. They must be
   /// limits a `Judge` was made with, or could have been: nothing is checked here.
   void change(const Limits& limits) noexcept { limits_ = limits; }
@@ -70,6 +74,7 @@ class Judge {
     void drop_first() noexcept;
   };
 
+  live::EyeSample judged(const Found& found, double mm, std::uint64_t pulse) noexcept;
   void forget() noexcept;
   double middle(const Ring& ring) noexcept;
   bool blink(const Found& found, bool has_pupil, double hidden, std::uint64_t pulse) noexcept;
@@ -83,7 +88,7 @@ class Judge {
 
   Limits limits_;
   double ms_;
-  bool started_ = false;
+  bool started_ = false, good_ = false;  // good: the last picture gave a good signal
   std::uint64_t pulse_ = 0;
   Ring openings_, uppers_, recent_;
   std::vector<double> sorted_;

@@ -144,7 +144,7 @@ TEST(Finder, FollowsAnotherFromItsLastPicture) {
   other.p4_search_mm = 0.4;
   Finder next(other, kWide, kHigh, kUm);
   next.follow(first);
-  EXPECT_NEAR(next.find(two).p1[1], 197.5, 0.2);
+  EXPECT_NEAR(next.find(two, true).p1[1], 197.5, 0.2);
 }
 
 TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {

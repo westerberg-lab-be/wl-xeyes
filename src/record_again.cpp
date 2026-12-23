@@ -275,12 +275,12 @@ class StandIn {
   StandIn(int width, int height, double um_per_px) : wide_(width), high_(height), um_(um_per_px), image_(static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {}
 
   /// `live` with P1 and P4 as `finder` finds them in these patches; NaN where they do not say.
-  Found read(Finder& finder, const Settings& settings, Found live, const Patches& patches) {
+  Found read(Finder& finder, bool held, const Settings& settings, Found live, const Patches& patches) {
     const Found was = live;
     clear(live);
     if (!(was.noise_dn > 0) || patches.p1.at[0] < 0 || !paint(settings, was, patches)) return live;
     // The drawn pupil has no noise but rounding, so the reflections are judged by the noise the image had.
-    const Found found = finder.find(image_, was.noise_dn);
+    const Found found = finder.find(image_, held, was.noise_dn);
     if (!kept(found.p1, settings.p1_patch_mm, patches.p1)) return live;
     live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit;
     live.p1_smear_px = found.p1_smear_px;
@@ -532,7 +532,7 @@ class EyeReader {
     }
     up_to(*row);
     settings_for(*row);
-    const Found found = finder_.find(pixels);
+    const Found found = finder_.find(pixels, judge_.p1_held(header.pulse));
     ++counts.video;
     judged(found, judge_.judge(found, camera_.um_per_px, header.pulse), Source::video);
   }
@@ -572,7 +572,7 @@ class EyeReader {
         continue;
       }
       ++counts.patches;
-      const Found found = stand_in_.read(finder_, find_, live_(at), (*patches_)(record));
+      const Found found = stand_in_.read(finder_, judge_.p1_held(r_.pulse(at)), find_, live_(at), (*patches_)(record));
       judged(found, judge_.judge(found, camera_.um_per_px, r_.pulse(at)), Source::patches);
     }
   }

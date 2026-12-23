@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <exception>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -21,6 +22,7 @@ namespace {
 constexpr const char* kUsage =
     "xeyes-find --width W --height H --um-per-px U [--settings FILE] [--rate-hz R] [--alone] [--time PASSES]\n"
     "           < pictures > rows.csv\n"
+    "xeyes-find --um-per-px U --rate-hz R --judge [--settings FILE] < findings > rows.csv\n"
     "xeyes-find [--settings FILE] --print-settings\n"
     "xeyes-find --width W --height H --um-per-px U --rate-hz R --suggest [--settings FILE] < pictures > settings\n"
     "\n"
@@ -28,6 +30,7 @@ constexpr const char* kUsage =
     "--settings   lines of `name = number`, or `name = [numbers]`; what it leaves out keeps its default\n"
     "--rate-hz    also judge each picture, as pictures 0, 1, 2... of one eye at this rate\n"
     "--alone      each picture as the first ever seen: nothing carried over from the one before\n"
+    "--judge      instead, only judge: each line in is a pulse and then what was found, the numbers of a row in its order\n"
     "--time       instead, go through the pictures this many times and print the nanoseconds each took\n"
     "--suggest    instead, all the settings as they are suggested from these pictures, with the reasons as comments\n";
 
@@ -89,7 +92,7 @@ void print_row(const xeyes::Found& f, const xeyes::live::EyeSample* e) {
   for (const double v : {f.p1[0], f.p1[1], f.p1_height, f.p1_sigma_px, f.p1_misfit, f.p4[0], f.p4[1], f.p4_height,
                          f.p4_sigma_px, f.p4_misfit, f.noise_dn, f.lid_upper_mm, f.lid_lower_mm, f.p1_smear_px, f.p4_smear_px, f.p4_stretch_px})
     std::printf(",%.17g", v);
-  std::printf(",%d,%d", f.p1_dim, f.p1_guessed);
+  std::printf(",%d,%d", f.p1_dim, f.p1_two);
   if (e) {
     std::printf(",%d,%d", static_cast<int>(e->fine_mark), static_cast<int>(e->coarse_mark));
     for (const float v : {e->fine[0], e->fine[1], e->coarse[0], e->coarse[1], e->fine_confidence, e->coarse_confidence,
@@ -101,19 +104,45 @@ void print_row(const xeyes::Found& f, const xeyes::live::EyeSample* e) {
 
 constexpr const char* kNames =
     "pupil_x,pupil_y,long_px,short_px,angle_rad,rays_used,p1_x,p1_y,p1_height,p1_sigma_px,p1_misfit,p4_x,p4_y,"
-    "p4_height,p4_sigma_px,p4_misfit,noise_dn,lid_upper_mm,lid_lower_mm,p1_smear_px,p4_smear_px,p4_stretch_px,p1_dim,p1_guessed";
+    "p4_height,p4_sigma_px,p4_misfit,noise_dn,lid_upper_mm,lid_lower_mm,p1_smear_px,p4_smear_px,p4_stretch_px,p1_dim,p1_two";
 constexpr const char* kJudged =
     ",fine_mark,coarse_mark,fine_x,fine_y,coarse_x,coarse_y,fine_confidence,coarse_confidence,pupil_mm";
 
+/// Findings that no picture need have given, for the judge alone.
+int judge_lines(xeyes::Judge judge, double um) {
+  std::printf("%s%s\n", kNames, kJudged);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    std::vector<double> v;
+    for (std::size_t start = 0; start <= line.size();) {
+      const std::size_t comma = std::min(line.find(',', start), line.size());
+      v.push_back(number(line.substr(start, comma - start)));
+      start = comma + 1;
+    }
+    if (v.size() != 25) throw std::invalid_argument("a line needs 25 numbers: " + line);
+    xeyes::Found f;
+    f.pupil = {v[1], v[2]}, f.axes_px = {v[3], v[4]}, f.angle_rad = v[5], f.rays_used = static_cast<int>(v[6]);
+    f.p1 = {v[7], v[8]}, f.p1_height = v[9], f.p1_sigma_px = v[10], f.p1_misfit = v[11];
+    f.p4 = {v[12], v[13]}, f.p4_height = v[14], f.p4_sigma_px = v[15], f.p4_misfit = v[16];
+    f.noise_dn = v[17], f.lid_upper_mm = v[18], f.lid_lower_mm = v[19];
+    f.p1_smear_px = v[20], f.p4_smear_px = v[21], f.p4_stretch_px = v[22], f.p1_dim = v[23] != 0, f.p1_two = v[24] != 0;
+    const auto sample = judge.judge(f, um, static_cast<std::uint64_t>(v[0]));
+    print_row(f, &sample);
+  }
+  return 0;
+}
+
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given;
-  bool print = false, alone = false, suggest = false;
+  bool print = false, alone = false, suggest = false, only_judge = false;
   for (std::size_t k = 1; k < args.size(); ++k) {
     const std::string name = args[k];
     if (name == "--print-settings") {
       print = true;
     } else if (name == "--alone") {
       alone = true;
+    } else if (name == "--judge") {
+      only_judge = true;
     } else if (name == "--suggest") {
       suggest = true;
     } else if ((name == "--width" || name == "--height" || name == "--um-per-px" || name == "--settings" ||
@@ -131,6 +160,8 @@ int run(std::span<char*> args) {
     print_settings(all);
     return 0;
   }
+  if (only_judge && given.contains("--um-per-px") && given.contains("--rate-hz"))
+    return judge_lines(xeyes::Judge(all.judge, number(given["--rate-hz"])), number(given["--um-per-px"]));
   if (!given.contains("--width") || !given.contains("--height") || !given.contains("--um-per-px")) {
     std::fputs(kUsage, stderr);
     return 2;
@@ -169,7 +200,7 @@ int run(std::span<char*> args) {
     std::vector<std::int64_t> took(pictures.size() * std::stoul(given["--time"]));
     for (std::size_t k = 0; k < took.size(); ++k) {
       const auto start = std::chrono::steady_clock::now();
-      judge.judge(finder.find(pictures[k % pictures.size()]), um, k);
+      judge.judge(finder.find(pictures[k % pictures.size()], judge.p1_held(k)), um, k);
       took[k] = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
     }
     std::puts("ns");
@@ -181,7 +212,7 @@ int run(std::span<char*> args) {
   std::size_t got = 0;
   for (std::uint64_t k = 0; (got = std::fread(image.data(), 1, image.size(), stdin)) == image.size(); ++k) {
     if (alone) finder = new_finder(), judge = new_judge();
-    const xeyes::Found found = finder.find(image);
+    const xeyes::Found found = finder.find(image, judge.p1_held(k));
     if (judging) {
       const auto sample = judge.judge(found, um, k);
       print_row(found, &sample);

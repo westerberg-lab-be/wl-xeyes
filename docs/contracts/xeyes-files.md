@@ -308,6 +308,10 @@ Then each eye, 176 bytes, the left from byte 88 and the right from byte 264. The
 | 174 | u8 | `blink_padded` |  |  | 1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it |
 | 175 | u8 × 1 | `reserved` |  |  | 0 |
 
+**The two widths, `found_p1_sigma_px` and `found_p4_sigma_px`,** are the SD across of the shape that fitted: for P4 a round bell, for P1 the better of a
+round bell and a blurred square (the square's own spread and its blur together). Where the eye turned during the exposure they have the spread of the streak in them too. The
+judge takes the streak out before it holds a width to its limit, and no file has the streak's length: so its test of the width cannot be made again from a row (XY-111).
+
 ## The rig's time, and what it promises
 
 A row has each time twice: **as it was sent**, on the rig's clock, bit for bit (`mid_ns`, `mid_error_ns`, `sent_ns`, `run`,

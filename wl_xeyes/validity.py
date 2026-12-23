@@ -100,6 +100,7 @@ class Judge:
         self._began = self._held = self._unclear = 0
         self._fell = 0.0  # how far the opening shrank within `lid_drop_ms`, in mm
         self._p4: tuple[int, float, float] | None = None  # where P4 last was in the picture, good or not
+        self._good = False  # the image before gave a good signal
         self._fine, self._coarse = _Trail(), _Trail()
 
     def judge(self, found: Found, um_per_px: float, pulse: int) -> EyeSample:
@@ -140,6 +141,7 @@ class Judge:
                 coarse_mark = self._believed(coarse, self._coarse, mm, pulse)
         if math.isfinite(found.p4[0]):
             self._p4 = (pulse, *found.p4)
+        self._good = Mark.GOOD in (fine_mark, coarse_mark)
         good_fine, good_coarse = fine_mark == Mark.GOOD, coarse_mark == Mark.GOOD
         whole_eye = fine_mark in (Mark.BLINK, Mark.P1_LOST)
         return EyeSample(
@@ -151,6 +153,11 @@ class Judge:
             pupil_mm=found.axes_px[0] * mm, lid_upper_mm=found.lid_upper_mm, lid_lower_mm=found.lid_lower_mm,
             torsion_deg=math.nan, p1=NAN2 if whole_eye else found.p1,
         )
+
+    def p1_held(self, pulse: int) -> bool:
+        """Whether the image just before `pulse`, and no older one, gave a good signal, and so a P1 that was believed. For the finder,
+        before it looks at the image of `pulse`: only then may P1's place say which of two spots is P1 (`finder.find`)."""
+        return self._good and self._pulse is not None and pulse == self._pulse + 1
 
     def _blink(self, found: Found, has_pupil: bool, hidden: float, pulse: int) -> bool:
         limits = self._limits

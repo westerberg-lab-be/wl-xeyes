@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import sessions
-from pictures import ROOT, program
+from pictures import ROOT, program, two_p1s
 
-from wl_xeyes import files, improved, rawvideo
+from wl_xeyes import files, improved, rawvideo, simeyes
 from wl_xeyes.improved import NOT_READ_AGAIN, Source
 from wl_xeyes.live import Mark
 from wl_xeyes.rawvideo import Eye
@@ -120,6 +120,24 @@ def test_a_re_read_with_the_same_settings_gives_the_same_numbers(copied):
         for name in ("found_p1_x", "found_p1_y", "found_p4_x", "found_p4_y"):
             assert np.abs(patches[f"{eye}_{name}"][read].astype(float) - live[f"{eye}_{name}"][read]).max() <= 0.002, name
         assert np.abs(patches[f"{eye}_found_p4_misfit"][read] / live[f"{eye}_found_p4_misfit"][read] - 1).max() < 0.01
+
+
+def test_a_p1_that_was_believed_is_followed_live_and_read_again(tmp_path):
+    """A second spot like P1 comes at image 10, with no P4 to tell them apart. Both programs must tell the finder that P1 was believed in the
+    image before, or there is no signal from then on."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(5)
+    lights = simeyes.light(sessions.CAMERA, simeyes.Eye(), state), two_p1s(sessions.CAMERA, simeyes.Eye(), state, 0.7)
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, lights[k >= 10], rng).tobytes()) for k in range(40)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    again(tmp_path)
+    for rows in (live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1").rows):
+        for eye in EYES:
+            assert len(rows) == 40 and (rows[f"{eye}_coarse_mark"] == Mark.GOOD).all()
+            assert np.ptp(rows[f"{eye}_p1_x"]) < 0.5
 
 
 def test_what_patches_cannot_say_is_marked_and_not_filled_in(copied):

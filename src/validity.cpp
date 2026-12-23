@@ -73,7 +73,7 @@ void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
   began_ = held_ = unclear_ = 0, fell_ = 0;
-  fine_ = coarse_ = {}, p4_ = {};
+  fine_ = coarse_ = {}, p4_ = {}, good_ = false;
 }
 
 double Judge::middle(const Ring& ring) noexcept {
@@ -89,7 +89,13 @@ double Judge::middle(const Ring& ring) noexcept {
 live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept {
   if (started_ && pulse <= pulse_) forget();
   started_ = true, pulse_ = pulse;
-  const double mm = um_per_px / 1000;
+  const live::EyeSample out = judged(found, um_per_px / 1000, pulse);
+  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
+  good_ = out.fine_mark == Mark::good || out.coarse_mark == Mark::good;
+  return out;
+}
+
+live::EyeSample Judge::judged(const Found& found, double mm, std::uint64_t pulse) noexcept {
   const bool has_pupil = std::isfinite(found.pupil[0]);
   const bool has_p1 = std::isfinite(found.p1[0]) && width_at_rest(found.p1_sigma_px, found.p1_smear_px) * mm <= limits_.p1_widest_mm &&
                       found.p1_misfit <= limits_.p1_worst_misfit;
@@ -101,7 +107,6 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   out.lid_lower_mm = static_cast<float>(found.lid_lower_mm);
   const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
   const bool holds = blink(found, has_pupil, hidden, pulse), has_p4 = p4_holds(found, has_pupil, mm);
-  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
   if (holds) {
     out.fine_mark = out.coarse_mark = Mark::blink;
     if (!clear_of_the_lid(found, mm)) unclear_ = pulse;

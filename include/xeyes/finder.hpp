@@ -57,11 +57,11 @@ struct Found {
   double p4_stretch_px = 0;
   /// P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was. For the console.
   bool p1_dim = false;
-  /// Where two spots could each be P1: that nothing but a guess chose between them; how many pictures in a row were refused for it;
-  /// and P1 from the pupil's center, px, when it was last chosen, however long ago.
-  bool p1_guessed = false;
-  int p1_ties = 0;
-  std::array<double, 2> p1_kept{kNotFound, kNotFound};
+  /// Two or more spots could each be P1, nothing said which, and so there is none. For the console.
+  bool p1_two = false;
+  /// How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago. A spot without full pixels is held to it.
+  double p1_was = kNotFound;
+  double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few
@@ -78,9 +78,10 @@ class Finder {
   Finder& operator=(Finder&&) noexcept;
 
   /// One picture, row by row. Nothing is found in a picture of another size. What it finds helps it to
-  /// choose in the next picture. `noise_dn`, where given, is the noise the reflections are judged by, for a picture drawn
-  /// around kept pixels (`record_again`).
-  Found find(std::span<const std::uint8_t> image, double noise_dn = kNotFound) noexcept;
+  /// choose in the next picture. `held` is `Judge::p1_held`: the last picture's P1 was believed, and is of the image just before this one.
+  /// Only then does its place say which of two spots is P1; left out, two that P4 does not tell apart are always refused. `noise_dn`, where
+  /// given, is the noise the reflections are judged by, for a picture drawn around kept pixels (`record_again`).
+  Found find(std::span<const std::uint8_t> image, bool held = false, double noise_dn = kNotFound) noexcept;
 
   /// Goes on where another finder of this eye stops: its last picture helps to choose in the next. In Python that is
   /// `find`'s `previous`.

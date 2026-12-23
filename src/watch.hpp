@@ -28,12 +28,13 @@ inline std::optional<std::string> dim_words(double seen, double dim) {
          "lamp, the exposure and the eye's surface";
 }
 
-/// Two spots alike, and nothing but a guess to say which is P1 (`Found::p1_guessed`), in any image at all.
-inline std::optional<std::string> guessed_words(double images, double guessed) {
-  if (!(images > 0) || !(guessed > 0)) return std::nullopt;
-  return "bright reflection was chosen by a guess in " + (guessed < 0.01 * images ? "less than 1%" : percent_of(guessed / images)) +
-         " of its images: two spots look alike and the fine reflection does not say which it belongs to. The coarse signal may be off by the "
-         "distance between them. Look for a second glint, on a tear or in the optics";
+/// Two or more spots alike, and nothing to say which is P1 (`Found::p1_two`), in any image at all. There is no signal then, never a guess
+/// (the PI, 2026-12-23), so this says what a person can do.
+inline std::optional<std::string> two_words(double images, double two) {
+  if (!(images > 0) || !(two > 0)) return std::nullopt;
+  return "bright reflection has another beside it that looks the same, and nothing says which is the lamp's, in " + (two < 0.01 * images ? "less than 1%" : percent_of(two / images)) +
+         " of its images. Those images give no signal. Take the other away: dry a tear, move whatever "
+         "else shines on the eye, clean the optics, or turn the head or the lamp a little";
 }
 
 /// How wide an eye's spots are and where the eye is in the image, mm at the eye, on average over some seconds; NaN where too few images tell.

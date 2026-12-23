@@ -100,16 +100,18 @@ class Found:
     p4_stretch_px: float = 0.0
     #: P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was (weakness A2). For the console.
     p1_dim: bool = False
-    #: Where two spots could each be P1 (weakness A3): that nothing but a guess chose between them; how many pictures in a row were
-    #: refused for it; and P1 from the pupil's center, px, when it was last chosen, however long ago.
-    p1_guessed: bool = False
-    p1_ties: int = 0
-    p1_kept: tuple[float, float] = (math.nan, math.nan)
+    #: Two or more spots could each be P1, nothing said which, and so there is none (weakness A3). For the console.
+    p1_two: bool = False
+    #: How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago; NaN if it never was. A spot
+    #: without full pixels is held to it (`_dim_is_p1`).
+    p1_was: float = math.nan
+    p4_was: float = math.nan  # and P4, in the last such picture that had one to tell by
 
 
-def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None) -> Found:
+def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None, held: bool = False) -> Found:
     """One picture, `uint8` and `(height, width)`. `previous` is what the picture before it gave: it
-    helps to choose, and is never trusted over this picture."""
+    helps to choose, and is never trusted over this picture. `held` is `Judge.p1_held`: that the P1 of `previous` was believed, and
+    that `previous` is the image just before this one. Only then does P1's place say anything about this picture."""
     if image.ndim != 2 or image.dtype != np.uint8:
         raise ValueError("a picture is uint8, (height, width)")
     look = _Look(image, um_per_px, settings)
@@ -130,10 +132,14 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             taken = (rough, levels, pupil, rays_used)
             break
         taken = taken or (rough, levels, pupil, rays_used)
+    held = held and previous is not None and math.isfinite(previous.p1[0] + previous.pupil[0])
+    was = math.nan if previous is None else previous.p1_height if held else previous.p1_was
+    p4_was = math.nan if previous is None else previous.p4_height if held and _tells(
+        previous.p4_height, previous.p4_misfit, previous.p4_sigma_px, look, previous.noise_dn) else previous.p4_was
     if first is None:
-        return Found() if previous is None else Found(p1_ties=previous.p1_ties, p1_kept=previous.p1_kept)
+        return Found(p1_was=was, p4_was=p4_was)
     rough, levels, pupil, rays_used = taken or first
-    seen: dict = {"noise_dn": levels.noise}
+    seen: dict = {"noise_dn": levels.noise, "p1_was": was, "p4_was": p4_was}
     upper = math.nan
     if pupil is not None:
         upper, lower = look.lids(pupil, pupil.x, levels)
@@ -142,28 +148,31 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             rays_used=rays_used, lid_upper_mm=upper, lid_lower_mm=lower,
         )
     middle = rough if pupil is None else (pupil.x, pupil.y)
+    # Where P1 should be, if it was believed in the image before: as far from the pupil's center as it was then.
+    place = (middle[0] + previous.p1[0] - previous.pupil[0], middle[1] + previous.p1[1] - previous.pupil[1]) if held and pupil is not None else None
+    before = None if previous is None or not math.isfinite(previous.p1[0]) else previous.p1
     spots, full = [], look.full_spots(middle)
     for at, long in full:
-        p1 = look.fit_p1(at, levels.noise)
-        if long and p1 is not None and p1.smear == (0.0, 0.0):
+        p1 = look.fit_p1(at, levels.noise, before)
+        if look.streaks > STREAKS:
+            return Found(**seen, p1_two=True)
+        if p1 is not None and (long and p1.smear == (0.0, 0.0) or math.dist((p1.x, p1.y), at) > look.px(P1_OFF_PATCH_MM)):
             continue
         if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
-            spots.append((p1, look.p4(p1, pupil, previous, levels, upper)))
+            spots.append((p1, look.p4(p1, pupil, previous, levels, upper, [other for other, _ in full])))
     dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
     if dim:
         for at in look.dim_spots(middle, levels):
             p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
             if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.on_a_lid(p1, pupil, levels)):
                 continue
-            p4 = look.p4(p1, pupil, previous, levels, upper)
-            if _dim_is_p1(p1, p4, middle, previous, look, levels):
+            p4 = look.p4(p1, pupil, previous, levels, upper, [])
+            if _dim_is_p1(p1, p4, place, was, p4_was, look, levels):
                 spots.append((p1, p4))
-    chosen, guessed, ties = _choose(spots, middle, previous, levels.noise)
-    kept = (math.nan, math.nan) if previous is None else previous.p1_kept
-    if chosen is not None and pupil is not None:
-        kept = chosen[0].x - pupil.x, chosen[0].y - pupil.y
-    seen |= dict(p1_guessed=guessed, p1_ties=ties, p1_kept=kept)
-    if chosen is not None:
+    chosen = _choose(spots, place, look, levels.noise)
+    if chosen is None:
+        seen |= dict(p1_two=len(spots) > 1)
+    else:
         p1, p4 = chosen
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
@@ -229,8 +238,12 @@ IRIS_MM = (0.12, 0.30, 0.15)
 #: A spot this near a lid's edge is taken for the lid's own reflection.
 LID_CLEAR_MM = 0.20
 SPOTS = 8  # at most, as P1
-#: Two spots that nothing tells apart are refused for this many pictures, 0.1 s at 500 a second: a glint on a tear may pass.
-TIES = 50
+#: P1 lies this near the middle of its full pixels. Two reflections 0.13 to 0.25 mm apart fill one patch, and a fit settles on either. Ours.
+P1_OFF_PATCH_MM = 0.05
+#: Of two spots without a P4 the one that is where P1 was in the image before is P1, if it was believed there: this near that place, from the
+#: pupil's center, which is as far as P1 can go in 2 ms at the limit of believable speed (validity's `speed_mm_per_ms`), and nearer than
+#: this part of the way to the next one. Ours.
+FOLLOW_MM, FOLLOW_NEARER = 0.25, 0.5
 #: The lid is looked for this far to each side of a spot, clear of its light.
 BESIDE_SPOT_MM = 0.45
 #: P1 as the lamp's die makes it when it is sharp and full is a square, which a round bell places 0.1 to 1.1 arcmin off
@@ -254,21 +267,26 @@ SMEAR_TRIED = 1.8
 SMEAR_AT = tuple(t / 2 for t in (-0.906179845938664, -0.5384693101056831, 0.0, 0.5384693101056831, 0.906179845938664))
 SMEAR_PART = tuple(w / 2 for w in (0.2369268850561891, 0.4786286704993665, 0.5688888888888889, 0.4786286704993665, 0.2369268850561891))
 SMEAR_STEPS = 25
+#: Such a fit takes long. An image with more spots than this that would need one gives no P1: they would hardly be told apart either.
+STREAKS = 2
 SMEAR_P1_MM, SMEAR_P4_MM = 0.18, 0.36
 #: P4's fit starts from P1's streak, this many times as long. It must lie along it: the sine of the angle between them at most this.
 SMEAR_P4_OVER_P1, SMEAR_ASIDE = 2.5, 0.5
-#: And be from this to this many times P1's. Where P1's is at least this long, a P4 that is no such streak is none. A P1 that
-#: moved less than half its length since the picture before is no streak, but a spot of another shape, and says nothing of P4.
+#: And be from this to this many times P1's. Where P1's is at least this long, a P4 that is no such streak is none.
 SMEAR_P4_RATIO, SMEAR_SURE_MM = (2.1, 3.5), 0.05
 #: Neither spot is called a streak below this length: it is then as well fitted at rest.
 SMEAR_LEAST_MM = 0.02
+#: A spot farther than this from where P1 was in the picture before is not P1 on its way: 8 ms at the limit of believable speed.
+SMEAR_FROM_MM = 1.0
 #: A P1 without a full patch: patches of at least this many pixels are looked at, a spot is no narrower than this (the least any image
-#: of the lamp can be: validity's `p4_narrowest_mm`), and without a P4 of its own it lies this near where P1 last was from the pupil's
-#: center (validity's `speed_mm_per_ms` for a millisecond) and keeps this part of its brightness.
-DIM_PIXELS, DIM_NARROWEST_MM, DIM_NEAR_MM, DIM_KEEPS = 3, 0.015, 0.12, 0.5
-#: A P4 at least this bright tells which of two spots is P1.
-P4_SEEN_NOISES = 6.0
-#: P4 is looked for this far inside the pupil's edge, and this far from P1.
+#: of the lamp can be: validity's `p4_narrowest_mm`), and without a P4 of its own it lies this near where P1 was in the image before, from the
+#: pupil's center (validity's `speed_mm_per_ms` for a millisecond). It has at least this part of the brightness P1 last had, or
+#: P4 has kept at most this many times as much of its own.
+DIM_PIXELS, DIM_NARROWEST_MM, DIM_NEAR_MM, DIM_KEEPS, DIM_ALIKE = 3, 0.015, 0.12, 0.5, 2.0
+#: A P4 tells which of two spots is P1 if it is this bright and this well fitted, as validity asks of a P4 it calls good: a chance bump
+#: in the noise near where the wrong one's should be is neither. One that is only seen tells nothing, but leaves two in doubt.
+P4_SEEN_NOISES, P4_TELLS_NOISES, P4_TELLS_MISFIT = 6.0, 8.0, 3.0
+#: P4 is looked for this far inside the pupil's edge, and this far from P1 and from every other spot that may be P1.
 P4_INSIDE_MM, P4_CLEAR_OF_P1_MM = 0.09, 0.20
 #: And this far below the upper lid's edge, which the lens blurs.
 P4_BELOW_LID_MM = 0.10
@@ -443,37 +461,42 @@ class _Spot:
     stretch: float = 0.0  # of a spot fitted at rest: how far from round, px
 
 
-def _choose(spots, middle, previous: Found | None, noise: float):
-    """Which of several spots is P1, whether that was a guess, and how many pictures in a row had none for want of one. A spot
-    with a P4 where P4 should be comes first; then the one nearest to where P1 last was, from the pupil's center, however long ago
-    that is. Two that nothing tells apart are refused, but not forever: after `TIES` pictures the one nearest the pupil's center is
-    taken, where the P1 of a lamp beside the camera lies when the eye looks about ahead, and kept until P4 tells."""
+def _tells(height: float, misfit: float, sigma: float, look: _Look, noise: float) -> bool:
+    return height >= P4_TELLS_NOISES * noise and misfit <= P4_TELLS_MISFIT and sigma >= look.px(DIM_NARROWEST_MM)  # False with a NaN
+
+
+def _p4_tells(p4: _Spot | None, look: _Look, noise: float) -> bool:
+    return p4 is not None and _tells(p4.height, p4.misfit, p4.sigma, look, noise)
+
+
+def _choose(spots, place: tuple[float, float] | None, look: _Look, noise: float):
+    """Which of several spots is P1. The one with a good P4 where P4 should be (`_p4_tells`). If none has, the one that is clearly where P1 was in the
+    image before (`place`), believed. **Else none is: there is no signal, never a guess** (the PI, 2026-12-23), for as long as both are there.
+    Two that share a P4 are never told apart by the place: the one seen first may be the wrong one, as when a lid opens on it first."""
     with_p4 = [(p1, p4) for p1, p4 in spots if p4 is not None and p4.height >= P4_SEEN_NOISES * noise]
-    spots = with_p4 or spots
+    if len(with_p4) == 1 and _p4_tells(with_p4[0][1], look, noise):
+        return with_p4[0]
     if len(spots) < 2:
-        # One spot alone is no guess. An image without any changes nothing.
-        return (spots[0], False, 0) if spots else (None, False, 0 if previous is None else previous.p1_ties)
-    known = previous is not None and math.isfinite(previous.p1_kept[0])
-    ties = 0 if previous is None else previous.p1_ties
-    if not known and ties < TIES:
-        return None, False, ties + 1
-    x, y = (middle[k] + (previous.p1_kept[k] if known else 0.0) for k in (0, 1))
-    best = min(spots, key=lambda spot: (spot[0].x - x) ** 2 + (spot[0].y - y) ** 2)
-    # Still a guess if the last was; and where P1 was not in the picture before, the eye may have turned since.
-    return best, not known or previous.p1_guessed or not math.isfinite(previous.p1[0]), 0
+        return spots[0] if spots else None
+    if len(with_p4) > 1 or place is None:
+        return None
+    off = [math.dist((p1.x, p1.y), place) for p1, _ in spots]
+    nearest, next_ = sorted(off)[:2]
+    return spots[off.index(nearest)] if nearest <= look.px(FOLLOW_MM) and nearest <= FOLLOW_NEARER * next_ else None
 
 
-def _dim_is_p1(p1: _Spot, p4: _Spot | None, middle, previous: Found | None, look: _Look, levels: _Levels) -> bool:
-    """Whether a spot without P1's full pixels is P1 all the same. It must not be P4 with P1 hidden: so it has a P4 of its own where one
-    should be, dimmer than itself; or it is where P1 last was, from the pupil's center, and not much dimmer than that was."""
-    if (p4 is not None and P4_SEEN_NOISES * levels.noise <= p4.height < p1.height and p4.sigma >= look.px(DIM_NARROWEST_MM)):
-        return True
-    if previous is None or not (math.isfinite(previous.p1[0]) and math.isfinite(previous.pupil[0])):
+def _dim_is_p1(p1: _Spot, p4: _Spot | None, place: tuple[float, float] | None, was: float, p4_was: float,
+               look: _Look, levels: _Levels) -> bool:
+    """Whether a spot without P1's full pixels is P1 all the same. If P1 was ever believed, the spot is at least half as bright as it was then:
+    a lash or a lid that hides P1 leaves dimmer ones near its place. Only a lamp turned down dims more at once, and it dims P4 by as much, or
+    nearly (`DIM_ALIKE`), where a P4 whose P1 is hidden is as bright as it was. And it must not be P4 with P1 hidden: so it has a P4
+    of its own where one should be, dimmer than itself; or it is where P1 was in the image before."""
+    tells = _p4_tells(p4, look, levels.noise)
+    if p1.height < DIM_KEEPS * was and not (tells and p4.height * was <= DIM_ALIKE * p1.height * p4_was):  # neither holds beside a NaN
         return False
-    x, y = (middle[k] + previous.p1[k] - previous.pupil[k] for k in (0, 1))
-    # A P1 with full pixels has a height no pixel measured, so it is only known to have been that bright.
-    was = min(previous.p1_height, look.s.full_dn - levels.inside)
-    return math.hypot(p1.x - x, p1.y - y) <= look.px(DIM_NEAR_MM) and p1.height >= DIM_KEEPS * was
+    if tells and p4.height < p1.height:
+        return True
+    return place is not None and math.dist((p1.x, p1.y), place) <= look.px(DIM_NEAR_MM)
 
 
 # ------------------------------------------------------------------------------------- the picture
@@ -487,6 +510,7 @@ class _Look:
             raise ValueError(f"{um_per_px} um per pixel")
         self.image, self.s, self.um = image, settings, um_per_px
         self.high, self.wide = image.shape
+        self.streaks = 0  # spots fitted as one in this picture
 
     def px(self, mm: float) -> float:
         return mm * 1000 / self.um
@@ -832,9 +856,11 @@ class _Look:
                 kept[least] = (top, at)
         return [at for _, at in kept]
 
-    def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels, upper: float) -> _Spot | None:
+    def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels, upper: float,
+           full: list[tuple[float, float]]) -> _Spot | None:
         """The brightest spot near where P4 should be, fitted, and clear of the upper lid, which is `upper` mm above the pupil's
-        center and may be brighter (XY-110). Without a pupil, P4 should be as far from P1 as it last was."""
+        center and may be brighter (XY-110), and of every spot in `full`, which may be P1 itself: the P4 of a second reflection can be
+        looked for just there. Without a pupil, P4 should be as far from P1 as it last was."""
         if pupil is not None:
             u, v = ((at - to) * self.um / 1000 for at, to in ((p1.x, pupil.x), (p1.y, pupil.y)))
             a, b, c, d, e, f = self.s.p4_model
@@ -850,7 +876,9 @@ class _Look:
             return None
         rows, columns = np.mgrid[y0 : y1 + 1, x0 : x1 + 1]
         use = (columns - x) ** 2 + (rows - y) ** 2 <= reach**2
-        use &= (columns - p1.x) ** 2 + (rows - p1.y) ** 2 > self.px(P4_CLEAR_OF_P1_MM) ** 2
+        clear = self.px(P4_CLEAR_OF_P1_MM)
+        for other in ((p1.x, p1.y), *full):
+            use &= (columns - other[0]) ** 2 + (rows - other[1]) ** 2 > clear**2
         if pupil is not None:
             inner = pupil.shrunk(self.px(P4_INSIDE_MM))
             if inner is None:
@@ -865,8 +893,6 @@ class _Look:
         at = int(np.where(use, nine, -1).argmax())
         found = self.fit((float(columns.flat[at]), float(rows.flat[at])), half, levels.noise, leave_full_out=False)
         length = math.hypot(*p1.smear)
-        if previous is not None and math.dist((p1.x, p1.y), previous.p1) < length / 2:
-            length = 0.0  # P1 is where it was: long, but not from moving
         sure = length >= self.px(SMEAR_SURE_MM)
         if length > 0 and (sure or found is None or found.misfit > SMEAR_TRIED):
             # P1 is a streak in this image, so P4 is one too, along the same line, and needs a wider patch.
@@ -880,7 +906,8 @@ class _Look:
                     return again
             if sure:
                 return None  # not moving with P1: part of a streak, or not this eye's P4
-        return found
+        # A fit begun beside a far brighter spot runs up its side.
+        return None if found is None or any(math.dist((found.x, found.y), other) <= clear for other in full) else found
 
     def fit(self, start: tuple[float, float], half: int, noise: float, leave_full_out: bool) -> _Spot | None:
         """A round bell on a tilted background, least squares, every pixel alike, a fixed number of steps.
@@ -941,8 +968,10 @@ class _Look:
         change = _solve(np.concatenate([more, linear], 1), left)
         return 0.0 if change is None else math.sqrt(math.hypot(4 * sigma * change[3], 2 * change[4]))
 
-    def fit_p1(self, start: tuple[float, float], noise: float) -> _Spot | None:
-        """P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
+    def fit_p1(self, start: tuple[float, float], noise: float, before: tuple[float, float] | None) -> _Spot | None:
+        """P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two; or, where
+        neither fits well, as a streak, if P1 moved at least half as far as it is long since the picture before, where it was at `before`. Two
+        reflections side by side at rest are as long, and as well fitted by a streak that is right for neither.
         Its height is always the bell's, where there is one: the lamp's warning compares it from image to image, and the
         square's is about 5% lower on the same round P1."""
         half = self.half(self.s.p1_patch_mm)
@@ -951,9 +980,13 @@ class _Look:
         best = bell
         if square is not None and not (bell is not None and bell.misfit <= square.misfit):
             best = square if bell is None else replace(square, height=bell.height)
-        if best is None or best.misfit > SMEAR_TRIED:
+        if (best is None or best.misfit > SMEAR_TRIED) and before is not None and math.dist(start, before) <= self.px(SMEAR_FROM_MM):
+            self.streaks += 1
+            if self.streaks > STREAKS:
+                return None
             streak = self.fit_smeared(start, half, noise, None)
-            if streak is not None and (best is None or streak.misfit < best.misfit):
+            moved = 0.0 if streak is None else math.dist((streak.x, streak.y), before)
+            if streak is not None and moved >= math.hypot(*streak.smear) / 2 and (best is None or streak.misfit < best.misfit):
                 best = streak if bell is None else replace(streak, height=bell.height)
         return best
 

@@ -893,7 +893,7 @@ def test_patches_refit_to_the_same_place(ran):
                 patch_look = _Look(patch.pixels, UM, settings)
                 start, noise = tuple(there - patch.at), float(row[f"{name}_found_noise_dn"])
                 if spot == "p1":
-                    again = patch_look.fit_p1(start, noise)
+                    again = patch_look.fit_p1(start, noise, None)
                 else:
                     again = patch_look.fit(start, patch_look.half(settings.p4_patch_mm), noise, False)
                 assert np.abs([again.x, again.y] + np.array(patch.at) - there).max() < 0.002, (n, name, spot)
