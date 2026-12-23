@@ -30,10 +30,11 @@ double inside(const Found& f, const std::array<double, 2>& at) {
   return slope > 0 ? (1 - out) * out / slope : narrow;
 }
 
-/// A spot's width without its streak: a streak of length L adds L^2/12 to the spread along it, so half that to the mean.
-double width_at_rest(double sigma, double smear) { return std::sqrt(std::max(sigma * sigma - smear * smear / 24, 0.0)); }
 
 }  // namespace
+
+/// A spot's width without its streak: a streak of length L adds L^2/12 to the spread along it, so half that to the mean.
+double width_at_rest(double sigma, double smear) noexcept { return std::sqrt(std::max(sigma * sigma - smear * smear / 24, 0.0)); }
 
 void Judge::Ring::add(double v, std::uint64_t at) noexcept {
   if (count == value.size()) drop_first();

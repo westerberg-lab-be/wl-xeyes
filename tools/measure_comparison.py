@@ -34,6 +34,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   many give a coarse signal, from which image, and how many of the last 100 give the true P1.
 - **split** (A7): P4 as two peaks, 1 to 2 of its widths apart (one is 0.032 mm), the second as high as the first, half or a third: how
   many of 40 images give a good fine signal, and how far it is from the first peak's. 0 widths is an ordinary P4.
+- **focus** (A4): the same eye with more and more blur: how wide P1 and P4 are, how many images are good, and whether the console's rule
+  (src/watch.hpp) warns.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ import numpy as np
 from wl_xeyes import cameras, finder, simeyes, simmotion, validity
 from wl_xeyes.live import Mark
 from wl_xeyes.simeyes import Eye, State
+from wl_xeyes.validity import Limits
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = cameras.load(ROOT / "cameras" / "example.toml")
@@ -377,7 +380,31 @@ def split(images: int = 40) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split}
+def _wide(found, k: int) -> float:
+    sigma, smear = ((found.p1_sigma_px, found.p1_smear_px), (found.p4_sigma_px, found.p4_smear_px))[k]
+    return math.sqrt(max(sigma**2 - smear**2 / 24, 0.0)) * UM / 1000
+
+
+def focus(images: int = 100) -> dict:
+    cam, results, usual = camera(300, 280), {}, None
+    for blur_um in (0, 10, 15, 20, 25, 30, 35, 40, 50):
+        rng, soft = np.random.default_rng(41), Eye()
+        soft = replace(soft, p1_sigma_um=math.hypot(soft.p1_sigma_um, blur_um), p4_sigma_um=math.hypot(soft.p4_sigma_um, blur_um))
+        # The same light over a wider spot: P4 is dimmer by as much as it is larger.
+        state = State(0.2, 0.1, 5.0, 3.6, -4.0, p4_snr=45.0 * (Eye().p4_sigma_um / soft.p4_sigma_um) ** 2)
+        light = simeyes.light(cam, soft, state)
+        out = judged((simeyes.expose(cam, light, rng) for _ in range(images)), 500.0)
+        wide = [float(np.nanmean([_wide(f, k) for f, _ in out])) for k in (0, 1)]
+        usual = usual or wide
+        results[f"{blur_um}um"] = {
+            "images": images, "p1_wide_mm": round(wide[0], 4), "p4_wide_mm": round(wide[1], 4),
+            "fine_good": sum(e.fine_mark == Mark.GOOD for _, e in out), "coarse_good": sum(e.coarse_mark == Mark.GOOD for _, e in out),
+            # src/watch.hpp's rule: half of the way from what is usual to the limit.
+            "warned": any(is_ - was >= 0.5 * (most - was) for is_, was, most in zip(wide, usual, (Limits().p1_widest_mm, Limits().p4_widest_mm), strict=True))}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus}
 
 if __name__ == "__main__":
     sys.exit(main())

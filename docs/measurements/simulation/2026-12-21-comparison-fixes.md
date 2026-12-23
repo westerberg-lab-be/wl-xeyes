@@ -196,3 +196,17 @@ P4 is no longer looked for on the upper lid, nor within 0.10 mm below its edge. 
 35% are as they were. In the blinks of `d1b`, a fine signal while the pupil's middle is covered: **0 of 1181** as before; kept with the
 lid elsewhere on its way: 251 of 3175 (227 before), at most 20 images (40 ms) in one blink, 0.092 px off at worst. A lid nearer to P4 than
 0.15 mm is a blink still, by the rule of XY-020, which this does not touch.
+
+## Weakness A4, focus
+
+The same eye with more and more blur, its light the same, 100 images each (`focus`). Lost means wider than 0.050 mm for P1, 0.060 for P4.
+
+| Blur added, SD | P1's width | P4's width | Fine good | The console warns, before | After |
+|---|---|---|---|---|---|
+| 0 | 0.040 mm | 0.032 mm | 100 | no | no |
+| 20 µm | 0.045 | 0.038 | 100 | no | no |
+| 25 µm | 0.047 | 0.041 | **100** | no | **yes** |
+| 30 µm | 0.050 | 0.044 | **21** | no | yes |
+| 35 µm | 0.053 | 0.048 | 0 | no | yes |
+
+So it is said before anything is lost. P1 is lost before P4 is.

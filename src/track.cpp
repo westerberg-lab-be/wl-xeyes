@@ -62,6 +62,9 @@ bool older(std::uint16_t change, const std::atomic<std::uint32_t>& at) {
   return static_cast<std::int16_t>(change - static_cast<std::uint16_t>(at.load(std::memory_order_relaxed))) < 0;
 }
 
+/// A P4 this bright, in noises, says how wide P4 is.
+constexpr double kWatchedP4Noises = 10;
+
 /// Another run's number, never 0. The same one every time after the same one.
 std::uint32_t next_run(std::uint32_t run) {
   run = run * 1664525U + 1013904223U;
@@ -142,6 +145,23 @@ struct Tracker::Path {
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
     std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_guessed{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::atomic<std::uint64_t> p1_wide_seen{0}, p4_wide_seen{0};
+    std::atomic<std::int64_t> p1_wide{0}, p4_wide{0};  // sums in 1/256 of a um
+    /// The finding thread's: one image more for the watch on focus (`EyeCounts`).
+    void watch(const Found& found, const live::EyeSample& sample) noexcept {
+      if (sample.coarse_mark == live::Mark::blink || sample.fine_mark == live::Mark::blink) return;
+      const auto add = [this](std::atomic<std::int64_t>& to, double px) {
+        to.fetch_add(static_cast<std::int64_t>(px * um_per_px * 256), std::memory_order_relaxed);
+      };
+      if (std::isfinite(found.p1[0])) {
+        p1_wide_seen.fetch_add(1, std::memory_order_relaxed);
+        add(p1_wide, width_at_rest(found.p1_sigma_px, found.p1_smear_px));
+      }
+      if (std::isfinite(found.p4[0]) && found.p4_height >= kWatchedP4Noises * found.noise_dn) {
+        p4_wide_seen.fetch_add(1, std::memory_order_relaxed);
+        add(p4_wide, width_at_rest(found.p4_sigma_px, found.p4_smear_px));
+      }
+    }
     std::string not_opened;  // why, if it could not be: set before its threads start
     std::string_view why;  // set before `received_all`
     bool lost = false;
@@ -465,6 +485,7 @@ void Tracker::Path::find(Side& side) noexcept {
       if (out.found.p1_dim) side.p1_dim.fetch_add(1, std::memory_order_relaxed);
       side.p1_sum.fetch_add(static_cast<std::uint64_t>(std::max(0.0, out.found.p1_height) * 256), std::memory_order_relaxed);
     }
+    side.watch(out.found, out.sample);
     if (options.after_finding) options.after_finding(header);
     if (!side.measured.put(out)) {
       side.too_late.fetch_add(1, std::memory_order_relaxed);
@@ -816,6 +837,10 @@ Tracker::Counts Tracker::counts() const noexcept {
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
     counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;
     counts.eyes[eye].p1_dim = side.p1_dim, counts.eyes[eye].p1_guessed = side.p1_guessed;
+    Tracker::EyeCounts& to = counts.eyes[eye];
+    const auto um = [](const std::atomic<std::int64_t>& sum) { return static_cast<double>(sum.load()) / 256; };
+    to.p1_wide_seen = side.p1_wide_seen, to.p4_wide_seen = side.p4_wide_seen;
+    to.p1_wide_um = um(side.p1_wide), to.p4_wide_um = um(side.p4_wide);
   }
   counts.send = path_->sender->counts();
   counts.new_runs = path_->new_runs;

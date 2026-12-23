@@ -155,5 +155,16 @@ TEST(Watch, says_that_p1_was_guessed_however_seldom) {
   EXPECT_NE(guessed_words(1000, 400)->find("in 40% of its images"), std::string::npos);
 }
 
+TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
+  const Watched usual{0.040, 0.032}, none;
+  EXPECT_FALSE(soft_words(usual, usual, 0.05, 0.06));
+  EXPECT_FALSE(soft_words(usual, {0.0449, 0.0459}, 0.05, 0.06));
+  EXPECT_NE(soft_words(usual, {0.0451, 0.032}, 0.05, 0.06)->find("the bright reflection is 0.045 mm wide and was 0.040 mm"), std::string::npos);
+  EXPECT_NE(soft_words(usual, {0.040, 0.0461}, 0.05, 0.06)->find("the fine one is 0.046 mm"), std::string::npos);
+  EXPECT_FALSE(soft_words(none, usual, 0.05, 0.06));
+  EXPECT_FALSE(soft_words(usual, none, 0.05, 0.06));
+  EXPECT_FALSE(soft_words({0.055, 0.032}, {0.054, 0.032}, 0.05, 0.06)) << "past the limit from the start, and no softer";
+}
+
 }  // namespace
 }  // namespace xeyes

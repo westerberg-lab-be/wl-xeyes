@@ -2,12 +2,13 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <optional>
 #include <string>
 
 /// What the console says of one eye's images before anything is lost by it. **A warning in words and nothing more**: no mark, no
-/// sample and no lamp changes by it, and no event is written, since the files' version 1 has none for it; what each is judged from is in
-/// every row (`docs/contracts/faults.md`).
+/// sample and no lamp changes by it, and no event is written, since the files' version 1 has none for it. Which of them a recording can be
+/// asked for afterwards is in `docs/contracts/faults.md`.
 namespace xeyes {
 
 /// A part of the images, as a person reads it.
@@ -32,6 +33,32 @@ inline std::optional<std::string> guessed_words(double images, double guessed) {
   return "bright reflection was chosen by a guess in " + (guessed < 0.01 * images ? "less than 1%" : percent_of(guessed / images)) +
          " of its images: two spots look alike and the fine reflection does not say which it belongs to. The coarse signal may be off by the "
          "distance between them. Look for a second glint, on a tear or in the optics";
+}
+
+/// How wide an eye's spots are, mm at the eye, on average over some seconds; NaN where too few images tell.
+struct Watched {
+  double p1_wide = std::numeric_limits<double>::quiet_NaN(), p4_wide = p1_wide;
+  bool whole() const { return std::isfinite(p1_wide) && std::isfinite(p4_wide); }
+};
+
+inline std::string mm_of(double mm, int places) {
+  char out[24];
+  std::snprintf(out, sizeof out, "%.*f mm", places, mm);
+  return out;
+}
+
+/// The image softens (weakness A4): P1 or P4 has gone half of the way from the width it had to the one at which it is lost.
+inline constexpr double kSoftPart = 0.5;
+inline std::optional<std::string> soft_words(const Watched& usual, const Watched& now, double p1_widest, double p4_widest) {
+  std::string out;
+  const auto look = [&out](const char* name, double was, double is, double widest) {
+    if (!(is - was >= kSoftPart * (widest - was)) || !(is > was)) return;  // false beside a NaN
+    out += (out.empty() ? "" : ", and ") + std::string(name) + " is " + mm_of(is, 3) + " wide and was " + mm_of(was, 3) + " (it is lost at " + mm_of(widest, 3) + ")";
+  };
+  look("the bright reflection", usual.p1_wide, now.p1_wide, p1_widest);
+  look("the fine one", usual.p4_wide, now.p4_wide, p4_widest);
+  if (out.empty()) return std::nullopt;
+  return "image is getting softer: " + out + ". Look at the focus, and at how far the head is from the camera";
 }
 
 }  // namespace xeyes

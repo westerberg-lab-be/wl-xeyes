@@ -34,6 +34,9 @@ struct Limits {
   double blink_longest_ms = 1000.0;
 };
 
+/// A spot's width with the streak of an eye that turned taken out (`Found::p1_smear_px`), px.
+double width_at_rest(double sigma_px, double smear_px) noexcept;
+
 /// One eye's judge. It keeps what it needs between pictures; give it every picture, in order. The
 /// constructor takes all the memory, and throws `std::invalid_argument` for limits it cannot use.
 class Judge {

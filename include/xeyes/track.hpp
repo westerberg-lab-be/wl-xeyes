@@ -82,6 +82,10 @@ class Tracker {
     std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
     double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)
     std::uint64_t p1_guessed = 0;  ///< those of them where a guess chose it out of two (`Found::p1_guessed`)
+    /// Sums over the images outside blinks, um at the eye, for the watch on focus (src/watch.hpp): how wide P1 and P4 were (at rest),
+    /// each in the images that show it.
+    std::uint64_t p1_wide_seen = 0, p4_wide_seen = 0;
+    double p1_wide_um = 0, p4_wide_um = 0;
     std::uint64_t p1_dim = 0;    ///< those of them where it had no full pixels to be told by (`Found::p1_dim`)
   };
   /// The newest sample. Each number is true by itself; two may be of samples next to each other.
