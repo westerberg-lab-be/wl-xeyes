@@ -28,6 +28,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
 - **blur** (A1): the eye turning at an even speed while the image is exposed, so that P1 is drawn over 0 to 0.12 mm and P4 over
   2.6 times that; in four directions, each image alone. How often each signal is good, and P1's and P4's worst distance from
   where they were at the exposure's middle.
+- **dim** (A2): P1's peak from 120 to 7200 DN, of 255, each image alone; P1 growing dimmer by a tenth from image to image, with
+  P4 and without, and the dimmest at which it was still good; and P1 hidden with P4 in view, where no P1 may be given.
 """
 
 from __future__ import annotations
@@ -302,7 +304,39 @@ def main(argv=None) -> int:
     return 0
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur}
+def _p1_at(cam, eye: Eye, state: State, peak_dn: float) -> np.ndarray:
+    light, truth = simeyes.light(cam, replace(eye, p1_over_p4=0.0), state), simeyes.truth(cam, eye, state)
+    (rows, columns), spot = simeyes.spot(light.shape, *truth.p1, eye.p1_sigma_um / cam.um_per_px)
+    under = light[round(truth.p1[1]), round(truth.p1[0])] * cam.dn_per_e + simeyes.black_dn(cam)
+    light[rows, columns] += (peak_dn - under) / cam.dn_per_e * spot / spot.max()
+    return light
+
+
+def dim(each: int = 40) -> dict:
+    cam, eye, rng = camera(300, 280), Eye(), np.random.default_rng(31)
+    state, results = State(0.0, 0.0, 5.0, 3.6, -4.0), {}
+    truth = simeyes.truth(cam, eye, state)
+    for peak in (120, 140, 160, 200, 255, 300, 400, 700, 7200):
+        light = _p1_at(cam, eye, state, peak)
+        out = judged((simeyes.expose(cam, light, rng) for _ in range(each)), alone=True)
+        off = [math.dist(f.p1, truth.p1) for f, e in out if e.coarse_mark == Mark.GOOD]
+        results[f"peak_{peak}"] = {"images": each, "coarse_good": len(off), "fine_good": sum(e.fine_mark == Mark.GOOD for _, e in out),
+                                   "p1_worst_px": round(max(off, default=0.0), 3)}
+    for snr in (45.0, 0.0):  # P1 dims from image to image, with P4 and without
+        fading = [7200 * 0.9**k for k in range(40)]
+        out = judged(simeyes.expose(cam, _p1_at(cam, eye, replace(state, p4_snr=snr), max(p, 45.0)), rng) for p in fading)
+        results[f"fading_snr{snr:.0f}_dimmest_peak_good"] = round(min(p for p, (_, e) in zip(fading, out, strict=True) if e.coarse_mark == Mark.GOOD))
+    hidden = []  # P1 hidden, P4 in view: just after an image that shows both, and again
+    for k in range(5 * each):
+        s = State(rng.uniform(-10, 10), rng.uniform(-8, 8), rng.uniform(2, 7), 3.6, -4.0, p4_snr=float(rng.choice([12, 45, 90, 180])))
+        one = replace(eye, texture_seed=k % 20)
+        shown = [simeyes.render(cam_all, o, s, rng)[0] for cam_all in (camera(440, 400),) for o in (one, *[replace(one, p1_over_p4=0.0)] * 2)]
+        hidden += [e.coarse_mark == Mark.GOOD for _, e in judged(shown)[1:]]
+    results["p1_hidden_p4_seen"] = {"images": len(hidden), "coarse_good": sum(hidden)}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim}
 
 if __name__ == "__main__":
     sys.exit(main())

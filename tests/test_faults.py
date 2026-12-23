@@ -330,6 +330,33 @@ def lamp_dim(folder: Path) -> None:
     assert [e["value"] for e in events if e["event"] == "lamp_level"] == [40], "asked for once, by a person"
 
 
+def p1_fills_no_pixel(folder: Path) -> None:
+    """P1 no longer saturates and is still measured: said in words, before it is lost, and no event is made of it: version 1 has none."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("unfilled")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "no longer fills the camera's range" in w]
+
+        assert not warned()
+        state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+        dim = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(p1_over_p4=2.0), state), np.random.default_rng(6)).tobytes()
+        hand.images[0] = replace(hand.images[0], pixels=dim)
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection") and "It is still measured there" in words
+        hand.to(hand.at + 20)
+        messages = console.messages()
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+    assert messages[-1].samples[-1].left.fine_mark == messages[-1].samples[-1].left.coarse_mark == Mark.GOOD
+    whole = files.open(folder / "unfilled" / "xeyes" / "1", folder / "storage")
+    assert all(e["event"] for e in whole.events)
+    assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
+
+
 def in_light(one: Record, part: float) -> Record:
     """The same eye, with so much of the light from everything in it."""
     state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
@@ -425,7 +452,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, p1_fills_no_pixel, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 

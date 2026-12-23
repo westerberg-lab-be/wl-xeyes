@@ -11,6 +11,7 @@
 #include "lamp_dim.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
+#include "watch.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/validity.hpp"
@@ -137,6 +138,14 @@ TEST(LampDim, the_console_can_set_the_default_and_both_ends) {
     EXPECT_EQ(lamp_dim_band_refused(most, dim), "") << dim << ": the widest the file is narrowed to is allowed";
     EXPECT_NEAR(most, std::max(0.0, 1 - dim), 1e-12) << dim;
   }
+}
+
+/// What the console says of P1 before it is lost (weakness A2 of the comparison): in a tenth of the images that show it, and in words.
+TEST(Watch, says_that_p1_fills_the_range_no_longer) {
+  EXPECT_FALSE(dim_words(0, 0));
+  EXPECT_FALSE(dim_words(1000, 99));
+  ASSERT_TRUE(dim_words(1000, 100));
+  EXPECT_NE(dim_words(1000, 604)->find("in 60% of the images"), std::string::npos);
 }
 
 }  // namespace

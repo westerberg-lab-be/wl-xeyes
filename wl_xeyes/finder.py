@@ -96,6 +96,8 @@ class Found:
     #: `validity` only: the files have no column for it (format version 1 is frozen). A width above is the streak's too.
     p1_smear_px: float = 0.0
     p4_smear_px: float = 0.0
+    #: P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was (weakness A2). For the console.
+    p1_dim: bool = False
 
 
 def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None) -> Found:
@@ -116,7 +118,8 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         if pupil is None:
             continue
         jumped = near and math.dist((pupil.x, pupil.y), last) > look.px(PUPIL_NEAR_MM)
-        if not jumped and look.full_spots((pupil.x, pupil.y)):
+        # Where the last P1 was dim, this one need not have full pixels either.
+        if not jumped and (look.full_spots((pupil.x, pupil.y)) or (near and previous.p1_dim)):
             taken = (rough, levels, pupil, rays_used)
             break
         taken = taken or (rough, levels, pupil, rays_used)
@@ -131,17 +134,26 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             rays_used=rays_used, lid_upper_mm=upper, lid_lower_mm=lower,
         )
     middle = rough if pupil is None else (pupil.x, pupil.y)
-    spots = []
-    for at, long in look.full_spots(middle):
+    spots, full = [], look.full_spots(middle)
+    for at, long in full:
         p1 = look.fit_p1(at, levels.noise)
         if long and p1 is not None and p1.smear == (0.0, 0.0):
             continue
         if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
             spots.append((p1, look.p4(p1, pupil, previous, levels)))
+    dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
+    if dim:
+        for at in look.dim_spots(middle, levels):
+            p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
+            if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.on_a_lid(p1, pupil, levels)):
+                continue
+            p4 = look.p4(p1, pupil, previous, levels)
+            if _dim_is_p1(p1, p4, middle, previous, look, levels):
+                spots.append((p1, p4))
     chosen = _choose(spots, middle, previous, levels.noise)
     if chosen is not None:
         p1, p4 = chosen
-        seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear))
+        seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
             seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear))
     return Found(**seen)
@@ -236,12 +248,34 @@ SMEAR_P4_OVER_P1, SMEAR_ASIDE = 2.5, 0.5
 SMEAR_P4_RATIO, SMEAR_SURE_MM = (2.1, 3.5), 0.05
 #: Neither spot is called a streak below this length: it is then as well fitted at rest.
 SMEAR_LEAST_MM = 0.02
+#: A P1 without a full patch: patches of at least this many pixels are looked at, a spot is no narrower than this (the least any image
+#: of the lamp can be: validity's `p4_narrowest_mm`), and without a P4 of its own it lies this near where P1 last was from the pupil's
+#: center (validity's `speed_mm_per_ms` for a millisecond) and keeps this part of its brightness.
+DIM_PIXELS, DIM_NARROWEST_MM, DIM_NEAR_MM, DIM_KEEPS = 3, 0.015, 0.12, 0.5
 #: A P4 at least this bright tells which of two spots is P1.
 P4_SEEN_NOISES = 6.0
 #: P4 is looked for this far inside the pupil's edge, and this far from P1.
 P4_INSIDE_MM, P4_CLEAR_OF_P1_MM = 0.09, 0.20
 #: P1 must move at least this much (SD) against the pupil, in every direction, to learn P4's place from.
 LEARN_SPREAD_MM = 0.05
+
+
+def _patches(where: np.ndarray) -> Iterator[list[tuple[int, int]]]:
+    """The patches of touching pixels, corners too, in reading order, each as (row, column)s."""
+    left = {(int(y), int(x)) for y, x in np.argwhere(where)}
+    for first in sorted(left):
+        if first not in left:
+            continue
+        left.remove(first)
+        patch, at = [first], 0
+        while at < len(patch):
+            y, x = patch[at]
+            at += 1
+            for beside in ((y + i, x + k) for i in (-1, 0, 1) for k in (-1, 0, 1)):
+                if beside in left:
+                    left.remove(beside)
+                    patch.append(beside)
+        yield patch
 
 
 def round_half_up(value: float) -> int:
@@ -404,6 +438,19 @@ def _choose(spots, middle, previous: Found | None, noise: float):
     x = middle[0] + previous.p1[0] - previous.pupil[0]
     y = middle[1] + previous.p1[1] - previous.pupil[1]
     return min(spots, key=lambda spot: (spot[0].x - x) ** 2 + (spot[0].y - y) ** 2)
+
+
+def _dim_is_p1(p1: _Spot, p4: _Spot | None, middle, previous: Found | None, look: _Look, levels: _Levels) -> bool:
+    """Whether a spot without P1's full pixels is P1 all the same. It must not be P4 with P1 hidden: so it has a P4 of its own where one
+    should be, dimmer than itself; or it is where P1 last was, from the pupil's center, and not much dimmer than that was."""
+    if (p4 is not None and P4_SEEN_NOISES * levels.noise <= p4.height < p1.height and p4.sigma >= look.px(DIM_NARROWEST_MM)):
+        return True
+    if previous is None or not (math.isfinite(previous.p1[0]) and math.isfinite(previous.pupil[0])):
+        return False
+    x, y = (middle[k] + previous.p1[k] - previous.pupil[k] for k in (0, 1))
+    # A P1 with full pixels has a height no pixel measured, so it is only known to have been that bright.
+    was = min(previous.p1_height, look.s.full_dn - levels.inside)
+    return math.hypot(p1.x - x, p1.y - y) <= look.px(DIM_NEAR_MM) and p1.height >= DIM_KEEPS * was
 
 
 # ------------------------------------------------------------------------------------- the picture
@@ -720,21 +767,9 @@ class _Look:
         y0, y1 = max(math.ceil(middle[1] - reach), 0), min(math.floor(middle[1] + reach), self.high - 1)
         if x0 > x1 or y0 > y1:
             return []
-        full = {(int(y), int(x)) for y, x in np.argwhere(self.image[y0 : y1 + 1, x0 : x1 + 1] >= self.s.full_dn)}
         spots = []
         smallest, largest = (self.px(mm) for mm in self.s.p1_full_mm)
-        for first in sorted(full):
-            if first not in full:
-                continue
-            full.remove(first)
-            patch, at = [first], 0
-            while at < len(patch):
-                y, x = patch[at]
-                at += 1
-                for beside in ((y + i, x + k) for i in (-1, 0, 1) for k in (-1, 0, 1)):
-                    if beside in full:
-                        full.remove(beside)
-                        patch.append(beside)
+        for patch in _patches(self.image[y0 : y1 + 1, x0 : x1 + 1] >= self.s.full_dn):
             rows, columns = [y for y, _ in patch], [x for _, x in patch]
             long, short = sorted((max(rows) - min(rows) + 1, max(columns) - min(columns) + 1), reverse=True)
             across = math.sqrt(4 * len(patch) / math.pi)
@@ -747,6 +782,32 @@ class _Look:
             if len(spots) == SPOTS:
                 break
         return spots
+
+    def dim_spots(self, middle: tuple[float, float], levels: _Levels) -> list[tuple[float, float]]:
+        """The middles of the small round patches, brightest first found kept, that stand out from the eye's own light by more than
+        its contrast, within P1's reach: where a P1 without full pixels may be."""
+        reach = self.px(self.s.p1_reach_mm)
+        x0, x1 = max(math.ceil(middle[0] - reach), 0), min(math.floor(middle[0] + reach), self.wide - 1)
+        y0, y1 = max(math.ceil(middle[1] - reach), 0), min(math.floor(middle[1] + reach), self.high - 1)
+        if x0 > x1 or y0 > y1:
+            return []
+        kept: list[tuple[int, tuple[float, float]]] = []
+        for patch in _patches(self.image[y0 : y1 + 1, x0 : x1 + 1] >= levels.bright):
+            rows, columns = [y for y, _ in patch], [x for _, x in patch]
+            long, short = sorted((max(rows) - min(rows) + 1, max(columns) - min(columns) + 1), reverse=True)
+            at = (x0 + sum(columns) / len(patch), y0 + sum(rows) / len(patch))
+            if len(patch) < DIM_PIXELS or math.sqrt(4 * len(patch) / math.pi) > self.px(self.s.p1_full_mm[1]) or long > 1.4 * short + 1:
+                continue
+            if math.hypot(at[0] - middle[0], at[1] - middle[1]) > reach:
+                continue
+            top = max(int(self.image[y0 + y, x0 + x]) for y, x in patch)
+            if len(kept) < SPOTS:
+                kept.append((top, at))
+                continue
+            least = min(range(SPOTS), key=lambda k: kept[k][0])
+            if top > kept[least][0]:
+                kept[least] = (top, at)
+        return [at for _, at in kept]
 
     def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels) -> _Spot | None:
         """The brightest spot near where P4 should be, fitted. Without a pupil, P4 should be as far from

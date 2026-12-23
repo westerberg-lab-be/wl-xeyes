@@ -128,7 +128,7 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             p1_sigma_px=v["p1_sigma_px"], p1_misfit=v["p1_misfit"], p4=(v["p4_x"], v["p4_y"]),
             p4_height=v["p4_height"], p4_sigma_px=v["p4_sigma_px"], p4_misfit=v["p4_misfit"], noise_dn=v["noise_dn"],
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
-            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"],
+            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p1_dim=v["p1_dim"] == 1,
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),
@@ -144,6 +144,15 @@ def smeared(cam, eye, state, over_deg, parts=25):
         t = (k + 0.5) / parts - 0.5
         out = out + simeyes.light(cam, eye, replace(state, az_deg=state.az_deg + t * over_deg[0], el_deg=state.el_deg + t * over_deg[1]))
     return out / parts
+
+
+def p1_at_peak(cam, eye, state, peak_dn: float):
+    """The light of an eye whose P1 is this bright at its middle, dark level and all, and not as bright as the lamp should make it."""
+    light, truth = simeyes.light(cam, replace(eye, p1_over_p4=0.0), state), simeyes.truth(cam, eye, state)
+    (rows, columns), spot = simeyes.spot(light.shape, *truth.p1, eye.p1_sigma_um / cam.um_per_px)
+    under = light[round(truth.p1[1]), round(truth.p1[0])] * cam.dn_per_e + simeyes.black_dn(cam)
+    light[rows, columns] += (peak_dn - under) / cam.dn_per_e * spot / spot.max()
+    return light
 
 
 def cpp_defaults() -> dict:

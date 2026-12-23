@@ -23,6 +23,7 @@
 #include "control_socket.hpp"
 #include "kept.hpp"
 #include "lamp_dim.hpp"
+#include "watch.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
@@ -348,7 +349,8 @@ struct Control::Work {
     }
   }
 
-  /// One thing that is wrong: its name in the files, whose it is, and words for a person.
+  /// One thing that is wrong: its name in the files, whose it is, and words for a person. Without a name it is on the console only: the
+  /// rows have what it was judged from.
   struct Wrong {
     std::string_view event;
     Eye eye;
@@ -386,6 +388,9 @@ struct Control::Work {
       } else if (dim_said[k] && now.eyes[k].images == then.eyes[k].images && !gone(k)) {  // no image to judge by, as after a restart: it holds
         out.push_back({"lamp_dim", side, eye + "'s bright reflection was dim at its last images, and none has come since: the lamp is still taken to be dim. Nothing here turns it up"});
       }
+      const Tracker::EyeCounts &from = then.eyes[k], &to = now.eyes[k];
+      if (const auto words = dim_words(static_cast<double>(to.p1_seen - from.p1_seen), static_cast<double>(to.p1_dim - from.p1_dim)))
+        out.push_back({"", side, eye + "'s " + *words});
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
     }
@@ -403,10 +408,10 @@ struct Control::Work {
     };
     Recorder& to = *recording->recorder;
     for (const Wrong& one : told) {
-      if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
+      if (!one.event.empty() && !in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
     }
     for (const Wrong& one : now) {
-      if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
+      if (!one.event.empty() && !in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
     }
     told = now;
   }

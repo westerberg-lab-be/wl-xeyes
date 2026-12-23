@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, sizes, smeared
+from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, p1_at_peak, sizes, smeared
 
 from wl_xeyes import finder, simeyes
 from wl_xeyes.finder import Found, Settings
@@ -442,6 +442,59 @@ def test_a_long_bright_patch_that_is_no_streak_is_not_p1(engine):
     found, judged = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine, alone=True)
     assert all(j.coarse_mark == Mark.P1_LOST for j in judged)
     assert not any(math.isfinite(f.p1[0]) for f in found)
+
+
+OPEN = State(0.5, 0.2, 5.0, 3.6, -4.0)
+
+
+@both
+@pytest.mark.parametrize("peak", [140, 200, 255, 400])
+def test_a_p1_that_fills_no_pixel_is_found_beside_its_p4(engine, peak):
+    """Weakness A2: a P1 with less than a patch of full pixels was no candidate at all."""
+    cam, rng, truth = camera(300, 280), np.random.default_rng(14), simeyes.truth(camera(300, 280), EYE, OPEN)
+    found, judged = look([simeyes.expose(cam, p1_at_peak(cam, EYE, OPEN, peak), rng) for _ in range(6)], engine, alone=True)
+    assert all(j.fine_mark == j.coarse_mark == Mark.GOOD for j in judged)
+    assert max(math.dist(f.p1, truth.p1) for f in found) < 0.15 and all(f.p1_dim or peak == 400 for f in found)
+
+
+@both
+def test_a_p1_that_grows_dim_is_followed_without_p4_and_given_up_only_when_it_is_nearly_gone(engine):
+    cam, rng, still = camera(300, 280), np.random.default_rng(15), replace(OPEN, p4_snr=0.0)
+    peaks = [7000, 1500, 500, 250, 200, 160, 145, 105, 105, 200]
+    _, judged = look([simeyes.expose(cam, p1_at_peak(cam, EYE, still, peak), rng) for peak in peaks], engine)
+    assert [j.coarse_mark for j in judged] == [Mark.GOOD] * 7 + [Mark.P1_LOST] * 3  # and once lost, no spot alone is taken for it
+    _, judged = look([simeyes.expose(cam, p1_at_peak(cam, EYE, still, peak), rng) for peak in (7000, 145)], engine)
+    assert [j.coarse_mark for j in judged] == [Mark.GOOD, Mark.P1_LOST], "all but gone at once: something else, for all that is known"
+
+
+@both
+def test_a_dim_p1_s_pupil_is_kept_beside_a_dark_place_with_a_full_glint(engine):
+    """XY-091's near look stops at the pupil it finds only where P1 is with it, which a dim P1 is too."""
+    cam, rng, pictures = camera(440, 400), np.random.default_rng(17), []
+    light, truth = p1_at_peak(cam, EYE, OPEN, 200), simeyes.truth(cam, EYE, OPEN)
+    down, across = np.mgrid[0 : cam.height_px, 0 : cam.width_px]
+    beside = light.copy()
+    at = truth.pupil[0] - 150, truth.pupil[1]
+    beside[(across - at[0]) ** 2 + (down - at[1]) ** 2 < 50**2] = EYE.pupil_level_e
+    (rows, columns), spot = simeyes.spot(light.shape, *at, 40 / UM)
+    beside[rows, columns] += 7000 / cam.dn_per_e * spot / spot.max()
+    pictures = [simeyes.expose(cam, one, rng) for one in (light, beside, beside, beside)]
+    found, _ = look(pictures, engine)
+    assert all(math.dist(f.pupil, truth.pupil) < 1 and math.dist(f.p1, truth.p1) < 0.2 for f in found)
+
+
+@both
+@sizes
+def test_p4_is_never_taken_for_a_p1_that_is_hidden(engine, full):
+    """Not alone, and not just after P1 was seen."""
+    cam, rng, pictures = camera(440, 400), np.random.default_rng(16), []
+    for k in range(count(engine, full, 500, 60, 12)):
+        state = State(rng.uniform(-10, 10), rng.uniform(-8, 8), rng.uniform(2, 7), 3.6, -4.0, p4_snr=float(rng.choice([12, 45, 90, 180])))
+        eye = replace(EYE, texture_seed=k % 20)
+        pictures += [simeyes.render(cam, eye, state, rng)[0]]
+        pictures += [simeyes.render(cam, replace(eye, p1_over_p4=0.0), state, rng)[0] for _ in range(2)]
+    _, judged = look(pictures, engine)
+    assert all(j.coarse_mark != Mark.GOOD for k, j in enumerate(judged) if k % 3)
 
 
 @both

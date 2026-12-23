@@ -53,6 +53,8 @@ struct Found {
   /// only: the files have no column for it. A width above is the streak's too.
   double p1_smear_px = 0;
   double p4_smear_px = 0;
+  /// P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was. For the console.
+  bool p1_dim = false;
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few

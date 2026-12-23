@@ -136,3 +136,21 @@ taken while the eye moved: that needs a value the frozen live signal does not ha
 **The finder's time**, 342bdf2 against A1's build in turns, as above, on the same Mac under heavy other work (load 76 and 68):
 middle 0.607 and 0.523 ms before, 0.636 and 0.529 ms after; 99% 0.873 and 0.747 before, 1.026 and 0.833 after; the longest 0.978
 and 0.829 before, 1.606 and 1.374 after. So the middle costs 1 to 5% more, and the few images that hold a streak about 0.5 ms more.
+
+## Weakness A2, a P1 that fills no pixel
+
+P1's peak set from 120 DN up, of 255; the pupil is at about 41 DN and the iris at 78 (`dim`). 40 images each, each seen alone.
+
+| P1's peak, P4 in view | Both signals good, before | After | P1's worst error, after |
+|---|---|---|---|
+| 120 DN | 0 of 40 | 0 of 40 | |
+| 140 | **0** | **40** | 0.07 px |
+| 200 | **0** | **40** | 0.05 px |
+| 255 | **0** | **40** | 0.04 px |
+| 400 (1.6 × full) | **4** | **40** | 0.03 px |
+| 700 and 7200 | 40 | 40 | 0.03 px |
+
+P1 growing dimmer by a tenth from image to image was good down to a peak of 465 DN before (419 without P4), and is down to 131 DN
+after, with P4 or without. With P1 hidden and P4 in view, no image of 400 gives a P1, before or after, half of them just after an
+image that shows both. A P1 this dim with neither a P4 nor an image before it to tell it by stays lost: nothing in the image says
+that it is not P4. The other end, a core over 0.45 mm, needs a P1 of 0.05 mm width 25 000 times brighter than full and so did not come up.

@@ -32,6 +32,9 @@ constexpr double kLidStep = 0.35, kLidOnPupilMm = 0.10;
 constexpr std::array kIrisMm{0.12, 0.30, 0.15};
 constexpr double kLidClearMm = 0.20, kBesideSpotMm = 0.45;
 constexpr std::size_t kSpots = 8;
+// A P1 without a full patch (wl_xeyes/finder.py has why).
+constexpr std::size_t kDimPixels = 3;
+constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5;
 constexpr double kP4SeenNoises = 6.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20;
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
@@ -341,6 +344,7 @@ struct Finder::Work {
   std::vector<std::int32_t> patch;
   std::array<Point, kSpots> spots{};
   std::array<bool, kSpots> spot_long{};  // longer than round
+  std::array<int, kSpots> spot_top{};    // a dim one's brightest pixel
   std::size_t spot_count = 0;
 
   Work(const Settings& settings, int width, int height, float um_per_px)
@@ -813,7 +817,13 @@ struct Finder::Work {
 
   // ---------------------------------------------------------------------------- 4. and 5. the reflections
 
-  void full_spots(Point middle) {
+  void full_spots(Point middle) { find_spots(middle, s.full_dn, false); }
+
+  /// The small round patches, the brightest of them, that stand out from the eye's own light by more than its contrast: where a P1
+  /// without full pixels may be.
+  void dim_spots(Point middle, const Levels& levels) { find_spots(middle, levels.bright(), true); }
+
+  void find_spots(Point middle, double from_dn, bool dim) {
     spot_count = 0;
     const double reach = px(s.p1_reach_mm);
     const int x0 = static_cast<int>(std::max(std::ceil(middle[0] - reach), 0.0));
@@ -827,16 +837,16 @@ struct Finder::Work {
     for (int y = y0; y <= y1; ++y) {
       const std::uint8_t* in = image + static_cast<std::size_t>(y) * wide + x0;
       std::uint8_t* out = full.data() + static_cast<std::size_t>(y - y0 + 1) * w + 1;
-      for (int x = 0; x <= x1 - x0; ++x) out[x] = in[x] >= s.full_dn;
+      for (int x = 0; x <= x1 - x0; ++x) out[x] = in[x] >= from_dn;
     }
-    const double smallest = px(s.p1_full_mm[0]), largest = px(s.p1_full_mm[1]);
+    const double smallest = dim ? 0 : px(s.p1_full_mm[0]), largest = px(s.p1_full_mm[1]);
     for (int y = 1; y < h - 1; ++y) {
       const std::uint8_t* row = full.data() + static_cast<std::size_t>(y) * w;
       for (const void* hit = std::memchr(row, 1, static_cast<std::size_t>(w)); hit;) {
         const int first = static_cast<int>(static_cast<const std::uint8_t*>(hit) - full.data());
         if (take_patch(first, w, Point{static_cast<double>(x0 - 1), static_cast<double>(y0 - 1)}, middle, reach,
-                       smallest, largest) &&
-            spot_count == kSpots)
+                       smallest, largest, dim) &&
+            spot_count == kSpots && !dim)
           return;
         hit = std::memchr(full.data() + first, 1, static_cast<std::size_t>(y + 1) * w - first);
       }
@@ -844,7 +854,7 @@ struct Finder::Work {
   }
 
   /// Removes the patch of full pixels that holds `first`, and keeps its middle if it can be P1.
-  bool take_patch(int first, int w, Point corner_at, Point middle, double reach, double smallest, double largest) {
+  bool take_patch(int first, int w, Point corner_at, Point middle, double reach, double smallest, double largest, bool dim) {
     std::size_t count = 0;
     patch[count++] = first;
     full[first] = 0;
@@ -865,11 +875,34 @@ struct Finder::Work {
     const Point at_px{corner_at[0] + sum_x / n, corner_at[1] + sum_y / n};
     if (!(smallest <= across && across <= largest)) return false;
     const double round = 1.4 * std::min(one, other) + 1;
-    if (std::max(one, other) > round + px(kSmearP1Mm)) return false;
+    if (dim ? count < kDimPixels || std::max(one, other) > round : std::max(one, other) > round + px(kSmearP1Mm)) return false;
     if (std::hypot(at_px[0] - middle[0], at_px[1] - middle[1]) > reach) return false;
+    if (dim) {
+      int top = 0;
+      const int x0 = static_cast<int>(corner_at[0]), y0 = static_cast<int>(corner_at[1]);
+      for (std::size_t k = 0; k < count; ++k) top = std::max<int>(top, at(y0 + patch[k] / w, x0 + patch[k] % w));
+      std::size_t to = spot_count;
+      if (spot_count == kSpots) {
+        to = static_cast<std::size_t>(std::min_element(spot_top.begin(), spot_top.end()) - spot_top.begin());
+        if (top <= spot_top[to]) return false;
+      } else {
+        ++spot_count;
+      }
+      spots[to] = at_px, spot_top[to] = top;
+      return true;
+    }
     spot_long[spot_count] = std::max(one, other) > round;  // P1 only as a streak
     spots[spot_count++] = at_px;
     return true;
+  }
+
+  /// Whether a spot without P1's full pixels is P1 all the same, and not P4 with P1 hidden (wl_xeyes/finder.py, `_dim_is_p1`).
+  bool dim_is_p1(const Spot& p1, const std::optional<Spot>& p4, Point middle, const Levels& levels) const {
+    if (p4 && kP4SeenNoises * levels.noise <= p4->height && p4->height < p1.height && p4->sigma >= px(kDimNarrowestMm)) return true;
+    if (!std::isfinite(last.p1[0]) || !std::isfinite(last.pupil[0])) return false;
+    const double x = middle[0] + last.p1[0] - last.pupil[0], y = middle[1] + last.p1[1] - last.pupil[1];
+    const double was = std::min(last.p1_height, s.full_dn - levels.inside);
+    return std::hypot(p1.x - x, p1.y - y) <= px(kDimNearMm) && p1.height >= kDimKeeps * was;
   }
 
   std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels) {
@@ -1259,7 +1292,8 @@ struct Finder::Work {
       full_spots({here->first.x, here->first.y});
       // The near look began at the rim of a pupil that jumped so far, and may have traced it badly.
       const bool jumped = is_near && std::hypot(here->first.x - last.pupil[0], here->first.y - last.pupil[1]) > px(kPupilNearMm);
-      const bool taken = spot_count > 0 && !jumped;
+      // Where the last P1 was dim, this one need not have full pixels either.
+      const bool taken = !jumped && (spot_count > 0 || (is_near && last.p1_dim));
       if (taken || !fitted) rough = at, levels = around, fitted = here;
       return taken;
     });
@@ -1292,6 +1326,18 @@ struct Finder::Work {
       pairs[count] = {*p1, p4(*p1, edge_of, levels)};
       any_p4 |= has_p4(pairs[count++]);
     }
+    const bool dim = spot_count == 0;  // and only then: a full patch that is not P1 may be the lid's, over P1
+    if (dim) {
+      dim_spots(middle, levels);
+      for (std::size_t k = 0; k < spot_count; ++k) {
+        const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
+        if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
+        const auto its_p4 = p4(*p1, edge_of, levels);
+        if (!dim_is_p1(*p1, its_p4, middle, levels)) continue;
+        pairs[count] = {*p1, its_p4};
+        any_p4 |= has_p4(pairs[count++]);
+      }
+    }
     const Pair* chosen = nullptr;
     const bool know = std::isfinite(last.p1[0]) && std::isfinite(last.pupil[0]);
     const double x = middle[0] + last.p1[0] - last.pupil[0], y = middle[1] + last.p1[1] - last.pupil[1];
@@ -1307,7 +1353,7 @@ struct Finder::Work {
     if (!chosen || (likely > 1 && !know)) return out;
     const Spot& p1 = chosen->p1;
     out.p1 = {p1.x, p1.y}, out.p1_height = p1.height, out.p1_sigma_px = p1.sigma, out.p1_misfit = p1.misfit;
-    out.p1_smear_px = p1.length();
+    out.p1_smear_px = p1.length(), out.p1_dim = dim;
     if (const auto& found = chosen->p4) {
       out.p4 = {found->x, found->y};
       out.p4_height = found->height, out.p4_sigma_px = found->sigma, out.p4_misfit = found->misfit;
