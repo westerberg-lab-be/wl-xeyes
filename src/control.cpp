@@ -140,7 +140,7 @@ struct Control::Work {
     all["owed_warn"] = owed_warn;
     all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
     all["watched_usual"] = Json::array();
-    for (const Watched& one : watched_usual) all["watched_usual"].push_back({rounded(one.p1_wide, 6), rounded(one.p4_wide, 6)});
+    for (const Watched& one : watched_usual) all["watched_usual"].push_back({rounded(one.p1_wide, 6), rounded(one.p4_wide, 6), rounded(one.x, 6), rounded(one.y, 6)});
     const bool open = recording && recording->stage == Recording::Stage::open;
     if (open || owed) {
       const Places& places = open ? recording->places : owed->places;
@@ -187,8 +187,8 @@ struct Control::Work {
       if (const auto all = before.find("watched_usual"); all != before.end()) {  // of the session's start, not of the restart's
         for (std::size_t k = 0; k < 2; ++k) {
           const Json& one = all->at(k);
-          if (std::all_of(one.begin(), one.end(), [](const Json& v) { return v.is_number(); }) && one.size() == 2)
-            watched_usual[k] = {one[0].get<double>(), one[1].get<double>()};
+          if (std::all_of(one.begin(), one.end(), [](const Json& v) { return v.is_number(); }) && one.size() == 4)
+            watched_usual[k] = {one[0].get<double>(), one[1].get<double>(), one[2].get<double>(), one[3].get<double>()};
         }
       }
       // Whether the lamp's warning was on, with the brightness it is judged against: a restart does not end it (XY-072).
@@ -349,16 +349,18 @@ struct Control::Work {
   double p1_part(const Tracker::Counts& from, const Tracker::Counts& to, std::size_t eye) const {
     return p1_between(from.eyes[eye], to.eyes[eye]) / p1_usual[eye];
   }
-  /// How wide its spots were between two moments, on average.
+  /// How wide its spots were and where the eye was between two moments, on average.
   static Watched watched_between(const Tracker::EyeCounts& from, const Tracker::EyeCounts& to) {
     const auto images = static_cast<double>(to.images - from.images);
     const auto mean_mm = [images](std::uint64_t seen, double um) {
       return seen > 0 && static_cast<double>(seen) >= kSeenEnough * images ? um / static_cast<double>(seen) / 1000 : kNotFound;
     };
+    const std::uint64_t placed = to.place_seen - from.place_seen;
     return {mean_mm(to.p1_wide_seen - from.p1_wide_seen, to.p1_wide_um - from.p1_wide_um),
-            mean_mm(to.p4_wide_seen - from.p4_wide_seen, to.p4_wide_um - from.p4_wide_um)};
+            mean_mm(to.p4_wide_seen - from.p4_wide_seen, to.p4_wide_um - from.p4_wide_um),
+            mean_mm(placed, to.place_x_um - from.place_x_um), mean_mm(placed, to.place_y_um - from.place_y_um)};
   }
-  /// What the watch on focus compares with begins anew: a session began, or something was moved.
+  /// What the watch on focus and on the head compares with begins anew: a session began, or something was moved.
   void watch_anew() { watched_usual = {}, watched_from_ns = real_clock().now(); }
   void learn_the_usual_look() {
     if (past.size() < 2 || past.front().at_ns < watched_from_ns || past.back().at_ns - past.front().at_ns < std::llround((parts.window_s - 1) * 1e9)) return;
@@ -422,7 +424,10 @@ struct Control::Work {
       if (const auto words = guessed_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_guessed - from.p1_guessed)))
         out.push_back({"", side, eye + "'s " + *words});
       const Watched looks = watched_between(from, to);
+      const CameraFacts& camera = setup.eyes[k].camera;
       if (const auto words = soft_words(watched_usual[k], looks, setup.eyes[k].judge.p1_widest_mm, setup.eyes[k].judge.p4_widest_mm))
+        out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = slid_words(watched_usual[k], looks, camera.width * camera.um_per_px / 1000, camera.height * camera.um_per_px / 1000))
         out.push_back({"", side, eye + "'s " + *words});
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);

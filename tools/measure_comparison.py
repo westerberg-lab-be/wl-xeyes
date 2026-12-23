@@ -36,6 +36,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   many of 40 images give a good fine signal, and how far it is from the first peak's. 0 widths is an ordinary P4.
 - **focus** (A4): the same eye with more and more blur: how wide P1 and P4 are, how many images are good, and whether the console's rule
   (src/watch.hpp) warns.
+- **slide** (A5): how far the eye's place in the image, with gaze taken out as `src/track.cpp` does, is from where it was, for an eye that
+  looks 10 degrees each way, that slides, and that does both.
 """
 
 from __future__ import annotations
@@ -404,7 +406,25 @@ def focus(images: int = 100) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus}
+def slide(images: int = 20) -> dict:
+    cam, results = camera(500, 400), {}
+    eye = Eye()
+
+    def place(az: float, el: float, across_mm: float) -> tuple[np.ndarray, int]:
+        rng = np.random.default_rng(51)
+        light = np.roll(simeyes.light(cam, eye, State(az, el, 5.0, 4.6, -5.0)), round(across_mm * 1000 / UM), 1)
+        out = [f for f, e in judged((simeyes.expose(cam, light, rng) for _ in range(images)), 500.0) if e.coarse_mark == Mark.GOOD]
+        return np.mean([np.array(f.p1) + 1.02 * np.subtract(f.p1, f.pupil) for f in out], 0) * UM / 1000, len(out)
+
+    home, _ = place(0.0, 0.0, 0.0)
+    for name, (az, el, across) in {"looks_10_right": (10, 0, 0), "looks_10_left": (-10, 0, 0), "looks_10_up": (0, 10, 0), "looks_10_down": (0, -10, 0),
+                                   "slid_0.5mm": (0, 0, 0.51), "slid_1mm": (0, 0, 1.02), "slid_3mm": (0, 0, 3.0), "slid_1mm_looks_10_right": (10, 0, 1.02)}.items():
+        at, good = place(az, el, across)
+        results[name] = {"images": images, "good": good, "moved_mm": [round(float(v), 3) for v in at - home]}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus, "slide": slide}
 
 if __name__ == "__main__":
     sys.exit(main())

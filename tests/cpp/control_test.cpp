@@ -156,14 +156,24 @@ TEST(Watch, says_that_p1_was_guessed_however_seldom) {
 }
 
 TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
-  const Watched usual{0.040, 0.032}, none;
+  const Watched usual{0.040, 0.032, 6, 5}, none;
   EXPECT_FALSE(soft_words(usual, usual, 0.05, 0.06));
-  EXPECT_FALSE(soft_words(usual, {0.0449, 0.0459}, 0.05, 0.06));
-  EXPECT_NE(soft_words(usual, {0.0451, 0.032}, 0.05, 0.06)->find("the bright reflection is 0.045 mm wide and was 0.040 mm"), std::string::npos);
-  EXPECT_NE(soft_words(usual, {0.040, 0.0461}, 0.05, 0.06)->find("the fine one is 0.046 mm"), std::string::npos);
+  EXPECT_FALSE(soft_words(usual, {0.0449, 0.0459, 6, 5}, 0.05, 0.06));
+  EXPECT_NE(soft_words(usual, {0.0451, 0.032, 6, 5}, 0.05, 0.06)->find("the bright reflection is 0.045 mm wide and was 0.040 mm"), std::string::npos);
+  EXPECT_NE(soft_words(usual, {0.040, 0.0461, 6, 5}, 0.05, 0.06)->find("the fine one is 0.046 mm"), std::string::npos);
   EXPECT_FALSE(soft_words(none, usual, 0.05, 0.06));
   EXPECT_FALSE(soft_words(usual, none, 0.05, 0.06));
-  EXPECT_FALSE(soft_words({0.055, 0.032}, {0.054, 0.032}, 0.05, 0.06)) << "past the limit from the start, and no softer";
+  EXPECT_FALSE(soft_words({0.055, 0.032, 6, 5}, {0.054, 0.032, 6, 5}, 0.05, 0.06)) << "past the limit from the start, and no softer";
+}
+
+TEST(Watch, says_how_far_and_which_way_the_eye_has_moved_in_the_image) {
+  const Watched usual{0.040, 0.032, 6, 5}, none;
+  EXPECT_FALSE(slid_words(usual, {0.040, 0.032, 6.3, 5.3}, 12, 10));
+  const auto said = slid_words(usual, {0.040, 0.032, 5.4, 5.8}, 12, 10);
+  ASSERT_TRUE(said);
+  EXPECT_NE(said->find("moved by 1.0 mm (0.6 mm left, 0.8 mm down), and is 4.2 mm from the image's edge"), std::string::npos) << *said;
+  EXPECT_FALSE(slid_words(none, usual, 12, 10));
+  EXPECT_FALSE(slid_words(usual, none, 12, 10));
 }
 
 }  // namespace

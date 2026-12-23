@@ -357,15 +357,16 @@ def p1_fills_no_pixel(folder: Path) -> None:
     assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
 
 
-def another_eye(az_deg: float = 0.0, **changed) -> bytes:
-    """The usual image of an eye that looks elsewhere or is otherwise made."""
+def another_eye(az_deg: float = 0.0, down_px: int = 0, **changed) -> bytes:
+    """The usual image of an eye that looks elsewhere, is otherwise made, or lies so many pixels lower in the image."""
     state = simeyes.State(az_deg, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
-    return simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(**changed), state), np.random.default_rng(8)).tobytes()
+    image = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(**changed), state), np.random.default_rng(8))
+    return np.roll(image, down_px, 0).tobytes()
 
 
-def the_image_softens(folder: Path) -> None:
-    """Weakness A4: it is said in words while both signals are still good, and held across a restart, with what the session
-    began with. No event is made of it: version 1 has none."""
+def the_image_softens_and_the_head_slips(folder: Path) -> None:
+    """Weaknesses A4 and A5: each is said in words while both signals are still good, and held across a restart, with what the session
+    began with. No event is made of either: version 1 has none."""
     with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
         hand.connect()
         console.opened("softer")
@@ -373,7 +374,7 @@ def the_image_softens(folder: Path) -> None:
 
         def warned() -> str:
             hand.to(hand.at + 20)
-            return " | ".join(w for w in console.state()["warnings"] if "getting softer" in w)
+            return " | ".join(w for w in console.state()["warnings"] if "getting softer" in w or "place in the image" in w)
 
         def goes_on(seconds: float) -> list[str]:
             until, out = time.monotonic() + seconds, []
@@ -387,6 +388,8 @@ def the_image_softens(folder: Path) -> None:
         hand.images[0] = replace(usual, pixels=another_eye(p1_sigma_um=46.0, p4_sigma_um=39.0))
         words = wait_for(warned)
         assert words.startswith("the left eye's image is getting softer: the bright reflection is 0.04"), words
+        hand.images[0] = replace(usual, pixels=another_eye(down_px=20))
+        wait_for(lambda: "0.6 mm down" in (w := warned()) and "softer" not in w)
         good = console.messages()[-1].samples[-1].left
         before = process(console)
         os.kill(before, signal.SIGKILL)
@@ -395,7 +398,7 @@ def the_image_softens(folder: Path) -> None:
         hand.connect()
         hand.to(hand.at + 50)
         back(console)
-        assert "softer" in wait_for(warned)
+        assert "0.6 mm down" in wait_for(warned)
         hand.images[0] = usual
         wait_for(lambda: not warned())
         console.do("close", who=WHO)
@@ -501,7 +504,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, p1_fills_no_pixel, the_image_softens, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, p1_fills_no_pixel, the_image_softens_and_the_head_slips, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 

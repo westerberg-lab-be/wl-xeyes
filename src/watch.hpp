@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -35,10 +36,10 @@ inline std::optional<std::string> guessed_words(double images, double guessed) {
          "distance between them. Look for a second glint, on a tear or in the optics";
 }
 
-/// How wide an eye's spots are, mm at the eye, on average over some seconds; NaN where too few images tell.
+/// How wide an eye's spots are and where the eye is in the image, mm at the eye, on average over some seconds; NaN where too few images tell.
 struct Watched {
-  double p1_wide = std::numeric_limits<double>::quiet_NaN(), p4_wide = p1_wide;
-  bool whole() const { return std::isfinite(p1_wide) && std::isfinite(p4_wide); }
+  double p1_wide = std::numeric_limits<double>::quiet_NaN(), p4_wide = p1_wide, x = p1_wide, y = p1_wide;
+  bool whole() const { return std::isfinite(p1_wide) && std::isfinite(p4_wide) && std::isfinite(x) && std::isfinite(y); }
 };
 
 inline std::string mm_of(double mm, int places) {
@@ -59,6 +60,18 @@ inline std::optional<std::string> soft_words(const Watched& usual, const Watched
   look("the fine one", usual.p4_wide, now.p4_wide, p4_widest);
   if (out.empty()) return std::nullopt;
   return "image is getting softer: " + out + ". Look at the focus, and at how far the head is from the camera";
+}
+
+/// The eye has moved in the image while gaze is taken out of it (weakness A5): the head slipped, or the camera moved.
+inline constexpr double kSlidMm = 0.5;
+inline std::optional<std::string> slid_words(const Watched& usual, const Watched& now, double wide_mm, double high_mm) {
+  const double right = now.x - usual.x, down = now.y - usual.y, far = std::hypot(right, down);
+  if (!(far >= kSlidMm)) return std::nullopt;
+  const double edge = std::min({now.x, wide_mm - now.x, now.y, high_mm - now.y});
+  return "place in the image has moved by " + mm_of(far, 1) + " (" + mm_of(std::abs(right), 1) + (right < 0 ? " left, " : " right, ") +
+         mm_of(std::abs(down), 1) + (down < 0 ? " up" : " down") + "), and is " + mm_of(edge, 1) +
+         " from the image's edge. Where the eye looks is taken out of this: the head has slipped, or the camera has moved. Look at the head and the camera, "
+         "and check the calibration";
 }
 
 }  // namespace xeyes

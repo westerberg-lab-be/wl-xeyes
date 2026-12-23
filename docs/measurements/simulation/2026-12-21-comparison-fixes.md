@@ -210,3 +210,17 @@ The same eye with more and more blur, its light the same, 100 images each (`focu
 | 35 µm | 0.053 | 0.048 | 0 | no | yes |
 
 So it is said before anything is lost. P1 is lost before P4 is.
+
+## Weakness A5, the head slips
+
+How far the eye's place in the image is from where it was, gaze taken out (`slide`), 20 images each, all good in both signals. The console said nothing
+of any of these before; now it warns from 0.5 mm on.
+
+| The eye | Moved by |
+|---|---|
+| looks 10° right, left, up, down | at most **0.007 mm** |
+| slides 0.51, 1.02, 3.0 mm | 0.510, 1.020, 3.000 mm |
+| slides 1.02 mm and looks 10° right | 1.014 mm |
+
+**The simulated eye moves P1 and the pupil by the same published figures that take gaze out** (Wu et al. 2023, people), so the first row says only that the
+sum is right. In an eye where they are 10% off, looking 10° aside for the whole window would count as about 0.09 mm.

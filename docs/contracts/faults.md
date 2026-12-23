@@ -84,6 +84,7 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 | What a restart could not take up: the settings, the lamp's level, the lamp warning's band; a band of the settings' file that was narrowed | `not_taken_up`, at the start of every recording while it is shown |
 | An eye's P1 no longer fills the camera's range, and is still measured | No event: version 1 has none. The rows have what it is judged from: `found_p1_height` |
 | The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | No event: version 1 has none. The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
+| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | No event: version 1 has none. The rows have the positions of P1 and the pupil |
 | Two spots look alike and a guess chose which is P1 | **Not recorded**: version 1 has no place for it, and a row does not show it (XY-039) |
 | Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
 | The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
