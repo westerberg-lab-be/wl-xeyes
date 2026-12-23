@@ -461,7 +461,8 @@ def test_the_golden_recordings_are_read_and_the_contract_holds(tmp_path):
         assert (one.rows.left_source == Source.PATCHES).sum() > 100 and (one.rows.left_fine_mark == NOT_READ_AGAIN).sum() > 500
         both = (one.rows.left_fine_mark == Mark.GOOD) & (live.left_fine_mark == Mark.GOOD)
         assert both.sum() > 100
-        assert np.abs(one.rows.left_fine_x[both].astype(float) - live.left_fine_x[both]).max() <= 0.004
+        # They were recorded by the finder that fitted P1 as a round bell only; it is fitted as a square too since (XY-037).
+        assert np.abs(one.rows.left_fine_x[both].astype(float) - live.left_fine_x[both]).max() <= 0.010
     text = CONTRACT.read_text(encoding="utf-8")
     assert f"{one.about['rows']['bytes']} bytes a row" in text
     for word in (*one.about, *one.about["input"], "left_source", "right_source"):

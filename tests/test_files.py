@@ -882,7 +882,7 @@ def test_patches_refit_to_the_same_place(ran):
     for n, row in enumerate(rows):
         patches = session.patches(n)
         for name, _ in EYES:
-            for spot, mm, full in (("p1", settings.p1_patch_mm, True), ("p4", settings.p4_patch_mm, False)):
+            for spot in ("p1", "p4"):
                 there, patch = np.array([row[f"{name}_found_{spot}_{a}"] for a in "xy"]), getattr(patches[name], spot)
                 assert (patch is None) == np.isnan(there[0]), (n, name, spot)
                 if patch is None:
@@ -891,7 +891,11 @@ def test_patches_refit_to_the_same_place(ran):
                 if row[f"{name}_judged_fine_mark"] != Mark.GOOD:
                     continue
                 patch_look = _Look(patch.pixels, UM, settings)
-                again = patch_look.fit(tuple(there - patch.at), patch_look.half(mm), float(row[f"{name}_found_noise_dn"]), full)
+                start, noise = tuple(there - patch.at), float(row[f"{name}_found_noise_dn"])
+                if spot == "p1":
+                    again = patch_look.fit_p1(start, noise)
+                else:
+                    again = patch_look.fit(start, patch_look.half(settings.p4_patch_mm), noise, False)
                 assert np.abs([again.x, again.y] + np.array(patch.at) - there).max() < 0.002, (n, name, spot)
                 refitted += 1
     assert refitted > 450

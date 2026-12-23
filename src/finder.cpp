@@ -35,6 +35,11 @@ constexpr std::size_t kSpots = 8;
 constexpr double kP4SeenNoises = 6.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20;
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
+// P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xeyes/finder.py has why).
+constexpr int kSquareSteps = 20;
+constexpr double kSquareStart = 0.4, kSquareSharpest = 0.1, kSquareSmallest = 0.05;
+constexpr double kSquareDamp = 1e-3, kSquareHarder = 10.0, kSquareEasier = 0.3;
+constexpr double kSquareSettledPx = 1e-3, kSquareSettledPart = 1e-3;
 
 using Point = std::array<double, 2>;
 
@@ -233,6 +238,38 @@ void bell(double center, double sigma, int first, int count, Side& out) {
   }
 }
 
+struct SquareSide {
+  std::array<double, 2 * kMaxHalf + 1> value, move, widen, grow;
+};
+
+/// A square's side of length `2 half_side` blurred by a bell of SD `sigma`, averaged over each of `count` pixels from `first`, per
+/// unit of its side; and how it changes as its center, its blur and its half side grow (wl_xeyes/finder.py, `_square`).
+void square(double center, double half_side, double sigma, int first, int count, SquareSide& out) {
+  const double side = 2 * half_side;
+  double up_before = 0, up_below_before = 0, up_bell_before = 0, down_before = 0, down_below_before = 0, down_bell_before = 0;
+  for (int k = 0; k <= count; ++k) {
+    const double edge = first + k - 0.5 - center;
+    const auto parts = [&](double t, double& integral, double& below, double& bell) {
+      const double z = t / sigma;
+      below = 0.5 + 0.5 * std::erf(z / std::numbers::sqrt2);
+      bell = std::exp(-z * z / 2) / std::sqrt(2 * kPi);
+      integral = sigma * (z * below + bell);
+    };
+    double up, up_below, up_bell, down, down_below, down_bell;
+    parts(edge + half_side, up, up_below, up_bell);
+    parts(edge - half_side, down, down_below, down_bell);
+    if (k > 0) {
+      const double value = ((up - up_before) - (down - down_before)) / side;
+      out.value[k - 1] = value;
+      out.move[k - 1] = -((up_below - up_below_before) - (down_below - down_below_before)) / side;
+      out.widen[k - 1] = ((up_bell - up_bell_before) - (down_bell - down_bell_before)) / side;
+      out.grow[k - 1] = ((up_below - up_below_before) + (down_below - down_below_before)) / side - value / half_side;
+    }
+    up_before = up, up_below_before = up_below, up_bell_before = up_bell;
+    down_before = down, down_below_before = down_below, down_bell_before = down_bell;
+  }
+}
+
 /// Where `v` first rises through `level`, nearest to `at`, between samples.
 template <class V>
 double crossing(V v, int size, int at, double level, int reach) {
@@ -281,11 +318,6 @@ struct Finder::Work {
   int grid_high = 0, grid_wide = 0;  // places looked at, down and across
   std::vector<double> scores;        // each size's, at each place
   std::vector<char> allowed;
-  struct Place {
-    Point rough;
-    Levels levels;
-  };
-  std::array<Place, 1 + kDarkPlaces> places{};
 
   int far_count;  // samples along a ray
   std::vector<double> dx, dy, away, raw, v, total;
@@ -382,10 +414,12 @@ struct Finder::Work {
   };
 
   /// Where the pupil may be: the best place within `kPupilNearMm` of the last pupil, if `near` says it is known, then the
-  /// best `kDarkPlaces` of the whole picture, each clear of the boxes of those before it. How many there are, in `places`.
-  int dark_places(bool near, Point last_at) {
+  /// best `kDarkPlaces` of the whole picture, each clear of the boxes of those before it. Each is worked out when it is
+  /// wanted, since the first is nearly always the pupil, and goes to `take_it`, which says whether to stop there.
+  template <class TakeIt>
+  void dark_places(bool near, Point last_at, TakeIt take_it) {
     const int w = small_wide, h = small_high;
-    if (h < 8 || w < 8) return 0;
+    if (h < 8 || w < 8) return;
     shrink();
     Counts all;
     for (const std::uint8_t value : small) all.add(value);
@@ -445,11 +479,11 @@ struct Finder::Work {
         }
       }
     };
-    int count = 0;
-    const auto take = [&](const Picked& picked) {
-      if (const auto found = place(place_y(picked.row), place_y(picked.column), boxes[picked.size][0], boxes[picked.size][1]))
-        places[count++] = {found->first, found->second};
+    const auto stop_at = [&](const Picked& picked) {
+      const auto found = place(place_y(picked.row), place_y(picked.column), boxes[picked.size][0], boxes[picked.size][1]);
+      if (found && take_it(found->first, found->second)) return true;
       clear_of(picked);
+      return false;
     };
     std::fill(allowed.begin(), allowed.end(), 1);
     if (near) {
@@ -458,14 +492,12 @@ struct Finder::Work {
         const double dx = (place_y(column) + 0.5) * n - 0.5 - last_at[0], dy = (place_y(row) + 0.5) * n - 0.5 - last_at[1];
         return dy * dy + dx * dx <= reach * reach;
       });
-      if (picked.row >= 0) take(picked);
+      if (picked.row >= 0 && stop_at(picked)) return;
     }
     for (int k = 0; k < kDarkPlaces; ++k) {
       const Picked picked = best([&](int, int, std::size_t at) { return allowed[at] != 0; });
-      if (picked.row < 0) break;
-      take(picked);
+      if (picked.row < 0 || stop_at(picked)) return;
     }
-    return count;
   }
 
   /// The levels around one place, and the middle of the dark in its box; nothing if it is not dark enough.
@@ -941,25 +973,132 @@ struct Finder::Work {
     return Spot{x, y, height, sigma, std::sqrt(left / (used - 7)) / noise};
   }
 
+  /// P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
+  /// Its height is always the bell's, where there is one: the lamp's warning compares it from image to image, and the square's
+  /// is about 5% lower on the same round P1.
+  std::optional<Spot> fit_p1(Point start, double noise) {
+    const int half_px = half(s.p1_patch_mm);
+    const auto bell = fit(start, half_px, noise, true);
+    auto square = fit_square(bell ? Point{bell->x, bell->y} : start, half_px, noise);
+    if (!square || (bell && bell->misfit <= square->misfit)) return bell;
+    if (bell) square->height = bell->height;
+    return square;
+  }
+
+  /// P1 as a blurred square on a tilted background, full pixels left out, by damped least squares on one patch
+  /// (wl_xeyes/finder.py, `fit_square`). Nothing allocates: two sides and fixed arrays.
+  std::optional<Spot> fit_square(Point start, int half_px, double noise) {
+    const int cx = round_half_up(start[0]), cy = round_half_up(start[1]), count = 2 * half_px + 1;
+    if (!(half_px <= cx && cx < wide - half_px && half_px <= cy && cy < high - half_px)) return {};
+    int used = 0, full = 0;
+    double full_x = 0, full_y = 0;
+    for (int i = 0; i < count; ++i) {
+      for (int k = 0; k < count; ++k) {
+        if (at(cy - half_px + i, cx - half_px + k) < s.full_dn) {
+          ++used;
+        } else {
+          ++full, full_x += k, full_y += i;
+        }
+      }
+    }
+    if (used < 12 || full == 0) return {};
+    const double spot = px(s.spot_sigma_mm);
+    const double narrow = kSquareSharpest * spot, broad = 2.5 * spot, least = kSquareSmallest * spot, most = px(s.p1_full_mm[1]) / 2;
+    double x = cx - half_px + full_x / full, y = cy - half_px + full_y / full;
+    double sigma = kSquareStart * spot, half_side = std::min(std::max(0.5 * std::sqrt(static_cast<double>(full)) - 0.5, least), most);
+    SquareSide a, b;
+    // One square's fit: the height and background that suit it best, what they leave, and the sums its next step is solved from.
+    // Its columns are the square's own four slopes at a height of 1 (across, down, blur, half side), its shape, the background's
+    // three, and the picture. One pass over the patch gives all of it.
+    struct Fitted {
+      double cost = 0;
+      std::array<double, 4> answer{};
+      std::array<std::array<double, 9>, 9> sums{};
+    };
+    const auto fitted = [&](double at_x, double at_y, double blur, double reach) -> std::optional<Fitted> {
+      square(at_x, reach, blur, cx - half_px, count, a);
+      square(at_y, reach, blur, cy - half_px, count, b);
+      Fitted out;
+      for (int i = 0; i < count; ++i) {
+        const std::uint8_t* row = image + static_cast<std::size_t>(cy - half_px + i) * wide + cx - half_px;
+        for (int k = 0; k < count; ++k) {
+          if (row[k] >= s.full_dn) continue;
+          const std::array<double, 9> f{b.value[i] * a.move[k], b.move[i] * a.value[k],
+                                        b.value[i] * a.widen[k] + b.widen[i] * a.value[k],
+                                        b.value[i] * a.grow[k] + b.grow[i] * a.value[k], b.value[i] * a.value[k], 1.0,
+                                        static_cast<double>(k - half_px), static_cast<double>(i - half_px), static_cast<double>(row[k])};
+          for (int p = 0; p < 9; ++p)
+            for (int q = 0; q < 9; ++q) out.sums[p][q] += f[p] * f[q];
+        }
+      }
+      std::array<std::array<double, 4>, 4> m{};
+      for (int p = 0; p < 4; ++p) {
+        for (int q = 0; q <= p; ++q) m[p][q] = out.sums[4 + p][4 + q];
+        out.answer[p] = out.sums[4 + p][8];
+      }
+      if (!solve<4>(m, out.answer)) return {};
+      out.cost = out.sums[8][8];
+      for (int p = 0; p < 4; ++p) out.cost -= out.answer[p] * out.sums[4 + p][8];
+      return out;
+    };
+    std::optional<Fitted> now = fitted(x, y, sigma, half_side);
+    if (!now) return {};
+    double damp = kSquareDamp;
+    for (int step = 0; step < kSquareSteps; ++step) {
+      const std::array<double, 4>& h = now->answer;
+      const auto scale = [&](int p) { return p < 4 ? h[0] : 1.0; };
+      std::array<std::array<double, 8>, 8> m{};
+      std::array<double, 8> change{};
+      for (int p = 0; p < 8; ++p) {
+        for (int q = 0; q <= p; ++q) m[p][q] = scale(p) * scale(q) * now->sums[p][q];
+        m[p][p] *= 1 + damp;
+        if (p >= 4) continue;  // the height and background are the best already: nothing is left along them
+        change[p] = now->sums[p][8];
+        for (int q = 0; q < 4; ++q) change[p] -= h[q] * now->sums[p][4 + q];
+        change[p] *= h[0];
+      }
+      if (!solve<8>(m, change)) return {};
+      const double nx = x + std::clamp(change[0], -1.0, 1.0), ny = y + std::clamp(change[1], -1.0, 1.0);
+      const double ns = std::clamp(sigma + change[2], narrow, broad), nh = std::clamp(half_side + change[3], least, most);
+      std::optional<Fitted> then;
+      if (std::abs(nx - cx) <= half_px && std::abs(ny - cy) <= half_px) then = fitted(nx, ny, ns, nh);
+      const bool settled = then && std::max(std::abs(nx - x), std::abs(ny - y)) < kSquareSettledPx &&
+                           then->cost > (1 - kSquareSettledPart) * now->cost;
+      if (then && then->cost < now->cost) {
+        x = nx, y = ny, sigma = ns, half_side = nh, now = then, damp *= kSquareEasier;
+      } else {
+        damp *= kSquareHarder;
+      }
+      if (settled) break;
+    }
+    square(x, half_side, sigma, cx - half_px, count, a);  // the sides at the place taken
+    square(y, half_side, sigma, cy - half_px, count, b);
+    const double height = now->answer[0] * *std::max_element(a.value.begin(), a.value.begin() + count) *
+                          *std::max_element(b.value.begin(), b.value.begin() + count);
+    if (!(height > 0)) return {};
+    return Spot{x, y, height, std::sqrt(sigma * sigma + (2 * half_side) * (2 * half_side) / 12),
+                std::sqrt(std::max(now->cost, 0.0) / (used - 8)) / noise};
+  }
+
   // ---------------------------------------------------------------------------- all of it
 
   Found find() {
     // Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture.
     // The first that gives a pupil with a full patch within P1's reach is taken; else the first that gives a pupil; else the
     // first place, as a pupil not traced (wl_xeyes/finder.py, XY-091).
-    const int count_of_places = dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]});
-    if (count_of_places == 0) return {};
-    int taken = -1;
+    int looked = 0;
+    Point rough{};
+    Levels levels{};
     std::optional<std::pair<Ellipse, int>> fitted;
-    for (int k = 0; k < count_of_places; ++k) {
-      const auto here = pupil(places[k].rough, places[k].levels);
-      if (!here) continue;
+    dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]}, [&](Point at, const Levels& around) {
+      if (looked++ == 0) rough = at, levels = around;
+      const auto here = pupil(at, around);
+      if (!here) return false;
       full_spots({here->first.x, here->first.y});
-      if (spot_count > 0 || taken < 0) taken = k, fitted = here;
-      if (spot_count > 0) break;
-    }
-    const Point rough = places[std::max(taken, 0)].rough;
-    const Levels levels = places[std::max(taken, 0)].levels;
+      if (spot_count > 0 || !fitted) rough = at, levels = around, fitted = here;
+      return spot_count > 0;
+    });
+    if (looked == 0) return {};
     Found out;
     out.noise_dn = levels.noise;
     std::optional<Ellipse> edge_of;
@@ -981,7 +1120,7 @@ struct Finder::Work {
     bool any_p4 = false;
     const auto has_p4 = [&](const Pair& pair) { return pair.p4 && pair.p4->height >= kP4SeenNoises * levels.noise; };
     for (std::size_t k = 0; k < spot_count; ++k) {
-      const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
+      const auto p1 = fit_p1(spots[k], levels.noise);
       if (!p1 || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
       pairs[count] = {*p1, p4(*p1, edge_of, levels)};
       any_p4 |= has_p4(pairs[count++]);

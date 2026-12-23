@@ -47,3 +47,38 @@ Not a quantity but a yes or no, from `tests/cpp/track_time_test.cpp` (two simula
 late, no sample was marked apart, and every row paired two exposures 5 or 10 ms apart. After: from the 32nd picture of the
 count on, every sample has flag bit 0 off and is counted apart (`cameras_apart`); with none missed, none is. A camera 1 ms
 slower than the other is not apart; one a whole period slower is, since no arrival can tell that from a missed trigger.
+
+## B1 and B2, a sharp full P1 placed off (XY-037)
+
+P1 as the lamp's 1 mm die makes it when sharp: a square 68 µm wide (16.7 mrad at the traced cornea's 4.07 mm a radian),
+blurred by a bell, saturated 3 or 30 times over, moved across a pixel in 21 steps, 12 pictures at each (`b2` in the
+tool). The worst of the 21 mean errors, either axis; the target is the camera's 0.39 arcmin, 0.031 px at 12.5 arcmin a px.
+
+| Blur, brightness | Found | Before: px (arcmin) | After: px (arcmin) |
+|---|---|---|---|
+| 8 µm, 3 × full | 0.32 | 0.213 (2.66) | 0.087 (1.09) |
+| 8 µm, 30 × full | 1.00 | 0.482 (6.03) | 0.048 (0.60) |
+| 15 µm, 3 × full | 0.81 | 0.053 (0.66) | **0.011 (0.14)** |
+| 15 µm, 30 × full | 1.00 | 0.392 (4.90) | **0.014 (0.18)** |
+| 25 µm, 3 × full | 1.00 | 0.018 (0.22) | 0.006 (0.07) |
+| 25 µm, 30 × full | 1.00 | 0.019 (0.24) | 0.004 (0.05) |
+
+P1 is now fitted as a blurred square as well as a round bell, and the better fit of the two taken. At 15 µm of blur and
+more it is within the target; at 8 µm, about a quarter of a pixel at the eye, it is better than before but not
+within it: a square that sharp and that full has few unsaturated pixels on its edges to place it by. A round P1, 1500 pictures, is
+placed as before: 0.0061 px SD either way, before and after. Which pictures give P1
+at all ("Found") is unchanged: a small full patch is not always taken for P1, which this does not touch.
+
+## The finder's time, C2, A1 and B1/B2 together
+
+On a development machine that other work shared, not the tracker PC: an Apple M3 Max, 14 cores, 2026-12-23. The two builds
+took turns, and each of 1000 different pictures counts by its fastest of 40 passes, which other work slows least
+(`tools/measure_find.py --machine dev-mac --against`). Two runs, at a load of about 165 and 43 at their end:
+
+| One eye's picture, finding and judging | Before | After |
+|---|---|---|
+| Middle | 0.499, 0.479 ms | 0.608, 0.526 ms |
+| 99% | 0.656, 0.558 ms | 0.866, 0.733 ms |
+
+About 10 to 20% more, for the square fit of P1 and for finding the pupil by where it last was. The plan's target, 0.4 ms at the
+middle, is for the tracker PC, and neither build is at it here.

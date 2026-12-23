@@ -9,7 +9,7 @@
 
 **Words.** *P1* and *P4* are two reflections of a lamp in the eye: P1 from the front of the cornea, P4 from the back of the lens. P1 − P4 is the precise gaze signal. Pupil − P1 is the coarse one. The *lamp* is the one infrared light, below the screen. *Sync box* is wl-sync's.
 
-**Sources, short names.** *Notes* = the PI's rounds 1-15, now [decisions.md](../../decisions.md). The four studies: *[Cameras](../../research/2026-12-12-cameras.md)*, *[Diligence](../../research/2026-12-12-camera-diligence.md)*, *[Search 2](../../research/2026-12-12-camera-search-2.md)*, *[Motors](../../research/2026-12-12-motors.md)*. *Calibration* = wl-xcon's approved calibration-block design. *S0*, *S5*, *spike* = wl-xcon's documents of those names. *Ressmeyer 2026* = [doi](https://doi.org/10.1016/j.jneumeth.2026.110693), the published monkey tracker. *Wu 2023* = [doi](https://doi.org/10.1167/jov.23.5.4). *ICNIRP 2013* = [light limits](https://www.icnirp.org/cms/upload/publications/ICNIRPVisible_Infrared2013.pdf).
+**Sources, short names.** *Notes* = the PI's rounds 1-15, now [decisions.md](../../decisions.md). The four studies: *[Cameras](../../research/2026-12-12-cameras.md)*, *[Diligence](../../research/2026-12-12-camera-diligence.md)*, *[Search 2](../../research/2026-12-12-camera-search-2.md)*, *[Motors](../../research/2026-12-12-motors.md)*. *Calibration* = wl-xcon's approved calibration-block design. *S0*, *S5*, *spike* = wl-xcon's documents of those names. *Ressmeyer 2026* = [doi](https://doi.org/10.1016/j.jneumeth.2026.110693), the published monkey tracker. *Wu 2023* = [doi](https://doi.org/10.1167/jov.23.5.4). *Levenberg 1944* = [doi](https://doi.org/10.1090/qam/10666), *Marquardt 1963* = [doi](https://doi.org/10.1137/0111030): damped least squares. *ICNIRP 2013* = [light limits](https://www.icnirp.org/cms/upload/publications/ICNIRPVisible_Infrared2013.pdf).
 
 ## 1. What it is, and what success looks like
 
@@ -260,7 +260,7 @@ Written from papers: Ressmeyer 2026 (stages), Wu 2023 (spot fitting), general li
 2. At full size, find the pupil's edge along rays; drop rays crossed by a lid or a reflection; fit an ellipse.
 3. **P1:** the brightest small spot of the right width and roundness, within reach of the pupil and of where it last was. With one lamp there is no second P1 to check it against, so a glint on a lid or tear that passes these tests is the main way to be fooled (§12).
 4. **P4:** predict its place from P1 and the pupil's center, using a small per-animal model learned in setup. Look only within 0.3 mm of it.
-5. **Fit** a round two-dimensional bell shape plus a tilted background to each spot (7 × 7 pixels for P4 at the example camera's 30 µm; saturated pixels left out for P1), with a fixed number of steps. Give position, height, width and misfit.
+5. **Fit** a round two-dimensional bell shape plus a tilted background to each spot (7 × 7 pixels for P4 at the example camera's 30 µm; saturated pixels left out for P1), with a fixed number of steps. Give position, height, width and misfit. P1 is also fitted as the lamp's square die, blurred by a bell, by at most 20 damped steps (Levenberg 1944, Marquardt 1963), and the better fit of the two gives its place (its height is always the bell's, which the lamp's warning compares): a round bell places a sharp, full square 0.1 to 1.1 arcmin off (XY-037).
 
 The patch size and the limits in §4.4 come from the spike's synthetic eyes (§7.3-7.4: 6, 9 and 20-28 pixels of 16 µm) and are re-set on the bench.
 

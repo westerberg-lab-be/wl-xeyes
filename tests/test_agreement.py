@@ -29,6 +29,10 @@ def _everything(cam, runs, rng):
         eye = Eye(p1_over_p4=0.0) if k < 10 else level
         lid = 0.75 if k > 30 else 3.6
         yield simeyes.render(cam, eye, State(0.0, 0.0, 7.0, lid, -lid), rng)[0]
+    # P1 as a sharp lamp die makes it: a square, fitted as one (XY-037).
+    square = Eye(p1_square_um=68.0, p1_sigma_um=15.0)
+    for k in range(12):
+        yield simeyes.render(cam, square, State(0.04 * k, 0.03 * k, 5.0, 3.6, -4.0), rng)[0]
     trace = simmotion.trace(60.0, 1000, rng)
     lid = np.array([s.lid_upper_mm for s in trace])
     moving = np.flatnonzero(lid[: -2 * RUN] < simmotion.LID_UPPER_MM)

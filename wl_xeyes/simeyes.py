@@ -32,6 +32,9 @@ class Eye:
     p1_over_p4: float = 80.0
     p4_sigma_um: float = 32.0
     p1_sigma_um: float = 40.0
+    #: P1 as the lamp's die makes it when sharp: a square this wide, blurred by `p1_sigma_um`, its plateau P1's height;
+    #: 0 for a round bell (XY-037).
+    p1_square_um: float = 0.0
     #: Electrons in each pixel of the dark pupil: 20 electrons of noise.
     pupil_level_e: float = 380.0
     #: Looking straight ahead, mm right and down of the pupil's center (the spike, from a published figure).
@@ -195,6 +198,29 @@ def spot(shape: tuple[int, int], x: float, y: float, sigma_px: float) -> tuple[t
     return (rows, columns), np.outer(down, across)
 
 
+def square(shape: tuple[int, int], x: float, y: float, side_px: float, blur_px: float) -> tuple[tuple[slice, slice], np.ndarray]:
+    """A square of side `side_px` and height 1, blurred by a round bell of SD `blur_px`, at `(x, y)`, averaged over each
+    pixel's square: where in a picture of `shape` it lies, and its values there. Exact but for the cut 7 blurs out: per
+    axis, the blurred edge is the bell's cumulative, and a pixel's average the difference of that cumulative's integral at
+    its two edges."""
+    def integral(t: float) -> float:  # of the bell's cumulative, from far left to t
+        z = t / blur_px
+        return blur_px * (z * 0.5 * (1 + math.erf(z / math.sqrt(2))) + math.exp(-z * z / 2) / math.sqrt(2 * math.pi))
+
+    def along(center: float, size: int) -> tuple[slice, np.ndarray]:
+        far = side_px / 2 + 7 * blur_px + 1
+        low = min(max(math.floor(center - far), 0), size)
+        high = max(min(math.ceil(center + far) + 1, size), low)
+        edges = [k - 0.5 - center for k in range(low, high + 1)]
+        up = [integral(e + side_px / 2) for e in edges]
+        down = [integral(e - side_px / 2) for e in edges]
+        return slice(low, high), np.diff(up) - np.diff(down)
+
+    columns, across = along(x, shape[1])
+    rows, down = along(y, shape[0])
+    return (rows, columns), np.outer(down, across)
+
+
 def _height_for_brightest(brightest: float, x: float, y: float, sigma_px: float) -> float:
     """The bell's height that makes its brightest pixel `brightest`."""
     fx, fy = x - math.floor(x), y - math.floor(y)
@@ -347,7 +373,10 @@ def light(camera: Camera, eye: Eye, state: State, extras: tuple[Extra, ...] = ()
     def add_by_snr(at: tuple[float, float], sigma_um: float, snr: float) -> None:
         add(at, sigma_um, _height_for_brightest(snr * noise, *at, sigma_um * per_um))
 
-    if view.on_cornea():
+    if view.on_cornea() and eye.p1_square_um > 0:
+        where, values = square(shape, *view.p1, eye.p1_square_um * per_um, eye.p1_sigma_um * per_um)
+        picture[where] += p1_height * values
+    elif view.on_cornea():
         add(view.p1, eye.p1_sigma_um, p1_height)
     if state.p4_snr > 0 and view.behind_pupil(*view.p4):
         add_by_snr(view.p4, eye.p4_sigma_um, state.p4_snr)

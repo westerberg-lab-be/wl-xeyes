@@ -362,6 +362,44 @@ def test_a_dark_place_beside_the_eye_does_not_take_the_pupil(engine, what):
 
 
 @both
+@pytest.mark.parametrize("over", [10.0, 30.0])
+def test_a_sharp_full_square_p1_is_placed_within_its_target(engine, over):
+    """XY-037, cases B1 and B2 of the behavioral comparison. P1 as a sharp lamp die makes it: a square 68 um wide (a 1 mm
+    die, 16.7 mrad, at the traced cornea's 4.07 mm a radian), blurred by 15 um, 10 and 30 times as bright as full. A round
+    bell placed it up to 4.9 arcmin off; on average, at each of 8 places across a pixel, it must be within the
+    camera's 0.39 arcmin, 0.031 px at 12.5 arcmin a px."""
+    cam, rng = camera(220, 220), np.random.default_rng(37)
+    full_e = (255 - simeyes.black_dn(cam)) / cam.dn_per_e
+    height = over * full_e / (simeyes.USUAL_SNR * simeyes.pupil_noise_e(cam, EYE))
+    eye = replace(EYE, p1_square_um=68.0, p1_sigma_um=15.0, p1_over_p4=height)
+    each = count(engine, False, 0, 12, 4)
+    worst = 0.0
+    for step in range(8):
+        state = State(0.05 * step, 0.03 * step, 4.0, 5.0, -5.0, p4_snr=0.0)  # P1 moves 0.15 and 0.09 px a step
+        truth = simeyes.truth(cam, eye, state)
+        light = simeyes.light(cam, eye, state)
+        found = look([simeyes.expose(cam, light, rng) for _ in range(each)], engine)[0]
+        seen = [f for f in found if math.isfinite(f.p1[0])]  # a small full patch may not be taken for P1: not this test's
+        assert seen
+        off = np.mean([(f.p1[0] - truth.p1[0], f.p1[1] - truth.p1[1]) for f in seen], 0)
+        worst = max(worst, float(np.abs(off).max()))
+    assert worst <= 0.39 / 12.5, worst
+
+
+@both
+def test_p1_s_brightness_is_measured_one_way(engine):
+    """The lamp's warning (welfare item 2) compares P1's height from image to image, so it is the round bell's whichever fit
+    places P1 (XY-037): on a round, full P1 the square fits as well by chance in about 3 pictures of 10, and says 5% less."""
+    cam, rng = camera(220, 220), np.random.default_rng(38)
+    light = simeyes.light(cam, EYE, State(0.0, 0.0, 4.0, 5.0, -5.0))
+    pictures = [simeyes.expose(cam, light, rng) for _ in range(count(engine, False, 0, 24, 12))]
+    for picture, found in zip(pictures, look(pictures, engine)[0], strict=True):
+        own = finder._Look(picture, cam.um_per_px, Settings())
+        bell = own.fit(found.p1, own.half(own.s.p1_patch_mm), found.noise_dn, leave_full_out=True)
+        assert found.p1_height == pytest.approx(bell.height, rel=0.002)
+
+
+@both
 def test_nothing_is_found_where_nothing_is(engine):
     rng = np.random.default_rng(14)
     shape = (340, 400)

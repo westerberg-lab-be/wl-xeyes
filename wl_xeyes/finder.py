@@ -11,7 +11,8 @@ any camera. Whether to believe what was found is `validity`'s question, not this
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -103,11 +104,9 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     # (the design, §4.3, step 1). The first that gives a pupil with a full patch within P1's reach is taken; else the first
     # that gives a pupil; else the first place, as a pupil not traced (XY-091).
     last = previous.pupil if previous is not None and math.isfinite(previous.pupil[0] + previous.p1[0]) else None
-    places = look.dark_places(last)
-    if not places:
-        return Found()
-    taken = None
-    for rough, levels in places:
+    first = taken = None
+    for rough, levels in look.dark_places(last):
+        first = first or (rough, levels, None, 0)
         pupil, rays_used = look.pupil(rough, levels)
         if pupil is None:
             continue
@@ -115,7 +114,9 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             taken = (rough, levels, pupil, rays_used)
             break
         taken = taken or (rough, levels, pupil, rays_used)
-    rough, levels, pupil, rays_used = taken or (*places[0], None, 0)
+    if first is None:
+        return Found()
+    rough, levels, pupil, rays_used = taken or first
     seen: dict = {"noise_dn": levels.noise}
     if pupil is not None:
         upper, lower = look.lids(pupil, pupil.x, levels)
@@ -126,7 +127,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     middle = rough if pupil is None else (pupil.x, pupil.y)
     spots = []
     for at in look.full_spots(middle):
-        p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
+        p1 = look.fit_p1(at, levels.noise)
         if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
             spots.append((p1, look.p4(p1, pupil, previous, levels)))
     chosen = _choose(spots, middle, previous, levels.noise)
@@ -198,6 +199,17 @@ LID_CLEAR_MM = 0.20
 SPOTS = 8  # at most, as P1
 #: The lid is looked for this far to each side of a spot, clear of its light.
 BESIDE_SPOT_MM = 0.45
+#: P1 as the lamp's die makes it when it is sharp and full is a square, which a round bell places 0.1 to 1.1 arcmin off
+#: (XY-037), with a misfit that need not show it. So P1 is fitted as a blurred square too, and the better fit of the two
+#: taken. Ours. The square's fit: at most this many damped steps (Levenberg 1944, Marquardt 1963), starting from a blur
+#: this part of `spot_sigma_mm`, no sharper than its smallest part, and a half side no smaller than its smallest part; the
+#: damping starts here, and grows or shrinks by these as a step is refused or taken.
+SQUARE_STEPS = 20
+SQUARE_START, SQUARE_SHARPEST, SQUARE_SMALLEST = 0.4, 0.1, 0.05
+SQUARE_DAMP, SQUARE_HARDER, SQUARE_EASIER = 1e-3, 10.0, 0.3
+#: It has settled, and stops before its last step, once a step would move it less than this, px, and make the fit better
+#: by less than this part.
+SQUARE_SETTLED_PX, SQUARE_SETTLED_PART = 1e-3, 1e-3
 #: A P4 at least this bright tells which of two spots is P1.
 P4_SEEN_NOISES = 6.0
 #: P4 is looked for this far inside the pupil's edge, and this far from P1.
@@ -321,6 +333,29 @@ def _bell(center: float, sigma: float, first: int, count: int) -> tuple[np.ndarr
     return sigma * np.diff(area), -np.diff(bell), np.diff(area) - np.diff(edge * bell)
 
 
+def _square(center: float, half_side: float, sigma: float, first: int, count: int):
+    """A square's side of length `2 half_side` blurred by a bell of SD `sigma`, averaged over each of `count` pixels of one
+    axis, per unit of its side; and how it changes as its center, its blur and its half side grow. Exact: the blurred edge
+    is the bell's cumulative, and its average over a pixel the difference of that cumulative's integral at the pixel's
+    two edges."""
+    edge = np.arange(first, first + count + 1) - 0.5 - center
+
+    def parts(t: np.ndarray):
+        z = t / sigma
+        below = np.array([0.5 + 0.5 * math.erf(v / math.sqrt(2)) for v in z.tolist()])
+        bell = np.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+        return sigma * (z * below + bell), below, bell
+
+    up, up_below, up_bell = parts(edge + half_side)
+    down, down_below, down_bell = parts(edge - half_side)
+    side = 2 * half_side
+    value = (np.diff(up) - np.diff(down)) / side
+    move = -(np.diff(up_below) - np.diff(down_below)) / side
+    widen = (np.diff(up_bell) - np.diff(down_bell)) / side
+    grow = (np.diff(up_below) + np.diff(down_below)) / side - value / half_side
+    return value, move, widen, grow
+
+
 @dataclass(frozen=True)
 class _Spot:
     x: float
@@ -368,14 +403,15 @@ class _Look:
 
     # 1. The dark place
 
-    def dark_places(self, last: tuple[float, float] | None) -> list[tuple[tuple[float, float], _Levels]]:
+    def dark_places(self, last: tuple[float, float] | None) -> Iterator[tuple[tuple[float, float], _Levels]]:
         """Where the pupil may be, roughly, and the levels around each: the places whose box is darkest against the ring
         around it, at the best of a few sizes. First the best within `PUPIL_NEAR_MM` of `last`; then the best
-        `DARK_PLACES` of the whole picture, each clear of the boxes of those before it."""
+        `DARK_PLACES` of the whole picture, each clear of the boxes of those before it. Each is worked out when it is
+        asked for: the first is nearly always the pupil."""
         n = self.s.shrink
         high, wide = self.high // n, self.wide // n
         if high < 8 or wide < 8:
-            return []
+            return
         blocks = self.image[: high * n, : wide * n].reshape(high, n, wide, n).astype(np.int64)
         sums = blocks.sum((1, 3))
         small = (sums + n * n // 2) // (n * n)
@@ -413,21 +449,20 @@ class _Look:
         def clear_of(row: int, column: int, outer: int) -> np.ndarray:
             return (np.abs(ys - ys[row])[:, None] > outer) | (np.abs(xs - xs[column])[None] > outer)
 
-        allowed, places = np.ones((len(ys), len(xs)), dtype=bool), []
+        allowed = np.ones((len(ys), len(xs)), dtype=bool)
         if last is not None:
             dx, dy = (xs + 0.5) * n - 0.5 - last[0], (ys + 0.5) * n - 0.5 - last[1]
             near = self.px(PUPIL_NEAR_MM)
             picked = best(dy[:, None] ** 2 + dx[None] ** 2 <= near**2)
             if picked is not None:
-                places += self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
+                yield from self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
                 allowed &= clear_of(picked[0], picked[1], picked[3])
         for _ in range(DARK_PLACES):
             picked = best(allowed)
             if picked is None:
                 break
-            places += self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
+            yield from self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
             allowed &= clear_of(picked[0], picked[1], picked[3])
-        return places
 
     def _place(self, small, blocks, sums, y: int, x: int, inner: int, outer: int) -> list:
         """The levels around one place, and where the dark is in its box: in a list, empty if it is not dark enough."""
@@ -758,6 +793,78 @@ class _Look:
         spare = int(use.sum()) - 7
         return _Spot(x, y, float(height), float(sigma), math.sqrt(float(left @ left) / spare) / noise)
 
+    def fit_p1(self, start: tuple[float, float], noise: float) -> _Spot | None:
+        """P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
+        Its height is always the bell's, where there is one: the lamp's warning compares it from image to image, and the
+        square's is about 5% lower on the same round P1."""
+        half = self.half(self.s.p1_patch_mm)
+        bell = self.fit(start, half, noise, leave_full_out=True)
+        square = self.fit_square(start if bell is None else (bell.x, bell.y), half, noise)
+        if square is None or (bell is not None and bell.misfit <= square.misfit):
+            return bell
+        return square if bell is None else replace(square, height=bell.height)
+
+    def fit_square(self, start: tuple[float, float], half: int, noise: float) -> _Spot | None:
+        """P1 as the lamp's die makes it when it is sharp and full: a square, blurred by a bell, on a tilted background,
+        full pixels left out (XY-037). Least squares by Levenberg and Marquardt's damped steps, never more than a fixed number, on
+        one patch; it starts at the middle of the patch's full pixels, a square as large as they are. Its `sigma` is the
+        bell's that has the same spread, so the limits on P1's width hold for both."""
+        cx, cy = round_half_up(start[0]), round_half_up(start[1])
+        if not (half <= cx < self.wide - half and half <= cy < self.high - half):
+            return None
+        z = self.image[cy - half : cy + half + 1, cx - half : cx + half + 1].astype(float)
+        use = z < self.s.full_dn
+        full = np.argwhere(~use)
+        if use.sum() < 12 or len(full) == 0:
+            return None
+        sigma = self.px(self.s.spot_sigma_mm)
+        narrow, broad = SQUARE_SHARPEST * sigma, 2.5 * sigma
+        least, most = SQUARE_SMALLEST * sigma, self.px(self.s.p1_full_mm[1]) / 2
+        y, x = cy - half + float(full[:, 0].mean()), cx - half + float(full[:, 1].mean())
+        sigma, half_side = SQUARE_START * sigma, min(max(0.5 * math.sqrt(len(full)) - 0.5, least), most)
+        down, right = np.mgrid[-half : half + 1, -half : half + 1].astype(float)
+        flat = np.stack([np.ones_like(z), right, down], -1)
+
+        def at(x: float, y: float, sigma: float, half_side: float):
+            a, b = _square(x, half_side, sigma, cx - half, 2 * half + 1), _square(y, half_side, sigma, cy - half, 2 * half + 1)
+            linear = np.concatenate([np.outer(b[0], a[0])[..., None], flat], -1)[use]
+            answer = _solve(linear, z[use])
+            if answer is None:
+                return None
+            left = z[use] - linear @ answer
+            return float(left @ left), answer, left, a, b, linear
+
+        now = at(x, y, sigma, half_side)
+        if now is None:
+            return None
+        damp = SQUARE_DAMP
+        for _ in range(SQUARE_STEPS):
+            cost, answer, left, a, b, linear = now
+            moves = answer[0] * np.stack([
+                np.outer(b[0], a[1]), np.outer(b[1], a[0]),
+                np.outer(b[0], a[2]) + np.outer(b[2], a[0]), np.outer(b[0], a[3]) + np.outer(b[3], a[0]),
+            ], -1)[use]
+            change = _solve_damped(np.concatenate([moves, linear], 1), left, damp)
+            if change is None:
+                return None
+            nx, ny = x + min(max(change[0], -1.0), 1.0), y + min(max(change[1], -1.0), 1.0)
+            ns, nh = min(max(sigma + change[2], narrow), broad), min(max(half_side + change[3], least), most)
+            then = at(nx, ny, ns, nh) if abs(nx - cx) <= half and abs(ny - cy) <= half else None
+            settled = (then is not None and max(abs(nx - x), abs(ny - y)) < SQUARE_SETTLED_PX
+                       and then[0] > (1 - SQUARE_SETTLED_PART) * cost)
+            if then is not None and then[0] < cost:
+                x, y, sigma, half_side, now, damp = nx, ny, ns, nh, then, damp * SQUARE_EASIER
+            else:
+                damp *= SQUARE_HARDER
+            if settled:
+                break
+        cost, answer, _, a, b, _ = now
+        height = answer[0] * float(np.outer(b[0], a[0]).max())
+        if not height > 0:
+            return None
+        spread = math.sqrt(sigma**2 + (2 * half_side) ** 2 / 12)
+        return _Spot(x, y, height, spread, math.sqrt(cost / (int(use.sum()) - 8)) / noise)
+
 
 def _cos(degrees: float) -> float:
     """The part of a ray that points straight up beyond which it is left out; 0 degrees leaves out none."""
@@ -801,3 +908,14 @@ def _solve(columns: np.ndarray, values: np.ndarray) -> np.ndarray | None:
     except np.linalg.LinAlgError:
         return None
     return np.linalg.solve(columns.T @ columns, columns.T @ values)
+
+
+def _solve_damped(columns: np.ndarray, values: np.ndarray, damp: float) -> np.ndarray | None:
+    """Least squares with each of its own squares grown by `damp` of itself (Marquardt 1963); nothing if unsettled."""
+    m = columns.T @ columns
+    m = m + damp * np.diag(np.diag(m))
+    try:
+        np.linalg.cholesky(m)
+    except np.linalg.LinAlgError:
+        return None
+    return np.linalg.solve(m, columns.T @ values)
