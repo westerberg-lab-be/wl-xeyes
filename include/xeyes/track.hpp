@@ -81,6 +81,7 @@ class Tracker {
     std::array<std::uint64_t, kMarks> fine{}, coarse{};  ///< samples by the mark they said
     std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
     double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)
+    std::uint64_t p1_guessed = 0;  ///< those of them where a guess chose it out of two (`Found::p1_guessed`)
     std::uint64_t p1_dim = 0;    ///< those of them where it had no full pixels to be told by (`Found::p1_dim`)
   };
   /// The newest sample. Each number is true by itself; two may be of samples next to each other.

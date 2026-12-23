@@ -26,4 +26,12 @@ inline std::optional<std::string> dim_words(double seen, double dim) {
          "lamp, the exposure and the eye's surface";
 }
 
+/// Two spots alike, and nothing but a guess to say which is P1 (`Found::p1_guessed`), in any image at all.
+inline std::optional<std::string> guessed_words(double images, double guessed) {
+  if (!(images > 0) || !(guessed > 0)) return std::nullopt;
+  return "bright reflection was chosen by a guess in " + (guessed < 0.01 * images ? "less than 1%" : percent_of(guessed / images)) +
+         " of its images: two spots look alike and the fine reflection does not say which it belongs to. The coarse signal may be off by the "
+         "distance between them. Look for a second glint, on a tear or in the optics";
+}
+
 }  // namespace xeyes

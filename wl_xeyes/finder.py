@@ -98,6 +98,11 @@ class Found:
     p4_smear_px: float = 0.0
     #: P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was (weakness A2). For the console.
     p1_dim: bool = False
+    #: Where two spots could each be P1 (weakness A3): that nothing but a guess chose between them; how many pictures in a row were
+    #: refused for it; and P1 from the pupil's center, px, when it was last chosen, however long ago.
+    p1_guessed: bool = False
+    p1_ties: int = 0
+    p1_kept: tuple[float, float] = (math.nan, math.nan)
 
 
 def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None) -> Found:
@@ -124,7 +129,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             break
         taken = taken or (rough, levels, pupil, rays_used)
     if first is None:
-        return Found()
+        return Found() if previous is None else Found(p1_ties=previous.p1_ties, p1_kept=previous.p1_kept)
     rough, levels, pupil, rays_used = taken or first
     seen: dict = {"noise_dn": levels.noise}
     if pupil is not None:
@@ -150,7 +155,11 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             p4 = look.p4(p1, pupil, previous, levels)
             if _dim_is_p1(p1, p4, middle, previous, look, levels):
                 spots.append((p1, p4))
-    chosen = _choose(spots, middle, previous, levels.noise)
+    chosen, guessed, ties = _choose(spots, middle, previous, levels.noise)
+    kept = (math.nan, math.nan) if previous is None else previous.p1_kept
+    if chosen is not None and pupil is not None:
+        kept = chosen[0].x - pupil.x, chosen[0].y - pupil.y
+    seen |= dict(p1_guessed=guessed, p1_ties=ties, p1_kept=kept)
     if chosen is not None:
         p1, p4 = chosen
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
@@ -217,6 +226,8 @@ IRIS_MM = (0.12, 0.30, 0.15)
 #: A spot this near a lid's edge is taken for the lid's own reflection.
 LID_CLEAR_MM = 0.20
 SPOTS = 8  # at most, as P1
+#: Two spots that nothing tells apart are refused for this many pictures, 0.1 s at 500 a second: a glint on a tear may pass.
+TIES = 50
 #: The lid is looked for this far to each side of a spot, clear of its light.
 BESIDE_SPOT_MM = 0.45
 #: P1 as the lamp's die makes it when it is sharp and full is a square, which a round bell places 0.1 to 1.1 arcmin off
@@ -427,17 +438,23 @@ class _Spot:
 
 
 def _choose(spots, middle, previous: Found | None, noise: float):
-    """Which of several spots is P1. One with a P4 where P4 should be comes first; then the one nearest
-    to where P1 last was, from the pupil's center. Two that nothing tells apart are refused."""
+    """Which of several spots is P1, whether that was a guess, and how many pictures in a row had none for want of one. A spot
+    with a P4 where P4 should be comes first; then the one nearest to where P1 last was, from the pupil's center, however long ago
+    that is. Two that nothing tells apart are refused, but not forever: after `TIES` pictures the one nearest the pupil's center is
+    taken, where the P1 of a lamp beside the camera lies when the eye looks about ahead, and kept until P4 tells."""
     with_p4 = [(p1, p4) for p1, p4 in spots if p4 is not None and p4.height >= P4_SEEN_NOISES * noise]
     spots = with_p4 or spots
     if len(spots) < 2:
-        return spots[0] if spots else None
-    if previous is None or not (math.isfinite(previous.p1[0]) and math.isfinite(previous.pupil[0])):
-        return None
-    x = middle[0] + previous.p1[0] - previous.pupil[0]
-    y = middle[1] + previous.p1[1] - previous.pupil[1]
-    return min(spots, key=lambda spot: (spot[0].x - x) ** 2 + (spot[0].y - y) ** 2)
+        # One spot alone is no guess. An image without any changes nothing.
+        return (spots[0], False, 0) if spots else (None, False, 0 if previous is None else previous.p1_ties)
+    known = previous is not None and math.isfinite(previous.p1_kept[0])
+    ties = 0 if previous is None else previous.p1_ties
+    if not known and ties < TIES:
+        return None, False, ties + 1
+    x, y = (middle[k] + (previous.p1_kept[k] if known else 0.0) for k in (0, 1))
+    best = min(spots, key=lambda spot: (spot[0].x - x) ** 2 + (spot[0].y - y) ** 2)
+    # Still a guess if the last was; and where P1 was not in the picture before, the eye may have turned since.
+    return best, not known or previous.p1_guessed or not math.isfinite(previous.p1[0]), 0
 
 
 def _dim_is_p1(p1: _Spot, p4: _Spot | None, middle, previous: Found | None, look: _Look, levels: _Levels) -> bool:

@@ -148,5 +148,12 @@ TEST(Watch, says_that_p1_fills_the_range_no_longer) {
   EXPECT_NE(dim_words(1000, 604)->find("in 60% of the images"), std::string::npos);
 }
 
+TEST(Watch, says_that_p1_was_guessed_however_seldom) {
+  EXPECT_FALSE(guessed_words(1000, 0));
+  EXPECT_FALSE(guessed_words(0, 0));
+  EXPECT_NE(guessed_words(1000, 1)->find("less than 1% of its images"), std::string::npos);
+  EXPECT_NE(guessed_words(1000, 400)->find("in 40% of its images"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace xeyes

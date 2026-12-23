@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, p1_at_peak, sizes, smeared
+from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, p1_at_peak, sizes, smeared, two_p1s
 
 from wl_xeyes import finder, simeyes
 from wl_xeyes.finder import Found, Settings
@@ -442,6 +442,47 @@ def test_a_long_bright_patch_that_is_no_streak_is_not_p1(engine):
     found, judged = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine, alone=True)
     assert all(j.coarse_mark == Mark.P1_LOST for j in judged)
     assert not any(math.isfinite(f.p1[0]) for f in found)
+
+
+@both
+@pytest.mark.parametrize("apart", [0.4, 0.7, 1.0])
+def test_two_spots_alike_are_refused_for_a_while_and_not_forever(engine, apart):
+    """Weakness A3: with no P1 before and no P4, two spots were refused in every picture, and so there never was one before."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(18), State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0)
+    truth, light = simeyes.truth(cam, EYE, state), two_p1s(cam, EYE, state, apart)
+    pictures = [simeyes.expose(cam, light, rng) for _ in range(finder.TIES + 4)]
+    pictures += [simeyes.expose(cam, two_p1s(cam, EYE, replace(state, p4_snr=45.0), apart), rng) for _ in range(2)]
+    found, judged = look(pictures, engine)
+    assert all(j.coarse_mark == Mark.P1_LOST for j in judged[: finder.TIES])
+    assert all(j.coarse_mark == Mark.GOOD for j in judged[finder.TIES :])
+    assert all(math.dist(f.p1, truth.p1) < 0.2 for f in found[finder.TIES :])
+    assert [f.p1_guessed for f in found] == [False] * finder.TIES + [True] * 4 + [apart < 0.5] * 2  # so near, both have the P4
+
+
+@both
+def test_p4_tells_which_of_two_it_was_after_a_wrong_guess(engine):
+    cam, rng, state = camera(400, 300), np.random.default_rng(19), State(7.0, 0.0, 6.0, 3.6, -4.0, p4_snr=0.0)
+    truth = simeyes.truth(cam, EYE, state)
+    apart = 0.7 if truth.p1[0] > truth.pupil[0] else -0.7  # the other one on the side of the pupil's center, and nearer it
+    pictures = [simeyes.expose(cam, two_p1s(cam, EYE, state, apart), rng) for _ in range(finder.TIES + 2)]
+    pictures += [simeyes.expose(cam, two_p1s(cam, EYE, replace(state, p4_snr=45.0), apart), rng) for _ in range(3)]
+    found = look(pictures, engine)[0][finder.TIES :]
+    assert [math.dist(f.p1, truth.p1) < 0.2 for f in found] == [False] * 2 + [True] * 3
+    assert [f.p1_guessed for f in found] == [True] * 2 + [False] * 3
+
+
+@both
+def test_two_spots_are_told_by_where_p1_was_before_it_was_lost(engine):
+    """And that is a guess too, until something better tells: the eye may have turned meanwhile."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(20), State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0)
+    eye = replace(EYE, p1_from_pupil_mm=(0.6, 0.0))
+    one, two = simeyes.light(cam, eye, state), two_p1s(cam, eye, state, 0.7)
+    none = simeyes.light(cam, replace(eye, p1_over_p4=0.0), state)
+    found, judged = look([simeyes.expose(cam, light, rng) for light in (one, two, none, none, two, two, one)], engine)
+    truth = simeyes.truth(cam, eye, state)
+    assert [j.coarse_mark == Mark.GOOD for j in judged] == [True, True, False, False, True, True, True]
+    assert all(math.dist(f.p1, truth.p1) < 0.2 for f in found if math.isfinite(f.p1[0]))
+    assert [f.p1_guessed for f in found] == [False, False, False, False, True, True, False]
 
 
 OPEN = State(0.5, 0.2, 5.0, 3.6, -4.0)

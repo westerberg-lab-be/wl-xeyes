@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, camera, look, p1_at_peak, program, settings_text, sizes, smeared
+from pictures import UM, camera, look, p1_at_peak, program, settings_text, sizes, smeared, two_p1s
 
 from wl_xeyes import simeyes, simmotion
 from wl_xeyes.finder import Settings
@@ -38,6 +38,11 @@ def _everything(cam, runs, rng):
         for turn in (0.3, 1.4, 2.6):
             over = degrees * math.cos(turn), degrees * math.sin(turn)
             yield simeyes.expose(cam, smeared(cam, Eye(), State(over[0], over[1], 5.0, 3.6, -4.0), over), rng)
+    # Two spots like P1 and no P4, for longer than they are refused, after nothing; then with P4.
+    yield np.zeros((cam.height_px, cam.width_px), np.uint8)
+    far = Eye(p1_from_pupil_mm=(1.2, 0.0))  # so that neither lies where P1 was
+    for k in range(60):
+        yield simeyes.expose(cam, two_p1s(cam, far, State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0 if k < 56 else 45.0), 0.7), rng)
     # P1 too dim to fill a pixel: with P4, without it, dimmer than can be told, and gone with P4 in view.
     for peak, snr in ((7000, 45), (300, 45), (200, 45), (150, 45), (150, 0), (145, 0), (110, 0), (150, 0), (150, 90), (41, 90), (41, 90)):
         yield simeyes.expose(cam, p1_at_peak(cam, Eye(), State(0.5, 0.2, 5.0, 3.6, -4.0, p4_snr=float(snr)), peak), rng)
@@ -74,7 +79,7 @@ def test_cpp_agrees_with_the_judge(full):
     for k, (f, g, i, j) in enumerate(zip(theirs[0], ours[0], theirs[1], ours[1], strict=True)):
         assert (i.fine_mark, i.coarse_mark) == (j.fine_mark, j.coarse_mark), k
         seen |= {i.fine_mark, i.coarse_mark}
-        assert (f.rays_used, f.p1_dim) == (g.rays_used, g.p1_dim), k
+        assert (f.rays_used, f.p1_dim, f.p1_guessed) == (g.rays_used, g.p1_dim, g.p1_guessed), k
         for name in ("pupil", "p1", "p4"):
             assert _same(getattr(f, name), getattr(g, name), 0.002), (k, name)
         for name in ("p1_smear_px", "p4_smear_px"):

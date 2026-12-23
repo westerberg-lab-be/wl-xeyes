@@ -55,6 +55,11 @@ struct Found {
   double p4_smear_px = 0;
   /// P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was. For the console.
   bool p1_dim = false;
+  /// Where two spots could each be P1: that nothing but a guess chose between them; how many pictures in a row were refused for it;
+  /// and P1 from the pupil's center, px, when it was last chosen, however long ago.
+  bool p1_guessed = false;
+  int p1_ties = 0;
+  std::array<double, 2> p1_kept{kNotFound, kNotFound};
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few

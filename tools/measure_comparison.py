@@ -30,6 +30,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   where they were at the exposure's middle.
 - **dim** (A2): P1's peak from 120 to 7200 DN, of 255, each image alone; P1 growing dimmer by a tenth from image to image, with
   P4 and without, and the dimmest at which it was still good; and P1 hidden with P4 in view, where no P1 may be given.
+- **two** (A3): a second spot just like P1, 0.2 to 1 mm beside it, from the first image on: 500 images with no P4, then 100 with P4. How
+  many give a coarse signal, from which image, and how many of the last 100 give the true P1.
 """
 
 from __future__ import annotations
@@ -336,7 +338,28 @@ def dim(each: int = 40) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim}
+def two(seconds: float = 1.0) -> dict:
+    cam, eye, results = camera(300, 280), Eye(), {}
+    still = State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0)
+    truth, per_p1 = simeyes.truth(cam, eye, still), eye.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, eye)
+    for apart in (0.2, 0.4, 0.7, 1.0):
+        rng = np.random.default_rng(32)
+        lights = []
+        for state in (still, replace(still, p4_snr=45.0)):
+            light = simeyes.light(cam, eye, state)
+            (rows, columns), spot = simeyes.spot(light.shape, truth.p1[0] - apart * 1000 / cam.um_per_px, truth.p1[1], eye.p1_sigma_um / cam.um_per_px)
+            light[rows, columns] += per_p1 * spot
+            lights.append(light)
+        hidden = round(500 * seconds)
+        out = judged((simeyes.expose(cam, lights[k >= hidden], rng) for k in range(hidden + 100)), 500.0)
+        good = [e.coarse_mark == Mark.GOOD for _, e in out]
+        results[f"{apart:.1f}mm"] = {
+            "images_without_p4": hidden, "coarse_good": sum(good[:hidden]), "first_good": good.index(True) if any(good) else None,
+            "images_then_with_p4": 100, "the_true_p1_good": sum(g and math.dist(f.p1, truth.p1) < 1 for g, (f, _) in zip(good[hidden:], out[hidden:], strict=True))}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two}
 
 if __name__ == "__main__":
     sys.exit(main())

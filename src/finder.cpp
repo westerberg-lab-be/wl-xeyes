@@ -32,6 +32,7 @@ constexpr double kLidStep = 0.35, kLidOnPupilMm = 0.10;
 constexpr std::array kIrisMm{0.12, 0.30, 0.15};
 constexpr double kLidClearMm = 0.20, kBesideSpotMm = 0.45;
 constexpr std::size_t kSpots = 8;
+constexpr int kTies = 50;  // pictures that two spots alike are refused for (wl_xeyes/finder.py)
 // A P1 without a full patch (wl_xeyes/finder.py has why).
 constexpr std::size_t kDimPixels = 3;
 constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5;
@@ -1297,7 +1298,11 @@ struct Finder::Work {
       if (taken || !fitted) rough = at, levels = around, fitted = here;
       return taken;
     });
-    if (looked == 0) return {};
+    if (looked == 0) {
+      Found none;
+      none.p1_ties = last.p1_ties, none.p1_kept = last.p1_kept;
+      return none;
+    }
     if (noise_dn > 0) levels.noise = noise_dn;  // the pupil and its edge were found by this picture's own
     Found out;
     out.noise_dn = levels.noise;
@@ -1339,19 +1344,27 @@ struct Finder::Work {
       }
     }
     const Pair* chosen = nullptr;
-    const bool know = std::isfinite(last.p1[0]) && std::isfinite(last.pupil[0]);
-    const double x = middle[0] + last.p1[0] - last.pupil[0], y = middle[1] + last.p1[1] - last.pupil[1];
+    // Nearest to where P1 last was, from the pupil's center, however long ago that is; else, after `kTies` pictures without an
+    // answer, nearest the center (wl_xeyes/finder.py, `_choose`).
+    const bool know = std::isfinite(last.p1_kept[0]);
+    const double x = middle[0] + (know ? last.p1_kept[0] : 0), y = middle[1] + (know ? last.p1_kept[1] : 0);
     double nearest = 0;
     int likely = 0;
     for (std::size_t k = 0; k < count; ++k) {
       if (any_p4 && !has_p4(pairs[k])) continue;
       ++likely;
       const Spot& p1 = pairs[k].p1;
-      const double off = know ? (p1.x - x) * (p1.x - x) + (p1.y - y) * (p1.y - y) : 0;
+      const double off = (p1.x - x) * (p1.x - x) + (p1.y - y) * (p1.y - y);
       if (!chosen || off < nearest) chosen = &pairs[k], nearest = off;
     }
-    if (!chosen || (likely > 1 && !know)) return out;
+    out.p1_kept = last.p1_kept;
+    if (likely == 0) out.p1_ties = last.p1_ties;
+    if (likely > 1 && !know && last.p1_ties < kTies) out.p1_ties = last.p1_ties + 1, chosen = nullptr;
+    if (!chosen) return out;
     const Spot& p1 = chosen->p1;
+    // Still a guess if the last was; and where P1 was not in the picture before, the eye may have turned since.
+    out.p1_guessed = likely > 1 && (!know || last.p1_guessed || !std::isfinite(last.p1[0]));
+    if (edge_of) out.p1_kept = {p1.x - middle[0], p1.y - middle[1]};
     out.p1 = {p1.x, p1.y}, out.p1_height = p1.height, out.p1_sigma_px = p1.sigma, out.p1_misfit = p1.misfit;
     out.p1_smear_px = p1.length(), out.p1_dim = dim;
     if (const auto& found = chosen->p4) {

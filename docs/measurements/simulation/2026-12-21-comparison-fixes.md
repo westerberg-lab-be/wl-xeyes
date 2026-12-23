@@ -154,3 +154,17 @@ P1 growing dimmer by a tenth from image to image was good down to a peak of 465 
 after, with P4 or without. With P1 hidden and P4 in view, no image of 400 gives a P1, before or after, half of them just after an
 image that shows both. A P1 this dim with neither a P4 nor an image before it to tell it by stays lost: nothing in the image says
 that it is not P4. The other end, a core over 0.45 mm, needs a P1 of 0.05 mm width 25 000 times brighter than full and so did not come up.
+
+## Weakness A3, two spots that could each be P1
+
+A second spot just like P1 beside it from the first image on, P4 hidden for a second at 500/s and then seen for 100 images (`two`).
+
+| Apart | Coarse good while P4 is hidden, before | After | First P1, before | After | The true P1 once P4 is seen, before | After |
+|---|---|---|---|---|---|---|
+| 0.4 mm | **0 of 500** | **450** | never | the 51st image | 0 of 100 | 100 of 100 |
+| 0.7 mm | **0 of 500** | **450** | when P4 came | the 51st image | 100 | 100 |
+| 1.0 mm | **0 of 500** | **450** | when P4 came | the 51st image | 100 | 100 |
+
+At 0.2 mm the two grow into one patch that is no spot, and P1 is lost before and after. The guess is the spot nearest the pupil's center.
+Here that is the true one; where it is not, coarse is off by the distance between the two, and is called good, until P4 is
+seen (`test_p4_tells_which_of_two_it_was_after_a_wrong_guess`).

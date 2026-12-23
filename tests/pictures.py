@@ -128,7 +128,7 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             p1_sigma_px=v["p1_sigma_px"], p1_misfit=v["p1_misfit"], p4=(v["p4_x"], v["p4_y"]),
             p4_height=v["p4_height"], p4_sigma_px=v["p4_sigma_px"], p4_misfit=v["p4_misfit"], noise_dn=v["noise_dn"],
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
-            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p1_dim=v["p1_dim"] == 1,
+            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p1_dim=v["p1_dim"] == 1, p1_guessed=v["p1_guessed"] == 1,
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),
@@ -144,6 +144,14 @@ def smeared(cam, eye, state, over_deg, parts=25):
         t = (k + 0.5) / parts - 0.5
         out = out + simeyes.light(cam, eye, replace(state, az_deg=state.az_deg + t * over_deg[0], el_deg=state.el_deg + t * over_deg[1]))
     return out / parts
+
+
+def two_p1s(cam, eye, state, apart_mm: float):
+    """The light of an eye with a second spot just like P1, this far to its left."""
+    light, truth = simeyes.light(cam, eye, state), simeyes.truth(cam, eye, state)
+    (rows, columns), spot = simeyes.spot(light.shape, truth.p1[0] - apart_mm * 1000 / cam.um_per_px, truth.p1[1], eye.p1_sigma_um / cam.um_per_px)
+    light[rows, columns] += eye.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, eye) * spot
+    return light
 
 
 def p1_at_peak(cam, eye, state, peak_dn: float):

@@ -391,6 +391,8 @@ struct Control::Work {
       const Tracker::EyeCounts &from = then.eyes[k], &to = now.eyes[k];
       if (const auto words = dim_words(static_cast<double>(to.p1_seen - from.p1_seen), static_cast<double>(to.p1_dim - from.p1_dim)))
         out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = guessed_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_guessed - from.p1_guessed)))
+        out.push_back({"", side, eye + "'s " + *words});
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
     }

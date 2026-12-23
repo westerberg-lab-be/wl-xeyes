@@ -141,7 +141,7 @@ struct Tracker::Path {
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
-    std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_guessed{0}, p1_sum{0};  // the sum in 1/256 of a level
     std::string not_opened;  // why, if it could not be: set before its threads start
     std::string_view why;  // set before `received_all`
     bool lost = false;
@@ -461,6 +461,7 @@ void Tracker::Path::find(Side& side) noexcept {
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
     if (std::isfinite(out.found.p1_height)) {
       side.p1_seen.fetch_add(1, std::memory_order_relaxed);
+      if (out.found.p1_guessed) side.p1_guessed.fetch_add(1, std::memory_order_relaxed);
       if (out.found.p1_dim) side.p1_dim.fetch_add(1, std::memory_order_relaxed);
       side.p1_sum.fetch_add(static_cast<std::uint64_t>(std::max(0.0, out.found.p1_height) * 256), std::memory_order_relaxed);
     }
@@ -814,7 +815,7 @@ Tracker::Counts Tracker::counts() const noexcept {
     std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
     counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;
-    counts.eyes[eye].p1_dim = side.p1_dim;
+    counts.eyes[eye].p1_dim = side.p1_dim, counts.eyes[eye].p1_guessed = side.p1_guessed;
   }
   counts.send = path_->sender->counts();
   counts.new_runs = path_->new_runs;
