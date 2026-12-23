@@ -10,7 +10,8 @@ wl-xpreproc where the barcode fails, knows which recording belongs to which hour
 
 ## On the tracker's PC, and on the rig's PC
 
-1. **Lab time, from `time.wl.works`,** the same source for both, by chrony.
+1. **Lab time, from the lab's own clock box** on its isolated network, the same source for both: by PTP, with NTP from the same box as the
+   fallback. Never from `time.wl.works`, which is on the internet and keeps another clock (the lab owner, 2026-12-23).
 2. **Set once, when the PC starts.** `makestep 0.0001 3` sets a clock that is off by more than 0.1 ms, only in the first three updates. After
    that it is only ever led, and any later start of chrony uses `-R`, which turns the setting off. (We asked for `1.0 3`: a clock 0.9 s off
    would then only be led, which takes 25 hours at 10 parts per million.)
