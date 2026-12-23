@@ -415,7 +415,8 @@ struct Finder::Work {
 
   /// Where the pupil may be: the best place within `kPupilNearMm` of the last pupil, if `near` says it is known, then the
   /// best `kDarkPlaces` of the whole picture, each clear of the boxes of those before it. Each is worked out when it is
-  /// wanted, since the first is nearly always the pupil, and goes to `take_it`, which says whether to stop there.
+  /// wanted, since the first is nearly always the pupil, and goes to `take_it` with whether it is the near one, which says
+  /// whether to stop there.
   template <class TakeIt>
   void dark_places(bool near, Point last_at, TakeIt take_it) {
     const int w = small_wide, h = small_high;
@@ -479,24 +480,26 @@ struct Finder::Work {
         }
       }
     };
-    const auto stop_at = [&](const Picked& picked) {
+    const auto stop_at = [&](const Picked& picked, bool is_near) {
       const auto found = place(place_y(picked.row), place_y(picked.column), boxes[picked.size][0], boxes[picked.size][1]);
-      if (found && take_it(found->first, found->second)) return true;
-      clear_of(picked);
-      return false;
+      return found && take_it(found->first, found->second, is_near);
     };
+    Picked nearby;  // its box keeps nothing out: after a jump the pupil may lie half in it
     std::fill(allowed.begin(), allowed.end(), 1);
     if (near) {
       const double reach = px(kPupilNearMm), n = s.shrink;
-      const Picked picked = best([&](int row, int column, std::size_t) {
+      nearby = best([&](int row, int column, std::size_t) {
         const double dx = (place_y(column) + 0.5) * n - 0.5 - last_at[0], dy = (place_y(row) + 0.5) * n - 0.5 - last_at[1];
         return dy * dy + dx * dx <= reach * reach;
       });
-      if (picked.row >= 0 && stop_at(picked)) return;
+      if (nearby.row >= 0 && stop_at(nearby, true)) return;
     }
     for (int k = 0; k < kDarkPlaces; ++k) {
       const Picked picked = best([&](int, int, std::size_t at) { return allowed[at] != 0; });
-      if (picked.row < 0 || stop_at(picked)) return;
+      if (picked.row < 0) return;
+      const bool looked = picked.row == nearby.row && picked.column == nearby.column && picked.size == nearby.size;
+      if (!looked && stop_at(picked, false)) return;
+      clear_of(picked);
     }
   }
 
@@ -1090,13 +1093,16 @@ struct Finder::Work {
     Point rough{};
     Levels levels{};
     std::optional<std::pair<Ellipse, int>> fitted;
-    dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]}, [&](Point at, const Levels& around) {
+    dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]}, [&](Point at, const Levels& around, bool is_near) {
       if (looked++ == 0) rough = at, levels = around;
       const auto here = pupil(at, around);
       if (!here) return false;
       full_spots({here->first.x, here->first.y});
-      if (spot_count > 0 || !fitted) rough = at, levels = around, fitted = here;
-      return spot_count > 0;
+      // The near look began at the rim of a pupil that jumped so far, and may have traced it badly.
+      const bool jumped = is_near && std::hypot(here->first.x - last.pupil[0], here->first.y - last.pupil[1]) > px(kPupilNearMm);
+      const bool taken = spot_count > 0 && !jumped;
+      if (taken || !fitted) rough = at, levels = around, fitted = here;
+      return taken;
     });
     if (looked == 0) return {};
     Found out;

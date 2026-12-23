@@ -362,6 +362,21 @@ def test_a_dark_place_beside_the_eye_does_not_take_the_pupil(engine, what):
 
 
 @both
+def test_a_small_pupil_is_found_after_any_jump(engine):
+    """XY-091's near look first shut out the whole box around it when it gave no pupil, and with it a small pupil that had
+    jumped 1 to 3 mm and lay half in that box: about 1 picture in 4 lost. Or it traced the pupil badly, from its rim."""
+    cam, rng = camera(400, 340), np.random.default_rng(92)
+    pictures, truths = [], []
+    for _ in range(count(engine, False, 0, 200, 60)):
+        gaze = rng.uniform(-10, 10), rng.uniform(-8, 8)
+        picture, truth = simeyes.render(cam, EYE, State(*gaze, 2.0, 3.6, -4.0), rng)
+        pictures.append(picture)
+        truths.append(truth)
+    misses = [math.dist(f.pupil, t.pupil) for f, t in zip(look(pictures, engine)[0], truths, strict=True)]
+    assert all(miss <= 1.0 for miss in misses), [round(m, 1) for m in misses]
+
+
+@both
 @pytest.mark.parametrize("over", [10.0, 30.0])
 def test_a_sharp_full_square_p1_is_placed_within_its_target(engine, over):
     """XY-037, cases B1 and B2 of the behavioral comparison. P1 as a sharp lamp die makes it: a square 68 um wide (a 1 mm

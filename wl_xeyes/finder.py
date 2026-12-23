@@ -102,15 +102,17 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     look = _Look(image, um_per_px, settings)
     # Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture
     # (the design, §4.3, step 1). The first that gives a pupil with a full patch within P1's reach is taken; else the first
-    # that gives a pupil; else the first place, as a pupil not traced (XY-091).
+    # that gives a pupil; else the first place, as a pupil not traced (XY-091). A pupil from the near look that lies farther
+    # than `PUPIL_NEAR_MM` from the last is only a first that gives one: the look began at its rim, and may have traced it badly.
     last = previous.pupil if previous is not None and math.isfinite(previous.pupil[0] + previous.p1[0]) else None
     first = taken = None
-    for rough, levels in look.dark_places(last):
+    for (rough, levels), near in look.dark_places(last):
         first = first or (rough, levels, None, 0)
         pupil, rays_used = look.pupil(rough, levels)
         if pupil is None:
             continue
-        if look.full_spots((pupil.x, pupil.y)):
+        jumped = near and math.dist((pupil.x, pupil.y), last) > look.px(PUPIL_NEAR_MM)
+        if not jumped and look.full_spots((pupil.x, pupil.y)):
             taken = (rough, levels, pupil, rays_used)
             break
         taken = taken or (rough, levels, pupil, rays_used)
@@ -403,10 +405,11 @@ class _Look:
 
     # 1. The dark place
 
-    def dark_places(self, last: tuple[float, float] | None) -> Iterator[tuple[tuple[float, float], _Levels]]:
+    def dark_places(self, last: tuple[float, float] | None) -> Iterator[tuple[tuple[tuple[float, float], _Levels], bool]]:
         """Where the pupil may be, roughly, and the levels around each: the places whose box is darkest against the ring
-        around it, at the best of a few sizes. First the best within `PUPIL_NEAR_MM` of `last`; then the best
-        `DARK_PLACES` of the whole picture, each clear of the boxes of those before it. Each is worked out when it is
+        around it, at the best of a few sizes. First the best within `PUPIL_NEAR_MM` of `last`, whose box keeps nothing
+        out: after a jump the pupil may lie half in it. Then the best `DARK_PLACES` of the whole picture, each clear of the
+        boxes of those before it. With each, whether it is the near one. Each is worked out when it is
         asked for: the first is nearly always the pupil."""
         n = self.s.shrink
         high, wide = self.high // n, self.wide // n
@@ -449,19 +452,21 @@ class _Look:
         def clear_of(row: int, column: int, outer: int) -> np.ndarray:
             return (np.abs(ys - ys[row])[:, None] > outer) | (np.abs(xs - xs[column])[None] > outer)
 
-        allowed = np.ones((len(ys), len(xs)), dtype=bool)
+        allowed, nearby = np.ones((len(ys), len(xs)), dtype=bool), None
         if last is not None:
             dx, dy = (xs + 0.5) * n - 0.5 - last[0], (ys + 0.5) * n - 0.5 - last[1]
             near = self.px(PUPIL_NEAR_MM)
-            picked = best(dy[:, None] ** 2 + dx[None] ** 2 <= near**2)
-            if picked is not None:
-                yield from self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
-                allowed &= clear_of(picked[0], picked[1], picked[3])
+            nearby = best(dy[:, None] ** 2 + dx[None] ** 2 <= near**2)
+            if nearby is not None:
+                for place in self._place(small, blocks, sums, ys[nearby[0]], xs[nearby[1]], *nearby[2:]):
+                    yield place, True
         for _ in range(DARK_PLACES):
             picked = best(allowed)
             if picked is None:
                 break
-            yield from self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:])
+            if picked != nearby:  # that one has been looked at
+                for place in self._place(small, blocks, sums, ys[picked[0]], xs[picked[1]], *picked[2:]):
+                    yield place, False
             allowed &= clear_of(picked[0], picked[1], picked[3])
 
     def _place(self, small, blocks, sums, y: int, x: int, inner: int, outer: int) -> list:
