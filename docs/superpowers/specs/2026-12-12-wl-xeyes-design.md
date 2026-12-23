@@ -210,6 +210,10 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 | **Full** | 14.3 TB | **71 TB** | 36 h: **does not finish overnight** | **3.6 h: finishes** |
 | **Condensed** | about 3.2 TB | **about 16 TB** | about 8 h: finishes | under 1 h |
 
+- **For the cameras chosen, a Blackfly pair at 500/s (PI, 2026-12-19), plan on about 0.37 TB an hour, 7.5 TB a week for each rig** (720 × 540 at 8 bits, both eyes; 4 hours a
+  day, 5 days a week; ARITHMETIC, before compression). In it: 4 minutes in full a session, the blinks reckoned below, the images kept as a check
+  whatever the tracker sees (2 s a minute, 1 in 50), and the measurements. The table above is for 1000/s and leaves the check images out. The hours are assumed, and an
+  animal that loses the signal more often costs more: full video is 1.4 TB an hour.
 - A night is 14 h; links at 0.11 and 1.1 GB/s (ASSUMED). At 10 gigabit the rest must keep up too: compressing, the NAS writing, and reading back to check, each at 0.28 GB/s or more. At 1 gigabit, compression would have to shrink full video 2.6 times.
 - **What compression saves is unknown until real images are tested.** It depends on noise: if the noise is 2 brightness steps, nothing lossless can do better than about 2.6 times; at 4 steps, 2 times (ARITHMETIC).
 - Condensed assumes 10 blinks a minute, 0.25 s each with 0.5 s kept on both sides. Primates average about 7, with a wide spread ([Tada 2013](https://pmc.ncbi.nlm.nih.gov/articles/PMC3669291), search text). Lost stretches come on top. Measurements and patches add 0.2 TB a week.
