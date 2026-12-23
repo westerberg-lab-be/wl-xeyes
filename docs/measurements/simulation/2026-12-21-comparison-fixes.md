@@ -81,7 +81,7 @@ The upper lid comes down over 0.4 s and rests for a second at 1000/s over part o
 | 40% | 0 of 1000 (blink) | 0 of 1000 (blink) | | |
 
 After, coarse is *pupil lost* in the first two. At 40% the lid's edge is 0.24 mm above P4, inside the 0.3 mm the finder looks for
-P4 in, and the finder takes the lid, which is brighter, and gives no P4: a loss, never a false position (XY-110).
+P4 in, and the finder took the lid, which is brighter, and gave no P4: a loss, never a false position (XY-110). **That is closed below.**
 
 **Real blinks, the other way round** (`d1b`): the 29 blinks of five simulated minutes at 500/s, 3175 images with the lid moving or
 down, every one a chance to call a hidden eye good.
@@ -188,3 +188,11 @@ How far from round P4 is comes from one more linear step after its fit. Noise al
 the limit has a part for it: of 300 round ones at each of SNR 8 to 180 and widths 0.028 to 0.038 mm, the longest 1 in 100 was 0.035 mm at
 SNR 8, 0.016 at 45 and 0.012 at 90. A streak is long too, so a P4 that moved is kept: in simulated movements of 1 to 16° (peaks 156 to
 600°/s, 500 and 1000 images a second) all 2412 images had a good fine signal; without that rule 5 of the 267 of them tried did not.
+
+## XY-110, a lid just above P4 (welfare item 3)
+
+P4 is no longer looked for on the upper lid, nor within 0.10 mm below its edge. `d1` at 40% of the pupil's edge hidden: **fine good in 0 of
+1000 images before, 991 after** (the 9 are those right after the lid came to rest), 0.0004 px off on average, SD 0.028 px. 30% and
+35% are as they were. In the blinks of `d1b`, a fine signal while the pupil's middle is covered: **0 of 1181** as before; kept with the
+lid elsewhere on its way: 251 of 3175 (227 before), at most 20 images (40 ms) in one blink, 0.092 px off at worst. A lid nearer to P4 than
+0.15 mm is a blink still, by the rule of XY-020, which this does not touch.

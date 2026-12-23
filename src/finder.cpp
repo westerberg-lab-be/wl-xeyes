@@ -36,7 +36,7 @@ constexpr int kTies = 50;  // pictures that two spots alike are refused for (wl_
 // A P1 without a full patch (wl_xeyes/finder.py has why).
 constexpr std::size_t kDimPixels = 3;
 constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5;
-constexpr double kP4SeenNoises = 6.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20;
+constexpr double kP4SeenNoises = 6.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20, kP4BelowLidMm = 0.10;
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
 // P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xeyes/finder.py has why).
@@ -907,7 +907,7 @@ struct Finder::Work {
     return std::hypot(p1.x - x, p1.y - y) <= px(kDimNearMm) && p1.height >= kDimKeeps * was;
   }
 
-  std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels) {
+  std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm) {
     double x, y;
     if (pupil) {
       const double u = (p1.x - pupil->x) * um / 1000, w = (p1.y - pupil->y) * um / 1000;
@@ -932,8 +932,11 @@ struct Finder::Work {
       inner = *pupil;
       inner.wide -= in, inner.narrow -= in;
     }
+    // Below the upper lid's edge, which may be brighter than P4 (XY-110).
+    const double lid = pupil && std::isfinite(upper_mm) ? pupil->y - px(upper_mm - kP4BelowLidMm) : -1.0;
     int best = -1, best_x = 0, best_y = 0;
     for (int row = static_cast<int>(fy0); row <= fy1; ++row) {
+      if (row <= lid) continue;
       for (int col = static_cast<int>(fx0); col <= fx1; ++col) {
         if ((col - x) * (col - x) + (row - y) * (row - y) > reach * reach) continue;
         if ((col - p1.x) * (col - p1.x) + (row - p1.y) * (row - p1.y) <= clear * clear) continue;
@@ -1355,7 +1358,7 @@ struct Finder::Work {
       const auto p1 = fit_p1(spots[k], levels.noise);
       if (!p1 || (spot_long[k] && p1->length() == 0)) continue;
       if ((edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-      pairs[count] = {*p1, p4(*p1, edge_of, levels)};
+      pairs[count] = {*p1, p4(*p1, edge_of, levels, out.lid_upper_mm)};
       any_p4 |= has_p4(pairs[count++]);
     }
     const bool dim = spot_count == 0;  // and only then: a full patch that is not P1 may be the lid's, over P1
@@ -1364,7 +1367,7 @@ struct Finder::Work {
       for (std::size_t k = 0; k < spot_count; ++k) {
         const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
         if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-        const auto its_p4 = p4(*p1, edge_of, levels);
+        const auto its_p4 = p4(*p1, edge_of, levels, out.lid_upper_mm);
         if (!dim_is_p1(*p1, its_p4, middle, levels)) continue;
         pairs[count] = {*p1, its_p4};
         any_p4 |= has_p4(pairs[count++]);

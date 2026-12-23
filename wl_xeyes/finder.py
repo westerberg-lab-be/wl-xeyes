@@ -134,6 +134,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         return Found() if previous is None else Found(p1_ties=previous.p1_ties, p1_kept=previous.p1_kept)
     rough, levels, pupil, rays_used = taken or first
     seen: dict = {"noise_dn": levels.noise}
+    upper = math.nan
     if pupil is not None:
         upper, lower = look.lids(pupil, pupil.x, levels)
         seen |= dict(
@@ -147,14 +148,14 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         if long and p1 is not None and p1.smear == (0.0, 0.0):
             continue
         if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
-            spots.append((p1, look.p4(p1, pupil, previous, levels)))
+            spots.append((p1, look.p4(p1, pupil, previous, levels, upper)))
     dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
     if dim:
         for at in look.dim_spots(middle, levels):
             p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
             if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.on_a_lid(p1, pupil, levels)):
                 continue
-            p4 = look.p4(p1, pupil, previous, levels)
+            p4 = look.p4(p1, pupil, previous, levels, upper)
             if _dim_is_p1(p1, p4, middle, previous, look, levels):
                 spots.append((p1, p4))
     chosen, guessed, ties = _choose(spots, middle, previous, levels.noise)
@@ -269,6 +270,8 @@ DIM_PIXELS, DIM_NARROWEST_MM, DIM_NEAR_MM, DIM_KEEPS = 3, 0.015, 0.12, 0.5
 P4_SEEN_NOISES = 6.0
 #: P4 is looked for this far inside the pupil's edge, and this far from P1.
 P4_INSIDE_MM, P4_CLEAR_OF_P1_MM = 0.09, 0.20
+#: And this far below the upper lid's edge, which the lens blurs.
+P4_BELOW_LID_MM = 0.10
 #: P1 must move at least this much (SD) against the pupil, in every direction, to learn P4's place from.
 LEARN_SPREAD_MM = 0.05
 
@@ -829,9 +832,9 @@ class _Look:
                 kept[least] = (top, at)
         return [at for _, at in kept]
 
-    def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels) -> _Spot | None:
-        """The brightest spot near where P4 should be, fitted. Without a pupil, P4 should be as far from
-        P1 as it last was."""
+    def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels, upper: float) -> _Spot | None:
+        """The brightest spot near where P4 should be, fitted, and clear of the upper lid, which is `upper` mm above the pupil's
+        center and may be brighter (XY-110). Without a pupil, P4 should be as far from P1 as it last was."""
         if pupil is not None:
             u, v = ((at - to) * self.um / 1000 for at, to in ((p1.x, pupil.x), (p1.y, pupil.y)))
             a, b, c, d, e, f = self.s.p4_model
@@ -853,6 +856,8 @@ class _Look:
             if inner is None:
                 return None
             use &= inner.holds(columns, rows)
+            if math.isfinite(upper):
+                use &= rows > pupil.y - self.px(upper - P4_BELOW_LID_MM)
         if not use.any():
             return None
         window = self.image[y0 - 1 : y1 + 2, x0 - 1 : x1 + 2].astype(np.int64)

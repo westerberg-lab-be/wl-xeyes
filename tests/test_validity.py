@@ -378,6 +378,16 @@ def test_a_lid_over_the_pupil_s_middle_is_a_blink_however_slowly_it_came(engine)
     assert {(j.fine_mark, j.coarse_mark) for j in judged[fall:]} == {(Mark.BLINK, Mark.BLINK)}
 
 
+@both
+def test_a_brighter_lid_just_above_p4_is_not_p4(engine):
+    """XY-110: at 40% of the edge hidden the lid is 0.24 mm above P4, within the 0.3 mm that P4 is looked for in."""
+    cam, rng = camera(400, 340), np.random.default_rng(23)
+    pictures, fall, true_fine = _lid_resting(cam, rng, 0.40, 400, 200)
+    judged = look(pictures, engine, rate_hz=250.0)[1][fall + 25 :]  # 0.1 s after it came to rest
+    assert [j.fine_mark for j in judged].count(Mark.GOOD) == len(judged)
+    assert math.dist(np.mean([j.fine for j in judged], 0), true_fine) < 0.05
+
+
 def test_p4_is_kept_only_while_well_below_the_lid():
     """XY-020: P4, 0.405 mm above the pupil's middle here, must stay `p4_edge_mm` (0.15 mm) clear of the lid, and have been
     for `blink_ends_ms`; and P1 and P4 must hold by the limits they always have."""
