@@ -102,7 +102,7 @@ class Judge:
         has_pupil = math.isfinite(found.pupil[0])
         has_p1 = (
             math.isfinite(found.p1[0])
-            and found.p1_sigma_px * mm <= self._limits.p1_widest_mm
+            and _width_at_rest(found.p1_sigma_px, found.p1_smear_px) * mm <= self._limits.p1_widest_mm
             and found.p1_misfit <= self._limits.p1_worst_misfit
         )
         hidden = _hidden(found, mm) if has_pupil else 0.0
@@ -190,7 +190,7 @@ class Judge:
         return (
             math.isfinite(found.p4[0])
             and found.p4_height >= limits.p4_min_snr * found.noise_dn
-            and limits.p4_narrowest_mm <= found.p4_sigma_px * mm <= limits.p4_widest_mm
+            and limits.p4_narrowest_mm <= _width_at_rest(found.p4_sigma_px, found.p4_smear_px) * mm <= limits.p4_widest_mm
             and found.p4_misfit <= limits.p4_worst_misfit
             and math.hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits.p4_from_p1_mm
             and (not has_pupil or _inside(found, found.p4) * mm >= limits.p4_edge_mm)
@@ -214,6 +214,12 @@ class Judge:
 def _middle(values: Sequence[float]) -> float:
     """The middle one; of an even count, the lower of the two; NaN of none."""
     return float(np.sort(values)[(len(values) - 1) // 2]) if values else math.nan
+
+
+def _width_at_rest(sigma: float, smear: float) -> float:
+    """A spot's width without its streak: the eye's movement during the exposure is no fault of the spot. A streak of length L adds
+    L^2/12 to the spread along it, so half that to the mean of the two ways."""
+    return math.sqrt(max(sigma**2 - smear**2 / 24, 0.0))
 
 
 def _hidden(found: Found, mm: float) -> float:

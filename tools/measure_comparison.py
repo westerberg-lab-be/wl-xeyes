@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The behavioral comparison's four finder cases, measured on simulated eyes by the numpy finder and judge.
+"""The behavioral comparison's cases, measured on simulated eyes by the numpy finder and judge.
 
-    python tools/measure_comparison.py [--only c2,a1,b2,d1,d1b] [--out FILE.json]
+    python tools/measure_comparison.py [--only c2,blur] [--out FILE.json]
 
 Each case is drawn the same way every time (fixed seeds), so the same code gives the same numbers on any machine. Run it
 on the code before a fix and after it: the record `docs/measurements/simulation/2026-12-21-comparison-fixes.md` holds
@@ -22,6 +22,12 @@ held to it picture by picture by `tests/test_agreement.py`.
 - **d1b** (XY-020): real blinks, the other way round: every blink of five simulated minutes at 500/s, each with 0.2 s of open
   eye before it and 0.15 s after. How many images of them give a fine signal under a lid that is not open; none may with the
   pupil's middle covered; and how far off that signal is.
+
+The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 above), by what each is about:
+
+- **blur** (A1): the eye turning at an even speed while the image is exposed, so that P1 is drawn over 0 to 0.12 mm and P4 over
+  2.6 times that; in four directions, each image alone. How often each signal is good, and P1's and P4's worst distance from
+  where they were at the exposure's middle.
 """
 
 from __future__ import annotations
@@ -255,20 +261,48 @@ def d1b(seconds: float = 300.0, rate_hz: float = 500.0) -> dict:
     }
 
 
+def blur(each: int = 20) -> dict:
+    cam, eye, rng = camera(300, 280), Eye(), np.random.default_rng(30)
+    results = {}
+    for p1_mm in (0.0, 0.03, 0.06, 0.08, 0.10, 0.12):
+        for snr in (24.0, 45.0):
+            coarse = fine = 0
+            p1_off, p4_off = [0.0], [0.0]
+            for way in range(0, 180, 45):
+                over, state = p1_mm / 0.091, State(0.3, 0.2, 5.0, 3.6, -4.0, p4_snr=snr)
+                parts = [(k + 0.5) / 25 - 0.5 for k in range(25)]
+                light = sum(simeyes.light(cam, eye, replace(
+                    state, az_deg=state.az_deg + t * over * math.cos(math.radians(way)),
+                    el_deg=state.el_deg + t * over * math.sin(math.radians(way)))) for t in parts) / 25
+                truth = simeyes.truth(cam, eye, state)
+                for found, e in judged((simeyes.expose(cam, light, rng) for _ in range(each)), alone=True):
+                    if e.coarse_mark == Mark.GOOD:
+                        coarse += 1
+                        p1_off.append(math.dist(found.p1, truth.p1))
+                    if e.fine_mark == Mark.GOOD:
+                        fine += 1
+                        p4_off.append(math.dist(found.p4, truth.p4))
+            results[f"p1_{p1_mm:.2f}mm_snr{snr:.0f}"] = {
+                "images": 4 * each, "coarse_good": coarse, "fine_good": fine,
+                "p1_worst_px": round(max(p1_off), 3), "p4_worst_px": round(max(p4_off), 3)}
+    return results
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--only", default="c2,a1,b2,d1,d1b")
+    parser.add_argument("--only", default=",".join(CASES))
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
-    cases = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b}
     answer = {}
     for name in args.only.split(","):
-        answer[name] = cases[name]()
+        answer[name] = CASES[name]()
         print(name, json.dumps(answer[name]), flush=True)
     if args.out:
         args.out.write_text(json.dumps(answer, indent=1) + "\n", encoding="utf-8")
     return 0
 
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur}
 
 if __name__ == "__main__":
     sys.exit(main())

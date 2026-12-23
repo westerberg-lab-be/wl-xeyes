@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, camera, look, program, settings_text, sizes
+from pictures import UM, camera, look, program, settings_text, sizes, smeared
 
 from wl_xeyes import simeyes, simmotion
 from wl_xeyes.finder import Settings
@@ -33,6 +33,11 @@ def _everything(cam, runs, rng):
     square = Eye(p1_square_um=68.0, p1_sigma_um=15.0)
     for k in range(12):
         yield simeyes.render(cam, square, State(0.04 * k, 0.03 * k, 5.0, 3.6, -4.0), rng)[0]
+    # The eye turning during the exposure: P1 and P4 are streaks, the last too long for P4.
+    for degrees in (0.4, 0.7, 1.0, 1.3, 1.7):
+        for turn in (0.3, 1.4, 2.6):
+            over = degrees * math.cos(turn), degrees * math.sin(turn)
+            yield simeyes.expose(cam, smeared(cam, Eye(), State(over[0], over[1], 5.0, 3.6, -4.0), over), rng)
     trace = simmotion.trace(60.0, 1000, rng)
     lid = np.array([s.lid_upper_mm for s in trace])
     moving = np.flatnonzero(lid[: -2 * RUN] < simmotion.LID_UPPER_MM)
@@ -69,6 +74,8 @@ def test_cpp_agrees_with_the_judge(full):
         assert f.rays_used == g.rays_used, k
         for name in ("pupil", "p1", "p4"):
             assert _same(getattr(f, name), getattr(g, name), 0.002), (k, name)
+        for name in ("p1_smear_px", "p4_smear_px"):
+            assert _same(getattr(f, name), getattr(g, name), 0.005), (k, name)
         for name in ("axes_px", "lid_upper_mm", "lid_lower_mm"):
             assert _same(getattr(f, name), getattr(g, name), 0.005, relative=True), (k, name)
         for name in ("angle_rad", "p1_height", "p1_sigma_px", "p1_misfit", "p4_height", "p4_sigma_px", "p4_misfit",

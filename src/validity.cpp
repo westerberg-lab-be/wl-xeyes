@@ -29,6 +29,9 @@ double inside(const Found& f, const std::array<double, 2>& at) {
   return slope > 0 ? (1 - out) * out / slope : narrow;
 }
 
+/// A spot's width without its streak: a streak of length L adds L^2/12 to the spread along it, so half that to the mean.
+double width_at_rest(double sigma, double smear) { return std::sqrt(std::max(sigma * sigma - smear * smear / 24, 0.0)); }
+
 }  // namespace
 
 void Judge::Ring::add(double v, std::uint64_t at) noexcept {
@@ -85,7 +88,7 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   started_ = true, pulse_ = pulse;
   const double mm = um_per_px / 1000;
   const bool has_pupil = std::isfinite(found.pupil[0]);
-  const bool has_p1 = std::isfinite(found.p1[0]) && found.p1_sigma_px * mm <= limits_.p1_widest_mm &&
+  const bool has_p1 = std::isfinite(found.p1[0]) && width_at_rest(found.p1_sigma_px, found.p1_smear_px) * mm <= limits_.p1_widest_mm &&
                       found.p1_misfit <= limits_.p1_worst_misfit;
   const double hidden = has_pupil ? hidden_part(found, mm) : 0.0;
 
@@ -178,8 +181,9 @@ bool Judge::clear_of_the_lid(const Found& found, double mm) const noexcept {
 }
 
 bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {
+  const double wide = width_at_rest(found.p4_sigma_px, found.p4_smear_px) * mm;
   return std::isfinite(found.p4[0]) && found.p4_height >= limits_.p4_min_snr * found.noise_dn &&
-         limits_.p4_narrowest_mm <= found.p4_sigma_px * mm && found.p4_sigma_px * mm <= limits_.p4_widest_mm &&
+         limits_.p4_narrowest_mm <= wide && wide <= limits_.p4_widest_mm &&
          found.p4_misfit <= limits_.p4_worst_misfit &&
          std::hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits_.p4_from_p1_mm &&
          (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);

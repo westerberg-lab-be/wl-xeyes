@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, finder, validity
+from wl_xeyes import cameras, finder, simeyes, validity
 from wl_xeyes.finder import Found, Settings
 from wl_xeyes.live import Mark
 
@@ -128,12 +128,22 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             p1_sigma_px=v["p1_sigma_px"], p1_misfit=v["p1_misfit"], p4=(v["p4_x"], v["p4_y"]),
             p4_height=v["p4_height"], p4_sigma_px=v["p4_sigma_px"], p4_misfit=v["p4_misfit"], noise_dn=v["noise_dn"],
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
+            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"],
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),
             (v["coarse_x"], v["coarse_y"]), v["fine_confidence"], v["coarse_confidence"], v["pupil_mm"],
         ))
     return found, judged
+
+
+def smeared(cam, eye, state, over_deg, parts=25):
+    """The light of an eye that turns by `over_deg` (across, up), evenly, while the picture is exposed; `state` is its middle."""
+    out = 0.0
+    for k in range(parts):
+        t = (k + 0.5) / parts - 0.5
+        out = out + simeyes.light(cam, eye, replace(state, az_deg=state.az_deg + t * over_deg[0], el_deg=state.el_deg + t * over_deg[1]))
+    return out / parts
 
 
 def cpp_defaults() -> dict:

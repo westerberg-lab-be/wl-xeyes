@@ -108,3 +108,31 @@ took turns, and each of 1000 different pictures counts by its fastest of 40 pass
 
 About 10 to 20% more, for the square fit of P1 and for finding the pupil by where it last was. The plan's target, 0.4 ms at the
 middle, is for the tracker PC, and neither build is at it here.
+
+# The second list: weaknesses A1 to A8 (2026-12-23)
+
+Made the same way, by the same tool. "Before" is 342bdf2, the last commit of the first list; "after" is the commit that adds
+each section. These cases are the second list's own A1 to A8: its A1 is not the A1 above.
+
+## Weakness A1, an eye that turns during the exposure
+
+The eye turns evenly while the image is exposed, in four directions, 80 images each seen alone (`blur`). P1 of 0.10 mm is
+1160 degrees a second at the example camera's 0.95 ms. "Worst" is the farthest a good P4 lay from where it was at the exposure's middle.
+
+| P1's streak, P4's SNR | P1 good, before | Fine good, before | P4's worst, before | P1 good, after | Fine good, after | P4's worst, after |
+|---|---|---|---|---|---|---|
+| none, 45 | 80 | 80 | 0.10 px | 80 | 80 | 0.10 px |
+| 0.03 mm, 45 | 80 | 80 | 0.10 px | 80 | 80 | 0.08 px |
+| 0.06 mm, 45 | 80 | **17** | 0.21 px | 80 | **80** | 0.12 px |
+| 0.08 mm, 45 | **61** | **0** | | 80 | **80** | 0.14 px |
+| 0.10 mm, 45 | **15** | **1** | 1.56 px | 80 | **80** | 0.18 px |
+| 0.12 mm, 45 | **0** | **0** | | 80 | **80** | 0.29 px |
+| 0.08 mm, 24 | 62 | 58 | 1.25 px | 80 | 80 | 0.28 px |
+| 0.10 mm, 24 | 20 | 12 | 1.85 px | 80 | 71 | 0.41 px |
+
+What is still lost at 24 is P4 below `p4_min_snr`: its light is spread over a longer line. No mark says that a sample was
+taken while the eye moved: that needs a value the frozen live signal does not have (XY-044).
+
+**The finder's time**, 342bdf2 against A1's build in turns, as above, on the same Mac under heavy other work (load 76 and 68):
+middle 0.607 and 0.523 ms before, 0.636 and 0.529 ms after; 99% 0.873 and 0.747 before, 1.026 and 0.833 after; the longest 0.978
+and 0.829 before, 1.606 and 1.374 after. So the middle costs 1 to 5% more, and the few images that hold a streak about 0.5 ms more.

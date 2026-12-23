@@ -49,6 +49,10 @@ struct Found {
   double noise_dn = kNotFound;
   double lid_upper_mm = kNotFound;
   double lid_lower_mm = kNotFound;
+  /// How long each reflection's streak is, from end to end, where the eye moved during the exposure; 0 at rest. For `Judge`
+  /// only: the files have no column for it. A width above is the streak's too.
+  double p1_smear_px = 0;
+  double p4_smear_px = 0;
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few
@@ -65,8 +69,9 @@ class Finder {
   Finder& operator=(Finder&&) noexcept;
 
   /// One picture, row by row. Nothing is found in a picture of another size. What it finds helps it to
-  /// choose in the next picture.
-  Found find(std::span<const std::uint8_t> image) noexcept;
+  /// choose in the next picture. `noise_dn`, where given, is the noise the reflections are judged by, for a picture drawn
+  /// around kept pixels (`record_again`).
+  Found find(std::span<const std::uint8_t> image, double noise_dn = kNotFound) noexcept;
 
   /// Goes on where another finder of this eye stops: its last picture helps to choose in the next. In Python that is
   /// `find`'s `previous`.

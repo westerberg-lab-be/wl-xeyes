@@ -40,6 +40,13 @@ constexpr int kSquareSteps = 20;
 constexpr double kSquareStart = 0.4, kSquareSharpest = 0.1, kSquareSmallest = 0.05;
 constexpr double kSquareDamp = 1e-3, kSquareHarder = 10.0, kSquareEasier = 0.3;
 constexpr double kSquareSettledPx = 1e-3, kSquareSettledPart = 1e-3;
+// P1 and P4 as streaks, where the eye moved during the exposure (wl_xeyes/finder.py has why).
+constexpr double kSmearTried = 1.8;
+constexpr std::array kSmearAt{-0.906179845938664 / 2, -0.5384693101056831 / 2, 0.0, 0.5384693101056831 / 2, 0.906179845938664 / 2};
+constexpr std::array kSmearPart{0.2369268850561891 / 2, 0.4786286704993665 / 2, 0.5688888888888889 / 2, 0.4786286704993665 / 2, 0.2369268850561891 / 2};
+constexpr int kSmearSteps = 25;
+constexpr double kSmearP1Mm = 0.18, kSmearP4Mm = 0.36, kSmearP4OverP1 = 2.5, kSmearAside = 0.5, kSmearLeastMm = 0.02, kSmearSureMm = 0.05;
+constexpr std::array kSmearP4Ratio{2.1, 3.5};
 
 using Point = std::array<double, 2>;
 
@@ -215,7 +222,9 @@ std::optional<Ellipse> fit_ellipse(std::span<const Point> points) {
 }
 
 struct Spot {
-  double x, y, height, sigma, misfit;
+  double x, y, height, sigma, misfit;  // sigma: of the round bell with the same spread, streak and all
+  Point smear{0, 0};                   // the streak, from end to end, px
+  double length() const { return std::hypot(smear[0], smear[1]); }
 };
 
 struct Side {
@@ -331,6 +340,7 @@ struct Finder::Work {
   std::vector<std::uint8_t> full;
   std::vector<std::int32_t> patch;
   std::array<Point, kSpots> spots{};
+  std::array<bool, kSpots> spot_long{};  // longer than round
   std::size_t spot_count = 0;
 
   Work(const Settings& settings, int width, int height, float um_per_px)
@@ -854,8 +864,10 @@ struct Finder::Work {
     const double n = static_cast<double>(count), across = std::sqrt(4 * n / kPi);
     const Point at_px{corner_at[0] + sum_x / n, corner_at[1] + sum_y / n};
     if (!(smallest <= across && across <= largest)) return false;
-    if (std::max(one, other) > 1.4 * std::min(one, other) + 1) return false;
+    const double round = 1.4 * std::min(one, other) + 1;
+    if (std::max(one, other) > round + px(kSmearP1Mm)) return false;
     if (std::hypot(at_px[0] - middle[0], at_px[1] - middle[1]) > reach) return false;
+    spot_long[spot_count] = std::max(one, other) > round;  // P1 only as a streak
     spots[spot_count++] = at_px;
     return true;
   }
@@ -903,7 +915,22 @@ struct Finder::Work {
       }
     }
     if (best < 0) return {};
-    return fit({static_cast<double>(best_x), static_cast<double>(best_y)}, half_px, levels.noise, false);
+    const Point brightest{static_cast<double>(best_x), static_cast<double>(best_y)};
+    const auto found = fit(brightest, half_px, levels.noise, false);
+    double length = p1.length();
+    if (std::hypot(p1.x - last.p1[0], p1.y - last.p1[1]) < length / 2) length = 0;  // where it was: long, but not from moving
+    const bool sure = length >= px(kSmearSureMm);
+    if (length > 0 && (sure || !found || found->misfit > kSmearTried)) {
+      // P1 is a streak in this image, so P4 is one too, along the same line, and needs a wider patch.
+      const Point along{kSmearP4OverP1 * p1.smear[0], kSmearP4OverP1 * p1.smear[1]};
+      const auto again = fit_smeared<false>(found ? Point{found->x, found->y} : brightest, half(s.p1_patch_mm), levels.noise, along);
+      if (again) {
+        const double aside = std::abs(again->smear[0] * p1.smear[1] - again->smear[1] * p1.smear[0]), far = again->length();
+        if (aside <= kSmearAside * length * far && kSmearP4Ratio[0] * length <= far && far <= kSmearP4Ratio[1] * length) return again;
+      }
+      if (sure) return {};  // not moving with P1: part of a streak, or not this eye's P4
+    }
+    return found;
   }
 
   std::optional<Spot> fit(Point start, int half_px, double noise, bool leave_full_out) {
@@ -982,10 +1009,142 @@ struct Finder::Work {
   std::optional<Spot> fit_p1(Point start, double noise) {
     const int half_px = half(s.p1_patch_mm);
     const auto bell = fit(start, half_px, noise, true);
-    auto square = fit_square(bell ? Point{bell->x, bell->y} : start, half_px, noise);
-    if (!square || (bell && bell->misfit <= square->misfit)) return bell;
-    if (bell) square->height = bell->height;
-    return square;
+    auto best = bell;
+    if (const auto square = fit_square(bell ? Point{bell->x, bell->y} : start, half_px, noise);
+        square && !(bell && bell->misfit <= square->misfit)) {
+      best = square;
+      if (bell) best->height = bell->height;
+    }
+    if (!best || best->misfit > kSmearTried) {
+      if (const auto streak = fit_smeared<true>(start, half_px, noise, {}); streak && (!best || streak->misfit < best->misfit)) {
+        best = streak;
+        if (bell) best->height = bell->height;
+      }
+    }
+    return best;
+  }
+
+  /// P1 or P4 as a streak: what it is at rest, spread evenly along a straight line (wl_xeyes/finder.py, `fit_smeared`). P1 is at
+  /// rest a blurred square, and its line starts from how its full pixels lie; P4 a round bell, its line starting from `along`.
+  template <bool IsP1>
+  std::optional<Spot> fit_smeared(Point start, int half_px, double noise, Point along) {
+    constexpr int kMoves = IsP1 ? 6 : 5, kAll = kMoves + 4;  // place, blur, half side of P1, line; then shape and background
+    const int cx = round_half_up(start[0]), cy = round_half_up(start[1]), count = 2 * half_px + 1;
+    if (!(half_px <= cx && cx < wide - half_px && half_px <= cy && cy < high - half_px)) return {};
+    const double full_at = IsP1 ? s.full_dn : 256;
+    int used = 0, full_n = 0;
+    double mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    for (int i = 0; i < count; ++i) {
+      for (int k = 0; k < count; ++k) {
+        if (at(cy - half_px + i, cx - half_px + k) < full_at) {
+          ++used;
+        } else {
+          ++full_n, mx += k, my += i, xx += k * k, yy += i * i, xy += i * k;
+        }
+      }
+    }
+    if (used < 16 || (IsP1 && full_n < 3)) return {};
+    const double spot = px(s.spot_sigma_mm), broad = 2.5 * spot, least = kSquareSmallest * spot, most = px(s.p1_full_mm[1]) / 2;
+    const double longest = px(IsP1 ? kSmearP1Mm : kSmearP4Mm);
+    double x = start[0], y = start[1], vx = along[0], vy = along[1], sharpest = 0.4 * spot, sigma = spot, half_side = 0;
+    if constexpr (IsP1) {
+      mx /= full_n, my /= full_n, xx = xx / full_n - mx * mx, yy = yy / full_n - my * my, xy = xy / full_n - mx * my;
+      x = cx - half_px + mx, y = cy - half_px + my;
+      const double size = std::hypot((xx - yy) / 2, xy), turn = 0.5 * std::atan2(2 * xy, xx - yy);
+      const double long_side = std::sqrt(12 * std::max((xx + yy) / 2 + size, 0.0)), short_side = std::sqrt(12 * std::max((xx + yy) / 2 - size, 0.0));
+      const double far = std::max(long_side - short_side, 1.0);
+      vx = far * std::cos(turn), vy = far * std::sin(turn);
+      sharpest = kSquareSharpest * spot, sigma = kSquareStart * spot, half_side = std::min(std::max(short_side / 2, least), most);
+    }
+    std::array<std::conditional_t<IsP1, SquareSide, Side>, kSmearAt.size()> a, b;
+    struct Fitted {
+      double cost = 0, tallest = 0;
+      std::array<double, 4> answer{};
+      std::array<std::array<double, kAll + 1>, kAll + 1> sums{};
+    };
+    const auto fitted = [&](double at_x, double at_y, double blur, double reach, double to_x, double to_y) -> std::optional<Fitted> {
+      for (std::size_t n = 0; n < kSmearAt.size(); ++n) {
+        if constexpr (IsP1) {
+          square(at_x + kSmearAt[n] * to_x, reach, blur, cx - half_px, count, a[n]);
+          square(at_y + kSmearAt[n] * to_y, reach, blur, cy - half_px, count, b[n]);
+        } else {
+          bell(at_x + kSmearAt[n] * to_x, blur, cx - half_px, count, a[n]);
+          bell(at_y + kSmearAt[n] * to_y, blur, cy - half_px, count, b[n]);
+        }
+      }
+      Fitted out;
+      for (int i = 0; i < count; ++i) {
+        const std::uint8_t* row = image + static_cast<std::size_t>(cy - half_px + i) * wide + cx - half_px;
+        for (int k = 0; k < count; ++k) {
+          double shape = 0, over = 0, under = 0, blurs = 0, grows = 0, over_t = 0, under_t = 0;
+          for (std::size_t n = 0; n < kSmearAt.size(); ++n) {
+            const double part = kSmearPart[n], bv = part * b[n].value[i], av = a[n].value[k];
+            const double o = bv * a[n].move[k], u = part * b[n].move[i] * av;
+            shape += bv * av, over += o, under += u, over_t += kSmearAt[n] * o, under_t += kSmearAt[n] * u;
+            blurs += bv * a[n].widen[k] + part * b[n].widen[i] * av;
+            if constexpr (IsP1) grows += bv * a[n].grow[k] + part * b[n].grow[i] * av;
+          }
+          out.tallest = std::max(out.tallest, shape);
+          if (row[k] >= full_at) continue;
+          std::array<double, kAll + 1> f;
+          int c = 0;
+          f[c++] = over, f[c++] = under, f[c++] = blurs;
+          if constexpr (IsP1) f[c++] = grows;
+          f[c++] = over_t, f[c++] = under_t, f[c++] = shape, f[c++] = 1.0;
+          f[c++] = k - half_px, f[c++] = i - half_px, f[c++] = row[k];
+          for (int p = 0; p <= kAll; ++p)
+            for (int q = 0; q <= p; ++q) out.sums[p][q] += f[p] * f[q];
+        }
+      }
+      for (int p = 0; p <= kAll; ++p)
+        for (int q = p + 1; q <= kAll; ++q) out.sums[p][q] = out.sums[q][p];
+      std::array<std::array<double, 4>, 4> m{};
+      for (int p = 0; p < 4; ++p) {
+        for (int q = 0; q <= p; ++q) m[p][q] = out.sums[kMoves + p][kMoves + q];
+        out.answer[p] = out.sums[kMoves + p][kAll];
+      }
+      if (!solve<4>(m, out.answer)) return {};
+      out.cost = out.sums[kAll][kAll];
+      for (int p = 0; p < 4; ++p) out.cost -= out.answer[p] * out.sums[kMoves + p][kAll];
+      return out;
+    };
+    std::optional<Fitted> now = fitted(x, y, sigma, half_side, vx, vy);
+    if (!now) return {};
+    double damp = kSquareDamp;
+    for (int step = 0; step < kSmearSteps; ++step) {
+      const std::array<double, 4>& h = now->answer;
+      const auto scale = [&](int p) { return p < kMoves ? h[0] : 1.0; };
+      std::array<std::array<double, kAll>, kAll> m{};
+      std::array<double, kAll> change{};
+      for (int p = 0; p < kAll; ++p) {
+        for (int q = 0; q <= p; ++q) m[p][q] = scale(p) * scale(q) * now->sums[p][q];
+        m[p][p] *= 1 + damp;
+        if (p >= kMoves) continue;
+        change[p] = now->sums[p][kAll];
+        for (int q = 0; q < 4; ++q) change[p] -= h[q] * now->sums[p][kMoves + q];
+        change[p] *= h[0];
+      }
+      if (!solve<kAll>(m, change)) return {};
+      for (int p = 0; p < kMoves; ++p) change[p] = std::clamp(change[p], -1.0, 1.0);
+      const double nx = x + change[0], ny = y + change[1], ns = std::clamp(sigma + change[2], sharpest, broad);
+      const double nh = IsP1 ? std::clamp(half_side + change[3], least, most) : 0.0;
+      double nvx = vx + change[kMoves - 2], nvy = vy + change[kMoves - 1];
+      if (const double far = std::hypot(nvx, nvy); far > longest) nvx = nvx * longest / far, nvy = nvy * longest / far;
+      std::optional<Fitted> then;
+      if (std::abs(nx - cx) <= half_px && std::abs(ny - cy) <= half_px) then = fitted(nx, ny, ns, nh, nvx, nvy);
+      const bool settled = then && std::max(std::abs(nx - x), std::abs(ny - y)) < kSquareSettledPx &&
+                           then->cost > (1 - kSquareSettledPart) * now->cost;
+      if (then && then->cost < now->cost) {
+        x = nx, y = ny, sigma = ns, half_side = nh, vx = nvx, vy = nvy, now = then, damp *= kSquareEasier;
+      } else {
+        damp *= kSquareHarder;
+      }
+      if (settled) break;
+    }
+    const double far = std::hypot(vx, vy), height = now->answer[0] * now->tallest;
+    if (!(height > 0) || !(px(kSmearLeastMm) <= far && far < 0.999 * longest)) return {};  // at the longest, it may be longer
+    return Spot{x, y, height, std::sqrt(sigma * sigma + (2 * half_side) * (2 * half_side) / 12 + far * far / 24),
+                std::sqrt(std::max(now->cost, 0.0) / (used - kAll)) / noise, {vx, vy}};
   }
 
   /// P1 as a blurred square on a tilted background, full pixels left out, by damped least squares on one patch
@@ -1085,7 +1244,7 @@ struct Finder::Work {
 
   // ---------------------------------------------------------------------------- all of it
 
-  Found find() {
+  Found find(double noise_dn) {
     // Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture.
     // The first that gives a pupil with a full patch within P1's reach is taken; else the first that gives a pupil; else the
     // first place, as a pupil not traced (wl_xeyes/finder.py, XY-091).
@@ -1105,6 +1264,7 @@ struct Finder::Work {
       return taken;
     });
     if (looked == 0) return {};
+    if (noise_dn > 0) levels.noise = noise_dn;  // the pupil and its edge were found by this picture's own
     Found out;
     out.noise_dn = levels.noise;
     std::optional<Ellipse> edge_of;
@@ -1127,7 +1287,8 @@ struct Finder::Work {
     const auto has_p4 = [&](const Pair& pair) { return pair.p4 && pair.p4->height >= kP4SeenNoises * levels.noise; };
     for (std::size_t k = 0; k < spot_count; ++k) {
       const auto p1 = fit_p1(spots[k], levels.noise);
-      if (!p1 || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
+      if (!p1 || (spot_long[k] && p1->length() == 0)) continue;
+      if ((edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
       pairs[count] = {*p1, p4(*p1, edge_of, levels)};
       any_p4 |= has_p4(pairs[count++]);
     }
@@ -1146,9 +1307,11 @@ struct Finder::Work {
     if (!chosen || (likely > 1 && !know)) return out;
     const Spot& p1 = chosen->p1;
     out.p1 = {p1.x, p1.y}, out.p1_height = p1.height, out.p1_sigma_px = p1.sigma, out.p1_misfit = p1.misfit;
+    out.p1_smear_px = p1.length();
     if (const auto& found = chosen->p4) {
       out.p4 = {found->x, found->y};
       out.p4_height = found->height, out.p4_sigma_px = found->sigma, out.p4_misfit = found->misfit;
+      out.p4_smear_px = found->length();
     }
     return out;
   }
@@ -1160,11 +1323,11 @@ Finder::~Finder() = default;
 Finder::Finder(Finder&&) noexcept = default;
 Finder& Finder::operator=(Finder&&) noexcept = default;
 
-Found Finder::find(std::span<const std::uint8_t> image) noexcept {
+Found Finder::find(std::span<const std::uint8_t> image, double noise_dn) noexcept {
   Work& work = *work_;
   if (image.size() != static_cast<std::size_t>(work.wide) * work.high) return work.last = Found{};
   work.image = image.data();
-  work.last = work.find();
+  work.last = work.find(noise_dn);
   work.image = nullptr;
   return work.last;
 }

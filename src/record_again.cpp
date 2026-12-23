@@ -279,13 +279,15 @@ class StandIn {
     const Found was = live;
     clear(live);
     if (!(was.noise_dn > 0) || patches.p1.at[0] < 0 || !paint(settings, was, patches)) return live;
-    const Found found = finder.find(image_);
-    // The picture's noise is the drawn pupil's, none but rounding. What a fit left is told in the noise the image had.
-    const double noises = found.noise_dn / was.noise_dn;
+    // The drawn pupil has no noise but rounding, so the reflections are judged by the noise the image had.
+    const Found found = finder.find(image_, was.noise_dn);
     if (!kept(found.p1, settings.p1_patch_mm, patches.p1)) return live;
-    live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit * noises;
-    if (!kept(found.p4, settings.p4_patch_mm, patches.p4)) return live;
-    live.p4 = found.p4, live.p4_height = found.p4_height, live.p4_sigma_px = found.p4_sigma_px, live.p4_misfit = found.p4_misfit * noises;
+    live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit;
+    live.p1_smear_px = found.p1_smear_px;
+    // A streak is fitted to a wider patch.
+    if (!kept(found.p4, found.p4_smear_px > 0 ? settings.p1_patch_mm : settings.p4_patch_mm, patches.p4)) return live;
+    live.p4 = found.p4, live.p4_height = found.p4_height, live.p4_sigma_px = found.p4_sigma_px, live.p4_misfit = found.p4_misfit;
+    live.p4_smear_px = found.p4_smear_px;
     return live;
   }
 
@@ -293,6 +295,7 @@ class StandIn {
     const Found none;
     found.p1 = none.p1, found.p1_height = found.p1_sigma_px = found.p1_misfit = kNotFound;
     found.p4 = none.p4, found.p4_height = found.p4_sigma_px = found.p4_misfit = kNotFound;
+    found.p1_smear_px = found.p4_smear_px = 0;
   }
 
  private:

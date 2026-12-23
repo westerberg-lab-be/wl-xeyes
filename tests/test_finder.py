@@ -12,11 +12,12 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, sizes
+from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, sizes, smeared
 
 from wl_xeyes import finder, simeyes
 from wl_xeyes.finder import Found, Settings
 from wl_xeyes.fitbound import bound
+from wl_xeyes.live import Mark
 from wl_xeyes.simeyes import Eye, LidGlint, ModelEyeSpot, State, Tear
 from wl_xeyes.validity import Limits
 
@@ -399,6 +400,48 @@ def test_a_sharp_full_square_p1_is_placed_within_its_target(engine, over):
         off = np.mean([(f.p1[0] - truth.p1[0], f.p1[1] - truth.p1[1]) for f in seen], 0)
         worst = max(worst, float(np.abs(off).max()))
     assert worst <= 0.39 / 12.5, worst
+
+
+@both
+@pytest.mark.parametrize("p1_mm", [0.06, 0.09, 0.12])
+@pytest.mark.parametrize("turn", [0.0, 0.8, 1.6])
+def test_an_eye_that_turns_during_the_exposure_is_placed_where_it_was_at_its_middle(engine, p1_mm, turn):
+    """Weakness A1: P1 as a streak of 0.06 mm (670 degrees a second at 0.95 ms) lost P4, of 0.08 mm P1 as well."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(11), State(0.3, 0.2, 5.0, 3.6, -4.0)
+    over = p1_mm / 0.091 * math.cos(turn), p1_mm / 0.091 * math.sin(turn)
+    light, truth = smeared(cam, EYE, state, over), simeyes.truth(cam, EYE, state)
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(6)], engine, alone=True)
+    assert all(j.fine_mark == j.coarse_mark == Mark.GOOD for j in judged)
+    assert max(math.dist(f.p1, truth.p1) for f in found) * UM < 1.0
+    assert max(math.dist(f.p4, truth.p4) for f in found) * UM < 25.0
+    assert np.mean([f.p1_smear_px for f in found]) * UM / 1000 == pytest.approx(p1_mm, rel=0.35)
+    assert np.mean([f.p4_smear_px / f.p1_smear_px for f in found]) == pytest.approx(0.235 / 0.091, rel=0.15)
+
+
+@both
+def test_a_p4_that_does_not_move_with_p1_is_not_the_eyes(engine):
+    """P1 a streak and the spot where P4 should be at rest: a reflection of something still."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(12), State(0.0, 0.0, 5.0, 3.6, -4.0)
+    light = smeared(cam, EYE, replace(state, p4_snr=0.0), (1.0, 0.0))
+    at = simeyes.truth(cam, EYE, state).p4
+    (rows, columns), spot = simeyes.spot(light.shape, *at, EYE.p4_sigma_um / UM)
+    light[rows, columns] += 45 * simeyes.pupil_noise_e(cam, EYE) * spot
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine, alone=True)
+    assert all(j.fine_mark == Mark.P4_LOST and j.coarse_mark == Mark.GOOD for j in judged)
+    assert not any(math.isfinite(f.p4[0]) for f in found)
+
+
+@both
+def test_a_long_bright_patch_that_is_no_streak_is_not_p1(engine):
+    """The finder looks at longer patches of full pixels now; two spots grown into one are still not P1, for no streak fits them."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(13), State(0.0, 0.0, 5.0, 3.6, -4.0)
+    light = simeyes.light(cam, replace(EYE, p1_over_p4=0.0), state)
+    for across in (125.3, 130.3):
+        (rows, columns), spot = simeyes.spot(light.shape, across, 138.2, 40 / UM)
+        light[rows, columns] += 5000 / cam.dn_per_e * spot / spot.max()
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine, alone=True)
+    assert all(j.coarse_mark == Mark.P1_LOST for j in judged)
+    assert not any(math.isfinite(f.p1[0]) for f in found)
 
 
 @both

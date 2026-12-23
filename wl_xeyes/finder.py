@@ -92,6 +92,10 @@ class Found:
     noise_dn: float = math.nan
     lid_upper_mm: float = math.nan
     lid_lower_mm: float = math.nan
+    #: How long each reflection's streak is, from end to end, where the eye moved during the exposure; 0 at rest. Used here and by
+    #: `validity` only: the files have no column for it (format version 1 is frozen). A width above is the streak's too.
+    p1_smear_px: float = 0.0
+    p4_smear_px: float = 0.0
 
 
 def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None) -> Found:
@@ -128,16 +132,18 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         )
     middle = rough if pupil is None else (pupil.x, pupil.y)
     spots = []
-    for at in look.full_spots(middle):
+    for at, long in look.full_spots(middle):
         p1 = look.fit_p1(at, levels.noise)
+        if long and p1 is not None and p1.smear == (0.0, 0.0):
+            continue
         if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
             spots.append((p1, look.p4(p1, pupil, previous, levels)))
     chosen = _choose(spots, middle, previous, levels.noise)
     if chosen is not None:
         p1, p4 = chosen
-        seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit)
+        seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear))
         if p4 is not None:
-            seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit)
+            seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear))
     return Found(**seen)
 
 
@@ -212,6 +218,24 @@ SQUARE_DAMP, SQUARE_HARDER, SQUARE_EASIER = 1e-3, 10.0, 0.3
 #: It has settled, and stops before its last step, once a step would move it less than this, px, and make the fit better
 #: by less than this part.
 SQUARE_SETTLED_PX, SQUARE_SETTLED_PART = 1e-3, 1e-3
+#: In a saccade the eye turns while the image is exposed, and P1 and P4 are streaks: the spot at rest, spread evenly along a
+#: short straight line, whose middle is where the eye was at the middle of the exposure (weakness A1 of the comparison; ours,
+#: from the optics). P1 is fitted so where nothing at rest fits it this well (its misfit, in noises), or its full pixels lie
+#: along a line; P4 then too, for the two move together. The line is summed at these places along it, by these weights
+#: (Gauss and Legendre's of five, on -0.5 to 0.5). No streak is longer than these: P1 moves 0.091 mm and P4 0.235 mm a degree
+#: (Wu et al. 2023, people), so at 1000 degrees a second and 1 ms, 0.09 and 0.24 mm, and some room.
+SMEAR_TRIED = 1.8
+SMEAR_AT = tuple(t / 2 for t in (-0.906179845938664, -0.5384693101056831, 0.0, 0.5384693101056831, 0.906179845938664))
+SMEAR_PART = tuple(w / 2 for w in (0.2369268850561891, 0.4786286704993665, 0.5688888888888889, 0.4786286704993665, 0.2369268850561891))
+SMEAR_STEPS = 25
+SMEAR_P1_MM, SMEAR_P4_MM = 0.18, 0.36
+#: P4's fit starts from P1's streak, this many times as long. It must lie along it: the sine of the angle between them at most this.
+SMEAR_P4_OVER_P1, SMEAR_ASIDE = 2.5, 0.5
+#: And be from this to this many times P1's. Where P1's is at least this long, a P4 that is no such streak is none. A P1 that
+#: moved less than half its length since the picture before is no streak, but a spot of another shape, and says nothing of P4.
+SMEAR_P4_RATIO, SMEAR_SURE_MM = (2.1, 3.5), 0.05
+#: Neither spot is called a streak below this length: it is then as well fitted at rest.
+SMEAR_LEAST_MM = 0.02
 #: A P4 at least this bright tells which of two spots is P1.
 P4_SEEN_NOISES = 6.0
 #: P4 is looked for this far inside the pupil's edge, and this far from P1.
@@ -363,8 +387,9 @@ class _Spot:
     x: float
     y: float
     height: float
-    sigma: float
+    sigma: float  # of the round bell with the same spread, streak and all
     misfit: float
+    smear: tuple[float, float] = (0.0, 0.0)  # the streak, from end to end, px
 
 
 def _choose(spots, middle, previous: Found | None, noise: float):
@@ -687,8 +712,9 @@ class _Look:
 
     # 4. and 5. The reflections
 
-    def full_spots(self, middle: tuple[float, float]) -> list[tuple[float, float]]:
-        """The middles of the small round patches of full pixels within P1's reach, in reading order."""
+    def full_spots(self, middle: tuple[float, float]) -> list[tuple[tuple[float, float], bool]]:
+        """The middles of the small patches of full pixels within P1's reach, in reading order, and whether each is longer than
+        round: P1 only as a streak."""
         reach = self.px(self.s.p1_reach_mm)
         x0, x1 = max(math.ceil(middle[0] - reach), 0), min(math.floor(middle[0] + reach), self.wide - 1)
         y0, y1 = max(math.ceil(middle[1] - reach), 0), min(math.floor(middle[1] + reach), self.high - 1)
@@ -713,11 +739,11 @@ class _Look:
             long, short = sorted((max(rows) - min(rows) + 1, max(columns) - min(columns) + 1), reverse=True)
             across = math.sqrt(4 * len(patch) / math.pi)
             at = (x0 + sum(columns) / len(patch), y0 + sum(rows) / len(patch))
-            if not smallest <= across <= largest or long > 1.4 * short + 1:
+            if not smallest <= across <= largest or long > 1.4 * short + 1 + self.px(SMEAR_P1_MM):
                 continue
             if math.hypot(at[0] - middle[0], at[1] - middle[1]) > reach:
                 continue
-            spots.append(at)
+            spots.append((at, long > 1.4 * short + 1))
             if len(spots) == SPOTS:
                 break
         return spots
@@ -751,7 +777,24 @@ class _Look:
         window = self.image[y0 - 1 : y1 + 2, x0 - 1 : x1 + 2].astype(np.int64)
         nine = sum(window[i : i + use.shape[0], k : k + use.shape[1]] for i in range(3) for k in range(3))
         at = int(np.where(use, nine, -1).argmax())
-        return self.fit((float(columns.flat[at]), float(rows.flat[at])), half, levels.noise, leave_full_out=False)
+        found = self.fit((float(columns.flat[at]), float(rows.flat[at])), half, levels.noise, leave_full_out=False)
+        length = math.hypot(*p1.smear)
+        if previous is not None and math.dist((p1.x, p1.y), previous.p1) < length / 2:
+            length = 0.0  # P1 is where it was: long, but not from moving
+        sure = length >= self.px(SMEAR_SURE_MM)
+        if length > 0 and (sure or found is None or found.misfit > SMEAR_TRIED):
+            # P1 is a streak in this image, so P4 is one too, along the same line, and needs a wider patch.
+            again = self.fit_smeared(
+                (float(columns.flat[at]), float(rows.flat[at])) if found is None else (found.x, found.y), self.half(self.s.p1_patch_mm),
+                levels.noise, tuple(SMEAR_P4_OVER_P1 * v for v in p1.smear))
+            if again is not None:
+                aside = abs(again.smear[0] * p1.smear[1] - again.smear[1] * p1.smear[0])
+                far = math.hypot(*again.smear)
+                if aside <= SMEAR_ASIDE * length * far and SMEAR_P4_RATIO[0] * length <= far <= SMEAR_P4_RATIO[1] * length:
+                    return again
+            if sure:
+                return None  # not moving with P1: part of a streak, or not this eye's P4
+        return found
 
     def fit(self, start: tuple[float, float], half: int, noise: float, leave_full_out: bool) -> _Spot | None:
         """A round bell on a tilted background, least squares, every pixel alike, a fixed number of steps.
@@ -805,9 +848,106 @@ class _Look:
         half = self.half(self.s.p1_patch_mm)
         bell = self.fit(start, half, noise, leave_full_out=True)
         square = self.fit_square(start if bell is None else (bell.x, bell.y), half, noise)
-        if square is None or (bell is not None and bell.misfit <= square.misfit):
-            return bell
-        return square if bell is None else replace(square, height=bell.height)
+        best = bell
+        if square is not None and not (bell is not None and bell.misfit <= square.misfit):
+            best = square if bell is None else replace(square, height=bell.height)
+        if best is None or best.misfit > SMEAR_TRIED:
+            streak = self.fit_smeared(start, half, noise, None)
+            if streak is not None and (best is None or streak.misfit < best.misfit):
+                best = streak if bell is None else replace(streak, height=bell.height)
+        return best
+
+    def fit_smeared(self, start: tuple[float, float], half: int, noise: float, along: tuple[float, float] | None) -> _Spot | None:
+        """P1 or P4 as a streak: what it is at rest, spread evenly along a straight line. P1 (`along` None) is at rest the
+        blurred square of `fit_square`, its full pixels left out, and the line starts from how those lie; P4 is at rest a round bell,
+        and its line starts from `along`, P1's. Damped steps as in `fit_square`, on one patch."""
+        is_p1 = along is None
+        cx, cy = round_half_up(start[0]), round_half_up(start[1])
+        if not (half <= cx < self.wide - half and half <= cy < self.high - half):
+            return None
+        z = self.image[cy - half : cy + half + 1, cx - half : cx + half + 1].astype(float)
+        use = z < self.s.full_dn if is_p1 else np.ones_like(z, dtype=bool)
+        full = np.argwhere(~use)
+        if use.sum() < 16 or (is_p1 and len(full) < 3):
+            return None
+        spot = self.px(self.s.spot_sigma_mm)
+        broad, least, most = 2.5 * spot, SQUARE_SMALLEST * spot, self.px(self.s.p1_full_mm[1]) / 2
+        longest = self.px(SMEAR_P1_MM if is_p1 else SMEAR_P4_MM)
+        if is_p1:
+            y, x = cy - half + float(full[:, 0].mean()), cx - half + float(full[:, 1].mean())
+            yy, xx = float(full[:, 0].var()), float(full[:, 1].var())
+            xy = float((full[:, 0] * full[:, 1]).mean() - full[:, 0].mean() * full[:, 1].mean())
+            size, turn = math.hypot((xx - yy) / 2, xy), 0.5 * math.atan2(2 * xy, xx - yy)
+            wide, narrow = (math.sqrt(12 * max((xx + yy) / 2 + way * size, 0.0)) for way in (1, -1))
+            far = max(wide - narrow, 1.0)
+            vx, vy = far * math.cos(turn), far * math.sin(turn)
+            sharpest, sigma, half_side = SQUARE_SHARPEST * spot, SQUARE_START * spot, min(max(narrow / 2, least), most)
+        else:
+            x, y, (vx, vy) = start[0], start[1], along
+            sharpest, sigma, half_side = 0.4 * spot, spot, math.nan
+        down, right = np.mgrid[-half : half + 1, -half : half + 1].astype(float)
+        flat = np.stack([np.ones_like(z), right, down], -1)
+
+        def side(center: float, half_side: float, sigma: float, first: int):
+            if is_p1:
+                return _square(center, half_side, sigma, first, 2 * half + 1)
+            return _bell(center, sigma, first, 2 * half + 1)
+
+        def at(x: float, y: float, sigma: float, half_side: float, vx: float, vy: float):
+            """What this streak leaves, and its shape's slopes along x, y, blur, half side and the line's two parts."""
+            shape, slopes = np.zeros_like(z), [np.zeros_like(z) for _ in range(6)]
+            for t, part in zip(SMEAR_AT, SMEAR_PART, strict=True):
+                a, b = side(x + t * vx, half_side, sigma, cx - half), side(y + t * vy, half_side, sigma, cy - half)
+                over, under = np.outer(b[0], a[1]), np.outer(b[1], a[0])
+                shape += part * np.outer(b[0], a[0])
+                slopes[0] += part * over
+                slopes[1] += part * under
+                slopes[2] += part * (np.outer(b[0], a[2]) + np.outer(b[2], a[0]))
+                if is_p1:
+                    slopes[3] += part * (np.outer(b[0], a[3]) + np.outer(b[3], a[0]))
+                slopes[4] += part * t * over
+                slopes[5] += part * t * under
+            linear = np.concatenate([shape[..., None], flat], -1)[use]
+            answer = _solve(linear, z[use])
+            if answer is None:
+                return None
+            left = z[use] - linear @ answer
+            moves = np.stack([s for k, s in enumerate(slopes) if is_p1 or k != 3], -1)[use]
+            return float(left @ left), answer, left, moves, linear, float(shape.max())
+
+        now = at(x, y, sigma, half_side, vx, vy)
+        if now is None:
+            return None
+        damp = SQUARE_DAMP
+        for _ in range(SMEAR_STEPS):
+            cost, answer, left, moves, linear, _ = now
+            change = _solve_damped(np.concatenate([answer[0] * moves, linear], 1), left, damp)
+            if change is None:
+                return None
+            step = [min(max(float(c), -1.0), 1.0) for c in change[: moves.shape[1]]]
+            if not is_p1:
+                step.insert(3, 0.0)
+            nx, ny, nvx, nvy = x + step[0], y + step[1], vx + step[4], vy + step[5]
+            ns, nh = min(max(sigma + step[2], sharpest), broad), min(max(half_side + step[3], least), most) if is_p1 else math.nan
+            far = math.hypot(nvx, nvy)
+            if far > longest:
+                nvx, nvy = nvx * longest / far, nvy * longest / far
+            then = at(nx, ny, ns, nh, nvx, nvy) if abs(nx - cx) <= half and abs(ny - cy) <= half else None
+            settled = (then is not None and max(abs(nx - x), abs(ny - y)) < SQUARE_SETTLED_PX
+                       and then[0] > (1 - SQUARE_SETTLED_PART) * cost)
+            if then is not None and then[0] < cost:
+                x, y, sigma, half_side, vx, vy, now, damp = nx, ny, ns, nh, nvx, nvy, then, damp * SQUARE_EASIER
+            else:
+                damp *= SQUARE_HARDER
+            if settled:
+                break
+        far = math.hypot(vx, vy)
+        height = float(now[1][0]) * now[5]
+        if not height > 0 or not self.px(SMEAR_LEAST_MM) <= far < 0.999 * longest:  # at the longest, it may be longer
+            return None
+        spread = math.sqrt(sigma**2 + ((2 * half_side) ** 2 / 12 if is_p1 else 0.0) + far**2 / 24)
+        spare = int(use.sum()) - (10 if is_p1 else 9)
+        return _Spot(x, y, height, spread, math.sqrt(now[0] / spare) / noise, (vx, vy))
 
     def fit_square(self, start: tuple[float, float], half: int, noise: float) -> _Spot | None:
         """P1 as the lamp's die makes it when it is sharp and full: a square, blurred by a bell, on a tilted background,
