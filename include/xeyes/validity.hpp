@@ -19,6 +19,7 @@ namespace xeyes {
 struct Limits {
   double p4_min_snr = 8.0;
   double p4_widest_mm = 0.060;
+  double p4_longest_mm = 0.016;    ///< longer one way than the other, but for noise and the eye's turning: two peaks (weakness A7)
   double p4_narrowest_mm = 0.015;  ///< narrower than any P4 can be: a hot pixel or a noise spike (XY-090)
   double p4_worst_misfit = 3.0;
   double p4_edge_mm = 0.15;
@@ -65,6 +66,7 @@ class Judge {
   double middle(const Ring& ring) noexcept;
   bool blink(const Found& found, bool has_pupil, double hidden, std::uint64_t pulse) noexcept;
   bool clear_of_the_lid(const Found& found, double mm) const noexcept;
+  bool split(const Found& found, double mm) const noexcept;
   bool p4_holds(const Found& found, bool has_pupil, double mm) const noexcept;
   live::Mark believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept;
   double ms_since(std::uint64_t then, std::uint64_t now) const noexcept {
@@ -81,6 +83,7 @@ class Judge {
   std::uint64_t began_ = 0, held_ = 0, unclear_ = 0;  // unclear: a blink last began, or the lid last fell, or hid the pupil's middle or P4
   double fell_ = 0;  // how far the opening shrank within `lid_drop_ms`, in mm
   Last fine_, coarse_;
+  Last p4_;  // where P4 last was in the picture, good or not
 };
 
 /// Which samples lie in a blink, or this near one: `marks` holds one mark for each image pulse, in

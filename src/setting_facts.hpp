@@ -17,7 +17,7 @@ struct SettingFact {
   std::string_view means;
 };
 
-inline constexpr std::array<SettingFact, 28> kSettingFacts{{
+inline constexpr std::array<SettingFact, 29> kSettingFacts{{
     {"pupil_mm", "Pupil size", "mm", 0.5, 12, 0.1, false, "The smallest and the largest pupil to look for, across."},
     {"p4_model", "Place of the fine reflection", "mm", -3, 3, 0.005, false,
      "Where P4, the dim reflection from the back of the lens, lies from the pupil's center, and how it moves with P1. Learned from images."},
@@ -25,6 +25,7 @@ inline constexpr std::array<SettingFact, 28> kSettingFacts{{
     {"p4_min_snr", "Dimmest fine reflection", "x noise", 5, 40, 0.5, false, "P4 counts as lost when it is dimmer than this many times the noise."},
     {"p4_widest_mm", "Widest fine reflection", "mm", 0.03, 0.15, 0.002, false, "P4 counts as lost when it is blurred wider than this."},
     {"p4_narrowest_mm", "Narrowest fine reflection", "mm", 0.005, 0.03, 0.001, false, "P4 counts as lost when it is narrower than any real one can be: a hot pixel or a speck of noise."},
+    {"p4_longest_mm", "Longest fine reflection", "mm", 0.005, 0.1, 0.001, false, "P4 counts as lost when it is longer one way than the other by more than this, beyond what noise does: two peaks. Two alike count as half the distance between them."},
     {"p4_worst_misfit", "Worst fit of the fine reflection", "x noise", 1, 10, 0.1, false, "P4 counts as lost when it looks less like a round spot than this."},
     {"p4_edge_mm", "Distance from the pupil's edge", "mm", 0.02, 0.5, 0.01, false, "P4 counts as lost when it is nearer than this to the pupil's edge, where it is cut."},
     {"p4_from_p1_mm", "Distance from the bright reflection", "mm", 0.2, 1, 0.01, false, "P4 counts as lost when it is nearer than this to P1, whose glare moves it."},

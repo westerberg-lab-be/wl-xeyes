@@ -53,6 +53,8 @@ struct Found {
   /// only: the files have no column for it. A width above is the streak's too.
   double p1_smear_px = 0;
   double p4_smear_px = 0;
+  /// How far from round P4 is: its spread one way less that the other way, as a length; 0 for a streak, whose line has it.
+  double p4_stretch_px = 0;
   /// P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was. For the console.
   bool p1_dim = false;
   /// Where two spots could each be P1: that nothing but a guess chose between them; how many pictures in a row were refused for it;

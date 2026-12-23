@@ -228,6 +228,7 @@ std::optional<Ellipse> fit_ellipse(std::span<const Point> points) {
 struct Spot {
   double x, y, height, sigma, misfit;  // sigma: of the round bell with the same spread, streak and all
   Point smear{0, 0};                   // the streak, from end to end, px
+  double stretch = 0;                  // of a spot fitted at rest: how far from round, px
   double length() const { return std::hypot(smear[0], smear[1]); }
 };
 
@@ -975,9 +976,10 @@ struct Finder::Work {
     Side a, b;
     std::array<double, 4> answer{};
     double left = 0, tallest = 0;
-    int used = 0;
+    int used = 0, patch_x = 0, patch_y = 0;
     for (int round = 0; round < 2; ++round) {
       const int cx = round_half_up(x), cy = round_half_up(y);
+      patch_x = cx, patch_y = cy;
       if (!(half_px <= cx && cx < wide - half_px && half_px <= cy && cy < high - half_px)) return {};
       used = 0;
       for (int i = 0; i < count; ++i)
@@ -1034,7 +1036,32 @@ struct Finder::Work {
     }
     const double height = answer[0] * tallest;
     if (!(height > 0)) return {};
-    return Spot{x, y, height, sigma, std::sqrt(left / (used - 7)) / noise};
+    Spot out{x, y, height, sigma, std::sqrt(left / (used - 7)) / noise};
+    if (!leave_full_out) out.stretch = stretch(out, answer, a, b, half_px, patch_x, patch_y);
+    return out;
+  }
+
+  /// How far from round what a round bell was fitted to is, px: one more linear step from where the fit settled, with two more ways for
+  /// the bell to change, wider across and narrower down, and leaning (wl_xeyes/finder.py, `_stretch`).
+  double stretch(const Spot& spot, const std::array<double, 4>& h, const Side& a, const Side& b, int half_px, int cx, int cy) const {
+    std::array<std::array<double, 9>, 9> m{};
+    std::array<double, 9> change{};
+    for (int i = 0; i <= 2 * half_px; ++i) {
+      const std::uint8_t* row = image + static_cast<std::size_t>(cy - half_px + i) * wide + cx - half_px;
+      for (int k = 0; k <= 2 * half_px; ++k) {
+        const double shape = b.value[i] * a.value[k], right_px = k - half_px, down_px = i - half_px;
+        const double over = b.value[i] * a.widen[k], under = b.widen[i] * a.value[k];
+        const double rest = row[k] - (h[0] * shape + h[1] + h[2] * right_px + h[3] * down_px);
+        const std::array<double, 9> f{h[0] * (over - under), h[0] * (b.move[i] * a.move[k]), h[0] * (b.value[i] * a.move[k]),
+                                      h[0] * (b.move[i] * a.value[k]), h[0] * (over + under), shape, 1.0, right_px, down_px};
+        for (int p = 0; p < 9; ++p) {
+          for (int q = 0; q <= p; ++q) m[p][q] += f[p] * f[q];
+          change[p] += f[p] * rest;
+        }
+      }
+    }
+    if (!solve<9>(m, change)) return 0;
+    return std::sqrt(std::hypot(4 * spot.sigma * change[0], 2 * change[1]));
   }
 
   /// P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
@@ -1370,7 +1397,7 @@ struct Finder::Work {
     if (const auto& found = chosen->p4) {
       out.p4 = {found->x, found->y};
       out.p4_height = found->height, out.p4_sigma_px = found->sigma, out.p4_misfit = found->misfit;
-      out.p4_smear_px = found->length();
+      out.p4_smear_px = found->length(), out.p4_stretch_px = found->stretch;
     }
     return out;
   }

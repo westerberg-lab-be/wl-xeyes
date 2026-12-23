@@ -501,9 +501,39 @@ def test_a_hot_pixel_is_never_p4(engine):
     assert all(j.coarse_mark == Mark.GOOD for j in judged)
 
 
+def _two_peaks(cam, eye, state, apart_px, part=1.0):
+    """The light of an eye whose P4 is two like peaks: where it should be, and this far to its right at this part of the height."""
+    light, truth = simeyes.light(cam, eye, state), simeyes.truth(cam, eye, state)
+    (rows, columns), spot = simeyes.spot(light.shape, truth.p4[0] + apart_px, truth.p4[1], eye.p4_sigma_um / cam.um_per_px)
+    light[rows, columns] += part * state.p4_snr * simeyes.pupil_noise_e(cam, eye) * spot
+    return light
+
+
+@both
+@pytest.mark.parametrize("apart, part, good", [(0.0, 0.0, True), (1.4, 1.0, False), (1.8, 0.5, False)])
+def test_two_peaks_are_not_one_p4(engine, apart, part, good):
+    """Weakness A7: P4 fitted across two peaks, here 1.4 and 1.8 of its widths apart, lies between them, and was called good."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(71), replace(OPEN, p4_snr=45.0)
+    light = _two_peaks(cam, EYE, state, apart * EYE.p4_sigma_um / UM, part)
+    judged = look([simeyes.expose(cam, light, rng) for _ in range(12)], engine)[1][1:]
+    assert [j.fine_mark for j in judged] == [Mark.GOOD if good else Mark.P4_LOST] * 11
+    assert all(j.coarse_mark == Mark.GOOD for j in judged)
+
+
+def test_a_p4_long_because_the_eye_turned_is_kept():
+    """A P4 that moved half its length or more since the picture before is a streak; so is one with no picture before to tell."""
+    long = replace(WELL, p4_stretch_px=0.9)  # 0.027 mm; noise makes 0.55 px of a round one
+    at = lambda px: replace(long, p4=(WELL.p4[0] + px, WELL.p4[1]))  # noqa: E731
+    marks = [e.fine_mark for e in _judge_all([WELL, long, at(1.4), at(3.1), at(3.1)])]
+    assert marks == [Mark.GOOD, Mark.P4_LOST, Mark.P4_LOST, Mark.GOOD, Mark.P4_LOST]
+    assert _judge_all([long])[0].fine_mark == Mark.GOOD
+    # The dimmer it is, the longer noise alone makes it: 1.27 px at 15 noises, with the limit.
+    assert _judge_all([WELL, replace(long, p4_height=30.0)])[1].fine_mark == Mark.GOOD
+
+
 @pytest.mark.parametrize("wrong", [
     dict(p4_min_snr=0.0), dict(speed_mm_per_ms=math.nan), dict(covered=1.0), dict(lid_drop=1.5), dict(p4_edge_mm=-1.0),
-    dict(blink_longest_ms=math.inf), dict(lid_drop_ms=1500.0), dict(p4_narrowest_mm=0.06),
+    dict(blink_longest_ms=math.inf), dict(lid_drop_ms=1500.0), dict(p4_narrowest_mm=0.06), dict(p4_longest_mm=0.0),
 ])
 def test_limits_that_cannot_work_are_refused(wrong):
     with pytest.raises(ValueError):

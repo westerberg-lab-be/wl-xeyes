@@ -128,7 +128,7 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             p1_sigma_px=v["p1_sigma_px"], p1_misfit=v["p1_misfit"], p4=(v["p4_x"], v["p4_y"]),
             p4_height=v["p4_height"], p4_sigma_px=v["p4_sigma_px"], p4_misfit=v["p4_misfit"], noise_dn=v["noise_dn"],
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
-            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p1_dim=v["p1_dim"] == 1, p1_guessed=v["p1_guessed"] == 1,
+            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p4_stretch_px=v["p4_stretch_px"], p1_dim=v["p1_dim"] == 1, p1_guessed=v["p1_guessed"] == 1,
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),

@@ -20,6 +20,8 @@ from wl_xeyes.live import EyeSample, Mark, SaidBy
 
 #: The eye's usual opening is the middle one of this long, blinks left out.
 USUAL_MS = 1000.0
+#: How long noise makes a round P4, squared, px: this times its width, px, over its brightness in noises (`Judge._split`).
+SPLIT_NOISE = 12.5
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,10 @@ class Limits:
     #: limit lies between (`docs/measurements/simulation/2026-12-21-comparison-fixes.md`).
     p4_narrowest_mm: float = 0.015
     p4_worst_misfit: float = 3.0
+    #: or longer one way than the other by more than this and what noise does to it (weakness A7): two peaks fitted as one put P4 between
+    #: them. In these terms two like peaks are half as long as they are apart, so this is two that are a P4's width (SD, 0.032 mm)
+    #: apart. A P4 that moved half its length or more since the image before is long because the eye turned, and is kept.
+    p4_longest_mm: float = 0.016
     #: this near the pupil's edge, or this near P1.
     p4_edge_mm: float = 0.15
     p4_from_p1_mm: float = 0.40
@@ -90,6 +96,7 @@ class Judge:
         self._blinking = False
         self._began = self._held = self._unclear = 0
         self._fell = 0.0  # how far the opening shrank within `lid_drop_ms`, in mm
+        self._p4: tuple[int, float, float] | None = None  # where P4 last was in the picture, good or not
         self._fine: tuple[int, float, float] | None = None
         self._coarse: tuple[int, float, float] | None = None
 
@@ -130,6 +137,8 @@ class Judge:
             if has_pupil:
                 coarse = (found.pupil[0] - found.p1[0], found.pupil[1] - found.p1[1])
                 coarse_mark, self._coarse = self._believed(coarse, self._coarse, mm, pulse)
+        if math.isfinite(found.p4[0]):
+            self._p4 = (pulse, *found.p4)
         good_fine, good_coarse = fine_mark == Mark.GOOD, coarse_mark == Mark.GOOD
         whole_eye = fine_mark in (Mark.BLINK, Mark.P1_LOST)
         return EyeSample(
@@ -192,9 +201,23 @@ class Judge:
             and found.p4_height >= limits.p4_min_snr * found.noise_dn
             and limits.p4_narrowest_mm <= _width_at_rest(found.p4_sigma_px, found.p4_smear_px) * mm <= limits.p4_widest_mm
             and found.p4_misfit <= limits.p4_worst_misfit
+            and not self._split(found, mm)
             and math.hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits.p4_from_p1_mm
             and (not has_pupil or _inside(found, found.p4) * mm >= limits.p4_edge_mm)
         )
+
+    def _split(self, found: Found, mm: float) -> bool:
+        """Whether P4 is too long to be one spot, and did not move so far since the last picture that this is why."""
+        # What noise makes of a round one, by its brightness, width and pixel: none of 5400 simulated was longer than this
+        # with `p4_longest_mm` (docs/measurements/simulation/2026-12-21-comparison-fixes.md).
+        noise = SPLIT_NOISE * found.p4_sigma_px * found.noise_dn / found.p4_height
+        if not found.p4_stretch_px**2 > (self._limits.p4_longest_mm / mm) ** 2 + noise:
+            return False
+        if self._p4 is None:
+            return False
+        # A streak of length L is L / sqrt(12) long in these terms, and the eye moved at least half of L from one middle to the next.
+        moved = math.hypot(found.p4[0] - self._p4[1], found.p4[1] - self._p4[2])
+        return moved < math.sqrt(3) * found.p4_stretch_px
 
     def _clear_of_the_lid(self, found: Found, mm: float) -> bool:
         """Whether the upper lid is above the pupil's middle and `p4_edge_mm` or more above P4, as P4 must be from the

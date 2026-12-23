@@ -32,6 +32,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   P4 and without, and the dimmest at which it was still good; and P1 hidden with P4 in view, where no P1 may be given.
 - **two** (A3): a second spot just like P1, 0.2 to 1 mm beside it, from the first image on: 500 images with no P4, then 100 with P4. How
   many give a coarse signal, from which image, and how many of the last 100 give the true P1.
+- **split** (A7): P4 as two peaks, 1 to 2 of its widths apart (one is 0.032 mm), the second as high as the first, half or a third: how
+  many of 40 images give a good fine signal, and how far it is from the first peak's. 0 widths is an ordinary P4.
 """
 
 from __future__ import annotations
@@ -359,7 +361,23 @@ def two(seconds: float = 1.0) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two}
+def split(images: int = 40) -> dict:
+    cam, eye, results = camera(300, 280), Eye(), {}
+    state = State(0.2, 0.1, 5.0, 3.6, -4.0)
+    truth, sigma = simeyes.truth(cam, eye, state), eye.p4_sigma_um / cam.um_per_px
+    for apart, part in ((0.0, 0.0), (1.0, 1.0), (1.25, 1.0), (1.5, 1.0), (1.5, 0.5), (2.0, 1.0), (2.0, 0.5), (2.0, 1 / 3)):
+        rng = np.random.default_rng(71)
+        light = simeyes.light(cam, eye, state)
+        (rows, columns), spot = simeyes.spot(light.shape, truth.p4[0] + apart * sigma, truth.p4[1], sigma)
+        light[rows, columns] += part * state.p4_snr * simeyes.pupil_noise_e(cam, eye) * spot
+        out = judged((simeyes.expose(cam, light, rng) for _ in range(images)), 500.0)
+        off = [math.dist(e.fine, np.subtract(truth.p1, truth.p4)) * ARCMIN_PER_PX for _, e in out if e.fine_mark == Mark.GOOD]
+        results[f"{apart:g}widths_{part:.2f}high"] = {
+            "images": images, "fine_good": len(off), "arcmin_off_the_first_peak": round(float(np.median(off)), 1) if off else None}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split}
 
 if __name__ == "__main__":
     sys.exit(main())

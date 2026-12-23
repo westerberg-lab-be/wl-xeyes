@@ -168,3 +168,23 @@ A second spot just like P1 beside it from the first image on, P4 hidden for a se
 At 0.2 mm the two grow into one patch that is no spot, and P1 is lost before and after. The guess is the spot nearest the pupil's center.
 Here that is the true one; where it is not, coarse is off by the distance between the two, and is called good, until P4 is
 seen (`test_p4_tells_which_of_two_it_was_after_a_wrong_guess`).
+
+## Weakness A7, a split P4
+
+P4 as two peaks, the second to the right of the first, 40 images each at SNR 45 (`split`). One width is 0.032 mm.
+
+| Apart, widths | Second peak's height | Good fine, before | After | Fine is off the first peak by, arcmin |
+|---|---|---|---|---|
+| 0 (an ordinary P4) | - | 40 of 40 | **40** | 0.3 |
+| 1 | the same | 40 | 40 | 6.2 |
+| 1.25 | the same | 38 | 15 | 7.6 |
+| 1.5 | the same | 2 | 0 | 8.7 |
+| 1.5 | half | **40** | 17 | 4.9 |
+| 2 | half | 3 | 0 | 4.8 |
+| 2 | a third | **39** | 19 | 2.9 |
+
+**Two peaks one width apart or less still pass**, up to about 6 arcmin off: that near, two bells look like one that is a little wide.
+How far from round P4 is comes from one more linear step after its fit. Noise alone makes a round P4 long too, the more the dimmer it is, so
+the limit has a part for it: of 300 round ones at each of SNR 8 to 180 and widths 0.028 to 0.038 mm, the longest 1 in 100 was 0.035 mm at
+SNR 8, 0.016 at 45 and 0.012 at 90. A streak is long too, so a P4 that moved is kept: in simulated movements of 1 to 16° (peaks 156 to
+600°/s, 500 and 1000 images a second) all 2412 images had a good fine signal; without that rule 5 of the 267 of them tried did not.

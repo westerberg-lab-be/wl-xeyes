@@ -12,6 +12,7 @@ using live::Mark;
 
 /// The eye's usual opening is the middle one of this long, blinks left out.
 constexpr double kUsualMs = 1000.0;
+constexpr double kSplitNoise = 12.5;  // how long noise makes a round P4 (wl_xeyes/validity.py)
 
 /// The part of the pupil's edge, 0 to 1, that the upper lid hides; 0 if that lid is not seen.
 double hidden_part(const Found& f, double mm) {
@@ -47,7 +48,7 @@ void Judge::Ring::drop_first() noexcept {
 
 Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 / rate_hz) {
   if (!(rate_hz >= 1 && rate_hz <= 10'000)) throw std::invalid_argument("1 to 10000 pictures a second");
-  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_narrowest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
+  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_narrowest_mm, limits.p4_longest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
                              limits.p4_from_p1_mm, limits.p1_widest_mm, limits.p1_worst_misfit, limits.speed_mm_per_ms,
                              limits.lid_drop, limits.lid_drop_ms, limits.covered, limits.blink_ends_ms,
                              limits.blink_longest_ms})
@@ -70,7 +71,7 @@ void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
   began_ = held_ = unclear_ = 0, fell_ = 0;
-  fine_ = coarse_ = {};
+  fine_ = coarse_ = p4_ = {};
 }
 
 double Judge::middle(const Ring& ring) noexcept {
@@ -97,11 +98,13 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   out.lid_upper_mm = static_cast<float>(found.lid_upper_mm);
   out.lid_lower_mm = static_cast<float>(found.lid_lower_mm);
   const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
-  if (blink(found, has_pupil, hidden, pulse)) {
+  const bool holds = blink(found, has_pupil, hidden, pulse), has_p4 = p4_holds(found, has_pupil, mm);
+  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
+  if (holds) {
     out.fine_mark = out.coarse_mark = Mark::blink;
     if (!clear_of_the_lid(found, mm)) unclear_ = pulse;
     const bool clear = ms_since(unclear_, pulse) >= limits_.blink_ends_ms;
-    if (clear && has_p1 && p4_holds(found, has_pupil, mm)) {
+    if (clear && has_p1 && has_p4) {
       // Welfare item 3. A lid that rests over part of the pupil: the fine signal is kept while P1 and P4 are clearly seen,
       // and the coarse one, whose pupil the lid hides, is marked lost (the PI, 2026-12-21; XY-020).
       const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
@@ -120,7 +123,7 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   }
   out.p1 = floats(found.p1[0], found.p1[1]);
   out.fine_mark = Mark::p4_lost, out.coarse_mark = Mark::pupil_lost;
-  if (p4_holds(found, has_pupil, mm)) {
+  if (has_p4) {
     const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
     out.fine_mark = believed(fine, fine_, mm, pulse);
     if (out.fine_mark == Mark::good) {
@@ -180,11 +183,18 @@ bool Judge::clear_of_the_lid(const Found& found, double mm) const noexcept {
   return found.lid_upper_mm > 0 && found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - fell_ >= limits_.p4_edge_mm;
 }
 
+/// Whether P4 is too long to be one spot, and did not move so far since the last picture that this is why (wl_xeyes/validity.py).
+bool Judge::split(const Found& found, double mm) const noexcept {
+  const double noise = kSplitNoise * found.p4_sigma_px * found.noise_dn / found.p4_height, long_px = limits_.p4_longest_mm / mm;
+  if (!(found.p4_stretch_px * found.p4_stretch_px > long_px * long_px + noise) || !p4_.known) return false;
+  return std::hypot(found.p4[0] - p4_.at[0], found.p4[1] - p4_.at[1]) < std::sqrt(3.0) * found.p4_stretch_px;
+}
+
 bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {
   const double wide = width_at_rest(found.p4_sigma_px, found.p4_smear_px) * mm;
   return std::isfinite(found.p4[0]) && found.p4_height >= limits_.p4_min_snr * found.noise_dn &&
          limits_.p4_narrowest_mm <= wide && wide <= limits_.p4_widest_mm &&
-         found.p4_misfit <= limits_.p4_worst_misfit &&
+         found.p4_misfit <= limits_.p4_worst_misfit && !split(found, mm) &&
          std::hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits_.p4_from_p1_mm &&
          (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);
 }

@@ -287,7 +287,7 @@ class StandIn {
     // A streak is fitted to a wider patch.
     if (!kept(found.p4, found.p4_smear_px > 0 ? settings.p1_patch_mm : settings.p4_patch_mm, patches.p4)) return live;
     live.p4 = found.p4, live.p4_height = found.p4_height, live.p4_sigma_px = found.p4_sigma_px, live.p4_misfit = found.p4_misfit;
-    live.p4_smear_px = found.p4_smear_px;
+    live.p4_smear_px = found.p4_smear_px, live.p4_stretch_px = found.p4_stretch_px;
     return live;
   }
 
@@ -295,7 +295,7 @@ class StandIn {
     const Found none;
     found.p1 = none.p1, found.p1_height = found.p1_sigma_px = found.p1_misfit = kNotFound;
     found.p4 = none.p4, found.p4_height = found.p4_sigma_px = found.p4_misfit = kNotFound;
-    found.p1_smear_px = found.p4_smear_px = 0;
+    found.p1_smear_px = found.p4_smear_px = found.p4_stretch_px = 0;
   }
 
  private:

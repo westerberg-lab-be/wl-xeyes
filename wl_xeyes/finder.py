@@ -96,6 +96,8 @@ class Found:
     #: `validity` only: the files have no column for it (format version 1 is frozen). A width above is the streak's too.
     p1_smear_px: float = 0.0
     p4_smear_px: float = 0.0
+    #: How far from round P4 is: its spread one way less that the other way, as a length; 0 for a streak, whose line has it.
+    p4_stretch_px: float = 0.0
     #: P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was (weakness A2). For the console.
     p1_dim: bool = False
     #: Where two spots could each be P1 (weakness A3): that nothing but a guess chose between them; how many pictures in a row were
@@ -164,7 +166,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         p1, p4 = chosen
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
-            seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear))
+            seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear), p4_stretch_px=p4.stretch)
     return Found(**seen)
 
 
@@ -435,6 +437,7 @@ class _Spot:
     sigma: float  # of the round bell with the same spread, streak and all
     misfit: float
     smear: tuple[float, float] = (0.0, 0.0)  # the streak, from end to end, px
+    stretch: float = 0.0  # of a spot fitted at rest: how far from round, px
 
 
 def _choose(spots, middle, previous: Found | None, noise: float):
@@ -917,7 +920,21 @@ class _Look:
         if not height > 0:
             return None
         spare = int(use.sum()) - 7
-        return _Spot(x, y, float(height), float(sigma), math.sqrt(float(left @ left) / spare) / noise)
+        misfit = math.sqrt(float(left @ left) / spare) / noise
+        stretch = 0.0 if leave_full_out else self._stretch(answer[0], sigma, (a, a_move, a_widen), (b, b_move, b_widen), linear, left, use)
+        return _Spot(x, y, float(height), float(sigma), misfit, stretch=stretch)
+
+    @staticmethod
+    def _stretch(height, sigma: float, across, down, linear: np.ndarray, left: np.ndarray, use: np.ndarray) -> float:
+        """How far from round what a round bell was fitted to is: the spread along its long way less that along its short one, as a
+        length (the root of the difference of the variances), px. One more linear step from where the fit settled, with two more ways for
+        the bell to change: wider across and narrower down, and leaning. Two like spots d apart are d/2 by this."""
+        (a, a_move, a_widen), (b, b_move, b_widen) = across, down
+        more = height * np.stack([
+            np.outer(b, a_move), np.outer(b_move, a), np.outer(b, a_widen) + np.outer(b_widen, a),
+            np.outer(b, a_widen) - np.outer(b_widen, a), np.outer(b_move, a_move)], -1)[use]
+        change = _solve(np.concatenate([more, linear], 1), left)
+        return 0.0 if change is None else math.sqrt(math.hypot(4 * sigma * change[3], 2 * change[4]))
 
     def fit_p1(self, start: tuple[float, float], noise: float) -> _Spot | None:
         """P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
