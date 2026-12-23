@@ -224,3 +224,18 @@ of any of these before; now it warns from 0.5 mm on.
 
 **The simulated eye moves P1 and the pupil by the same published figures that take gaze out** (Wu et al. 2023, people), so the first row says only that the
 sum is right. In an eye where they are 10% off, looking 10° aside for the whole window would count as about 0.09 mm.
+
+## Weakness A6, the pupil's size on coarse alone
+
+A minute with both signals, in which the pupil varies about 3 mm; then P4 is gone for 3 s while the pupil grows to 6 mm (`size`). How far
+off joined gaze is at the end, with coarse noise of 0.05° and maps that differ by 1% of gaze:
+
+| Coarse moves by | Pupil varied by (SD) | Size not told, as before | Told |
+|---|---|---|---|
+| 0.56° a mm, an average person | 0.2 mm | **1.64°** | **0.12°** |
+| 1.40° a mm, the worst of ten | 0.2 mm | **3.95°** | **0.12°** |
+| 1.40° a mm | 0.4 mm | 3.59° | 0.11° |
+| 1.40° a mm | 0.1 mm: too little to learn from | 4.13° | 4.13° |
+| not at all | 0.2 mm | 0.11° | 0.12° |
+
+**It helps no session until wl-xcon hands the joiner the size.** The effect is a straight line here by construction; a real eye's need not be.

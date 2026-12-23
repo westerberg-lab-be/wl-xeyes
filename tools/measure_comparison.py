@@ -38,6 +38,8 @@ The comparison's second list, of weaknesses A1 to A8 (its A1 is not the case a1 
   (src/watch.hpp) warns.
 - **slide** (A5): how far the eye's place in the image, with gaze taken out as `src/track.cpp` does, is from where it was, for an eye that
   looks 10 degrees each way, that slides, and that does both.
+- **size** (A6): how far off joined gaze is, degrees, at the end of 3 s on coarse alone in which the pupil grows to 6 mm, told its size or
+  not, after a minute with both signals in which it varied by 0.1 to 0.4 mm (SD).
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import cameras, finder, simeyes, simmotion, validity
+from wl_xeyes import cameras, finder, join, simeyes, simmotion, validity
 from wl_xeyes.live import Mark
 from wl_xeyes.simeyes import Eye, State
 from wl_xeyes.validity import Limits
@@ -424,7 +426,30 @@ def slide(images: int = 20) -> dict:
     return results
 
 
-CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus, "slide": slide}
+def size(rate: int = 500) -> dict:
+    """Fine for 60 s while the pupil goes on as pupils do, then P4 gone while it grows from 3 to 6 mm in 3 s: gaze from the joiner."""
+    results = {}
+    for name, per_mm in (("average_person", 0.56), ("worst_of_ten", 1.40), ("none", 0.0)):
+        for learned_sd in (0.1, 0.2, 0.4):
+            rng, off = np.random.default_rng(61), {}
+            seconds = np.arange(60 * rate) / rate
+            sizes = 3.0 + math.sqrt(2) * learned_sd * np.sin(2 * np.pi * seconds / 7.3)
+            gaze = np.repeat(rng.uniform(-8, 8, (200, 2)), 60 * rate // 200, 0)  # a new place every 0.3 s
+            for told in (False, True):
+                joiner, noise = join.Joiner(), np.random.default_rng(62)
+                # The two maps do not agree exactly: 1% of gaze, and coarse is noisier.
+                for t, mm, at in zip(seconds, sizes, gaze, strict=True):
+                    coarse = 1.01 * at + (per_mm * mm, 0.0) + noise.normal(0, 0.05, 2)
+                    joiner.step(t, tuple(at + noise.normal(0, 0.0065, 2)), tuple(coarse), mm if told else None)
+                for k in range(3 * rate):
+                    mm = sizes[-1] + (6.0 - sizes[-1]) * (k + 1) / (3 * rate)
+                    x, y, _ = joiner.step(60 + k / rate, None, tuple(1.01 * gaze[-1] + (per_mm * mm, 0.0) + noise.normal(0, 0.05, 2)), mm if told else None)
+                off["corrected" if told else "as_before"] = round(math.dist((x, y), gaze[-1]), 2)
+            results[f"{name}_learned_over_{learned_sd}mm"] = off | {"grew_by_mm": round(float(6 - sizes[-1]), 2)}
+    return results
+
+
+CASES = {"c2": c2, "a1": a1, "b2": b2, "d1": d1, "d1b": d1b, "blur": blur, "dim": dim, "two": two, "split": split, "focus": focus, "slide": slide, "size": size}
 
 if __name__ == "__main__":
     sys.exit(main())
