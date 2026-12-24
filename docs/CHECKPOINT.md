@@ -190,7 +190,7 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"
    read as the pupil's middle covered.
 8. **Welfare item 3, the blink wait**: a lid at rest over part of the pupil no longer ends the fine signal while P1 and P4 are clearly seen (his
-   ruling of 2026-12-21; XY-020; `src/validity.cpp`, `wl_xeyes/validity.py`). It awaits his review as built, before any animal.
-   **With it, the weaknesses' fixes that change when a sample is good**: A1, A2, A3, A7, A8 and XY-110; and A2 for item 2, since the lamp's warning now also sees a
+   ruling of 2026-12-21; XY-020; `src/validity.cpp`, `wl_xeyes/validity.py`). **Reviewed and approved as built, 2026-12-23** (`docs/decisions.md`).
+   **With it, and approved the same day, the weaknesses' fixes that change when a sample is good**: A1, A2, A3, A7, A8 and XY-110; and A2 for item 2, since the lamp's warning now also sees a
    dim P1.
 9. One date from the design: **12 February 2027** to order the Blackfly pair, chosen on 2026-12-19 (design §3.1). The purchase is the PI's.
