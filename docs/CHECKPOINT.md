@@ -10,6 +10,13 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 (`wl-xeyes`), the words the recorder writes. It becomes `xgaze` with version 2 (branch `files-v2`). `docs/contracts/xeyes-files.md` is frozen with version 1,
 so it still names the programs and modules by their old names. The dated design, plan, studies and measurements stay as written.
 
+## Images that came incomplete (2026-12-24, branch `broken-images`)
+
+**A camera back end can say that an image came incomplete, and that its camera gives no time** (XY-095; `Broken`, `kCameraTimeUnknown` and
+`knows_time` in `include/xgaze/camera.hpp`). Nothing is found on such an image, its pulse is a row without that eye's image, and it is counted
+apart (`images_incomplete`). `Next` has a fifth answer: visit it with `Answers`. Simulated cameras break images when asked (`Faults::broken_every`);
+no real back end does yet (XY-002). The files cannot tell it from a lost image before version 2 (XY-138). Not merged.
+
 ## Where the build is (2026-12-23)
 
 **What needs no hardware is built and merged into `main`** (176af7c, 2026-12-16), by the plan
