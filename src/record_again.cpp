@@ -175,7 +175,7 @@ class In {
 /// The columns of one eye that reading again needs.
 struct LiveEye {
   explicit LiveEye(const Table& t, const std::string& eye)
-      : camera_ns(t, eye + "_camera_ns"), came(t, eye + "_came"), rays(t, eye + "_found_rays"), p1_x(t, eye + "_found_p1_x"), p1_y(t, eye + "_found_p1_y"),
+      : camera_ns(t, eye + "_camera_ns"), arrived_ns(t, eye + "_arrived_ns"), came(t, eye + "_came"), rays(t, eye + "_found_rays"), p1_x(t, eye + "_found_p1_x"), p1_y(t, eye + "_found_p1_y"),
         p4_x(t, eye + "_found_p4_x"), p4_y(t, eye + "_found_p4_y"), pupil_x(t, eye + "_found_pupil_x"), pupil_y(t, eye + "_found_pupil_y"),
         wide(t, eye + "_found_long_px"), narrow(t, eye + "_found_short_px"), angle(t, eye + "_found_angle_rad"), noise(t, eye + "_found_noise_dn"),
         upper(t, eye + "_found_lid_upper_mm"), lower(t, eye + "_found_lid_lower_mm") {}
@@ -187,7 +187,7 @@ struct LiveEye {
     f.lid_upper_mm = upper(row), f.lid_lower_mm = lower(row);
     return f;
   }
-  In<std::int64_t> camera_ns;
+  In<std::int64_t> camera_ns, arrived_ns;
   In<std::uint8_t> came;
   In<std::uint16_t> rays;
   In<float> p1_x, p1_y, p4_x, p4_y, pupil_x, pupil_y, wide, narrow, angle, noise, upper, lower;
@@ -537,7 +537,8 @@ class EyeReader {
     judged(found, judge_.judge(found, camera_.um_per_px, header.pulse), Source::video);
   }
 
-  /// The row of an image, from the next one on: that of its pulse, in which an image came at that time of the camera's.
+  /// The row of an image, from the next one on: that of its pulse, in which an image came at that time of the camera's; where the camera
+  /// gave no time, at that time of this PC's.
   std::optional<std::size_t> row_of(const ImageHeader& header, std::optional<std::uint32_t> restarts) const {
     for (std::size_t n = 0; n + 1 < r_.counts.size(); ++n) {
       const std::size_t first = std::max(r_.counts[n], next_), end = r_.counts[n + 1];
@@ -548,7 +549,10 @@ class EyeReader {
         if (r_.pulse(middle) < header.pulse) low = middle + 1;
         else high = middle;
       }
-      if (low < end && r_.pulse(low) == header.pulse && live_.came(low) && live_.camera_ns(low) == header.camera_ns) return low;
+      if (low < end && r_.pulse(low) == header.pulse && live_.came(low) && live_.camera_ns(low) == header.camera_ns &&
+          (knows_time(header.camera_ns) || live_.arrived_ns(low) == header.arrived_ns)) {
+        return low;
+      }
     }
     return std::nullopt;
   }

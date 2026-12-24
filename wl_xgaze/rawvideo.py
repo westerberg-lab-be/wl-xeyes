@@ -17,6 +17,13 @@ from wl_xgaze.live import Barcode
 FORMAT_VERSION = 2  #: what is written; version 1, of 48 bytes and 8 bits a pixel, is still read
 TRIGGERS_UNKNOWN = 2**64 - 1  #: `triggers` of a camera that does not count them
 GAIN_UNKNOWN = -(2**31)  #: `gain_mdb` of a camera that does not say
+NO_CAMERA_TIME_FROM = 2**61  #: a `camera_ns` this large either way is no time
+CAMERA_TIME_UNKNOWN = -(2**63)  #: `camera_ns` of a camera that gives none, as it is written; 0 is a time
+
+
+def knows_time(camera_ns):
+    """Whether that is a time of the camera's, or which of an array are. Ask before counting with it."""
+    return (camera_ns > -NO_CAMERA_TIME_FROM) & (camera_ns < NO_CAMERA_TIME_FROM)
 
 
 class FormatError(ValueError):

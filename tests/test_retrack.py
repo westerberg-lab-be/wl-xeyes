@@ -250,6 +250,30 @@ def test_video_and_patches_in_one_recording_are_told_apart(copied):
                                             "nothing": 0, "video_of_no_row": int(eye == "left")}
 
 
+def test_without_a_time_of_the_cameras_an_image_is_known_by_its_arrival(copied):
+    """Then an image that has a row's pulse but arrived at another time is not that row's, as with another time of the camera's."""
+    path = copied / "one" / "xeyes" / "1" / "live.bin"
+    rows = np.fromfile(path, live_of(copied).rows.dtype)
+    rows["left_camera_ns"][rows["left_came"] == 1] = rawvideo.CAMERA_TIME_UNKNOWN
+    path.write_bytes(rows.tobytes())
+    about = json.loads((path.parent / "live.json").read_text())
+    about["closed"] = None
+    (path.parent / "live.json").write_text(json.dumps(about))
+    video = copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"
+    records = [replace(r, camera_ns=rawvideo.CAMERA_TIME_UNKNOWN) for r in rawvideo.read(video)]
+    records[2] = replace(records[2], arrived_ns=records[2].arrived_ns + 1)
+    video.unlink()
+    rawvideo.write(video, records)
+    said = json.loads(video.with_suffix(".json").read_text())
+    del said["crc32"], said["bytes"]
+    video.with_suffix(".json").write_text(json.dumps(said))
+    again(copied)
+    one = improved.open(copied / "storage" / "one" / "1")
+    came = int((rows["left_came"] == 1).sum())
+    assert one.about["images"]["left"] == {"came": came, "video": came - 1, "patches": 1, "nothing": 0, "video_of_no_row": 1}
+    assert one.rows["left_source"][records[2].pulse - 100] == Source.PATCHES
+
+
 def test_packed_video_is_read_alike(copied):
     again(copied)
     lab = copied / "lab"

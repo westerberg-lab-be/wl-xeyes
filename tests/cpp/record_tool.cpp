@@ -202,19 +202,45 @@ class Listener {
   std::thread thread_;
 };
 
-/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES LAB KILL RESTARTS [box=none] [over=WHO] RIG...: two videos in
+/// Another camera's images, one in so many of them incomplete: that whose pulse is `place` in each `every`. Its count is then nonsense, as
+/// nobody may rely on it.
+class Breaking final : public Camera {
+ public:
+  Breaking(std::unique_ptr<Camera> of, std::uint64_t every, std::uint64_t place) : Camera(of->facts()), of_(std::move(of)), every_(every), place_(place) {}
+
+ private:
+  void do_open() override { of_->open(); }
+  void do_arm() override { of_->arm(); }
+  void do_stop() noexcept override { of_->stop(); }
+  Next do_next(std::chrono::nanoseconds wait) noexcept override {
+    const Next next = of_->next(wait);
+    const auto* image = std::get_if<Image>(&next);
+    if (!image || image->header.pulse % every_ != place_) return next;
+    ImageHeader header = image->header;
+    header.pulse = header.frame = 0, header.camera_ns = kCameraTimeUnknown;
+    return Broken{header, "incomplete, as asked"};
+  }
+
+  const std::unique_ptr<Camera> of_;
+  const std::uint64_t every_, place_;
+};
+
+/// path LEFT RIGHT SETTINGS SESSION NAME ROOT UNDER VIDEO PATCHES MESSAGES LAB KILL RESTARTS [box=none] [over=WHO] [broken=EVERY] RIG...: two videos in
 /// step through the tracker, as their records say, with video kept of the first VIDEO pulses and patches of the first PATCHES. What
 /// was sent goes to the file MESSAGES; this PC's calendar clock is synchronized until LAB ms, or unknown if that is 0; KILL pulses after
 /// the first this program is killed, or never if that is 0; RESTARTS above 0 begins the recording as one after that many restarts;
 /// `box=none` records with no eye box, as a rig has none until one is built (XY-003); `over=WHO` ends the recording as wl-xcon's `close`
-/// with `over` does, with `session_over`; RIG is `SimRig`'s. The lab's time of the moment 5 s is always the same.
+/// with `over` does, with `session_over`; `broken=EVERY`: one image in so many comes incomplete, the left's where its pulse divides by that,
+/// and the right's at the one after; RIG is `SimRig`'s. The lab's time of the moment 5 s is always the same.
 int path(const std::vector<std::string>& given) {
   std::vector<std::string> a;
   bool no_box = false;
   std::string over;
+  std::uint64_t broken_every = 0;
   for (std::size_t k = 0; k < given.size(); ++k) {
     if (k >= 13 && given[k] == "box=none") no_box = true;
     else if (k >= 13 && given[k].starts_with("over=")) over = given[k].substr(5);
+    else if (k >= 13 && given[k].starts_with("broken=")) broken_every = std::stoull(given[k].substr(7));
     else a.push_back(given[k]);
   }
   Setup setup = load_setup(a[2]);
@@ -249,7 +275,9 @@ int path(const std::vector<std::string>& given) {
   std::array<TrackedEye, 2> eyes;
   for (std::size_t k = 0; k < 2; ++k) {
     const auto& one = setup.eyes[k];
-    eyes[k] = {std::make_unique<FileCamera>(a[k], false, one.camera, clock), one.find, one.judge};
+    std::unique_ptr<Camera> camera = std::make_unique<FileCamera>(a[k], false, one.camera, clock);
+    if (broken_every != 0) camera = std::make_unique<Breaking>(std::move(camera), broken_every, k);
+    eyes[k] = {std::move(camera), one.find, one.judge};
   }
   live::Message header;
   header.setup = setup.setup, header.settings = setup.number, header.optical_setup = optical_setup(setup);

@@ -113,6 +113,12 @@ class Looked:
     wrong: str  #: why not all of it can be unpacked; empty if it can
 
 
+def _known_by(pulse: np.ndarray, camera_ns: np.ndarray, arrived_ns: np.ndarray) -> np.ndarray:
+    """What an image is known by, a line each: its pulse and its camera's time, for pulses repeat once their count starts over; and
+    when it arrived, where its camera gave no time (else 0)."""
+    return np.stack([pulse.astype(np.int64), camera_ns, np.where(rawvideo.knows_time(camera_ns), 0, arrived_ns)], 1)
+
+
 def _headers(data: bytes, out: list[np.ndarray]) -> bytes:
     """Puts the headers of the whole images in `data` into `out`, and gives what is left after them."""
     while len(data) >= 6:
@@ -348,10 +354,12 @@ class Session:
     def middles(self) -> tuple[np.ndarray, np.ndarray]:
         """`mid_pc_ns` and `mid_pc_error_ns`, with **a count's first half second worked back** from the first row that has them.
         Nobody can know them while it goes on: a camera's clock is placed on this PC's by the quickest image of half a second.
-        Where they stay unknown it is 0 and 4294967295, as in the rows."""
+        Where they stay unknown it is 0 and 4294967295, as in the rows. An image whose camera gave no time of its own says nothing of
+        its middle: the other eye's does, or nobody."""
         rows = self.rows
         middle, error = np.array(rows["mid_pc_ns"]), np.array(rows["mid_pc_error_ns"])
         shutters = {eye: rows[f"{eye}_camera_ns"] + rows[f"{eye}_exposure_ns"].astype(np.int64) // 2 for eye in ("left", "right")}
+        timed = {eye: (rows[f"{eye}_came"] == 1) & rawvideo.knows_time(rows[f"{eye}_camera_ns"]) for eye in shutters}
         for count in np.unique(rows["restarts"]):
             of = np.flatnonzero(rows["restarts"] == count)
             first = int((middle[of] != 0).argmax())
@@ -359,7 +367,7 @@ class Session:
                 continue
             made, off = np.zeros((2, first), np.int64), np.full((2, first), np.inf)
             for k, (eye, shutter) in enumerate(shutters.items()):
-                came = rows[f"{eye}_came"][of] == 1
+                came = timed[eye][of]
                 early, anchors = np.flatnonzero(came[:first]), first + np.flatnonzero(came[first:] & (middle[of[first:]] != 0))
                 if not len(anchors):
                     continue
@@ -580,7 +588,7 @@ class Session:
         side, wrong, there, twice = eye.name.lower(), [], [], 0
         for every in (False, True):
             wrong += self._check_files(self.video_files(eye, every), there)
-            have = np.concatenate(there) if there else np.empty((0, 2), np.int64)
+            have = np.concatenate(there) if there else np.empty((0, 3), np.int64)
             twice += len(have) - len(np.unique(have, axis=0))
             if not every:
                 kept, there = have, []
@@ -597,12 +605,12 @@ class Session:
 
     @staticmethod
     def _check_files(files: list[VideoFile], there: list[np.ndarray]) -> list[str]:
-        """What is wrong with each file, alone; each one's images' pulses and times go into `there`."""
+        """What is wrong with each file, alone; what each one's images are known by goes into `there`."""
         wrong = []
         for file in files:
             name, about, looked = file.path.name, file.about, file.looked
             images = looked.headers
-            there.append(np.stack([images["pulse"].astype(np.int64), images["camera_ns"]], 1))
+            there.append(_known_by(images["pulse"], images["camera_ns"], images["arrived_ns"]))
             if looked.wrong:
                 wrong.append(f"{name}: damaged: {looked.wrong}")
             elif about is not None:
@@ -631,10 +639,9 @@ class Session:
         wanted[self._video_stops(side):] = False
         if any(e.get("event") == "condensed" for e in self.events) or self.about["video"]["kept"] == "condensed":
             wanted &= self.condensed_keeps()
-        # An image is known by its pulse and its camera's time: pulses repeat once their count starts over.
-        images = np.stack([rows["pulse"].astype(np.int64), rows[f"{side}_camera_ns"]], 1)
-        pair = [("pulse", "i8"), ("camera_ns", "i8")]
-        in_video = np.isin(images.copy().view(pair).ravel(), have.copy().view(pair).ravel())
+        images = _known_by(rows["pulse"], rows[f"{side}_camera_ns"], rows[f"{side}_arrived_ns"])
+        three = [("pulse", "i8"), ("camera_ns", "i8"), ("arrived_ns", "i8")]
+        in_video = np.isin(images.copy().view(three).ravel(), have.copy().view(three).ravel())
         for stem in self._moved_of(side):
             if stem.startswith(f"{side}-every-"):
                 continue  # one image in so many of its stretch: no image of the rest is known by it
