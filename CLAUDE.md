@@ -169,7 +169,7 @@ Its mutation job breaks only what the branch changed; run on `main` it breaks ev
 ## When you change what this package needs, or where it runs
 `wl.yaml` is this package's own declaration to wl-orchestrator. Update it, then run:
 
-    pip install "wl-manifest @ git+https://github.com/westerberg-lab-be/wl-manifest.git@fe624111bbba385c418ece46aecb7aa726f7f8a4" && wl-check .
+    pip install "wl-manifest @ git+https://github.com/westerberg-lab-be/wl-manifest.git@eadd902bf49ef52f049e8a3267316bd510d87120" && wl-check .
 
 | You changed | Update |
 |---|---|

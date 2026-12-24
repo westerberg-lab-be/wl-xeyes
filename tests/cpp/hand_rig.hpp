@@ -34,25 +34,37 @@ class HandCamera final : public Camera {
   explicit HandCamera(double rate_hz = 1000) : Camera(at_rate(rate_hz)) {}
 
   void give(std::uint64_t pulse, std::int64_t arrived_ns, const Picture& picture,
-            live::Barcode barcode = live::Barcode::unknown) {
+            live::Barcode barcode = live::Barcode::unknown, std::optional<std::int64_t> camera_ns = std::nullopt) {
     ImageHeader header;
     header.pulse = header.frame = pulse;
     // A camera's clock, one period a pulse: the tracker places each image by it (trigger_match.hpp).
-    header.camera_ns = std::llround(static_cast<double>(pulse) * 1e9 / facts().rate_hz);
+    header.camera_ns = camera_ns.value_or(std::llround(static_cast<double>(pulse) * 1e9 / facts().rate_hz));
     header.arrived_ns = arrived_ns;
     header.barcode = barcode;
     header.eye = Eye::left;  // whatever a camera says: whose image it is, is for the tracker to know
     header.width = kWide;
     header.height = kHigh;
-    put(Given{header, picture, ""});
+    put(Given{header, picture, "", true});
   }
-  void end(std::string_view why) { put(Given{{}, {}, why}); }
+  /// One that comes incomplete. **Its count and its frame are nonsense**, as nobody may rely on them; its time is not known, nor, with 0,
+  /// when it came.
+  void give_broken(std::int64_t arrived_ns, std::uint64_t pulse = 123'456'789) {
+    ImageHeader header;
+    header.pulse = header.frame = pulse, header.camera_ns = kCameraTimeUnknown, header.arrived_ns = arrived_ns;
+    put(Given{header, {}, "", false});
+  }
+  /// From now on nothing but incomplete images, one a millisecond, once what was given is gone.
+  void only_broken(bool on) { only_broken_.store(on); }
+  /// Never says `Waited`: it waits for an image however long that takes.
+  void never_waits(bool on) { never_waits_.store(on); }
+  void end(std::string_view why) { put(Given{{}, {}, why, true}); }
 
  private:
   struct Given {
     ImageHeader header;
     Picture picture;
     std::string_view why;
+    bool whole = true;
   };
   void put(Given given) {
     const std::lock_guard hold(mutex_);
@@ -64,14 +76,18 @@ class HandCamera final : public Camera {
   void do_stop() noexcept override {}
   Next do_next(std::chrono::nanoseconds wait) noexcept override {
     std::unique_lock hold(mutex_);
+    if (only_broken_ && !there_.wait_for(hold, 1ms, [&] { return !waiting_.empty(); })) return Broken{{}, "a test"};
+    if (never_waits_) there_.wait(hold, [&] { return !waiting_.empty(); });
     if (!there_.wait_for(hold, wait, [&] { return !waiting_.empty(); })) return Waited{};
     now_ = std::move(waiting_.front());
     waiting_.pop_front();
     if (now_.why == "lost") return Lost{now_.why};
     if (!now_.why.empty()) return Ended{now_.why};
+    if (!now_.whole) return Broken{now_.header, "a test"};
     return Image{now_.picture, now_.header};
   }
 
+  std::atomic<bool> only_broken_{false}, never_waits_{false};
   std::mutex mutex_;
   std::condition_variable there_;
   // A list, not a deque: one ask for memory with every image, on every library. libstdc++'s deque asks for a block every

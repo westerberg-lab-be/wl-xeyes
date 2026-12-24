@@ -90,7 +90,7 @@ def test_two_videos_give_a_sample_a_pulse(folder, listener):
         # 2 degrees further right, at 0.144 mm a degree; and which eye is which is the command's to say.
         assert s.right.fine[0] - s.left.fine[0] == pytest.approx(2 * 0.144 / 0.030, abs=0.3)
         assert s.left.pupil_mm == pytest.approx(5.0, abs=0.1)
-    assert f"images {IMAGES} left, {IMAGES} right; late 0, 0;" in said
+    assert f"images {IMAGES} left, {IMAGES} right; late 0, 0; same pulse twice 0, 0; incomplete 0, 0; samples sent" in said
     assert f"samples sent {IMAGES}, refused 0, socket full 0, failed 0; new runs 0" in said
     assert "left eye: end of file" in said and "right eye: end of file" in said
 

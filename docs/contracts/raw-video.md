@@ -28,7 +28,7 @@ padding.
 | 7 | u8 | `barcode` | barcode line: 0 low, 1 high, 2 unknown |
 | 8 | u64 | `frame` | the camera's frame number |
 | 16 | u64 | `pulse` | pulse count |
-| 24 | i64 | `camera_ns` | the camera's time at the start of the exposure, ns, on its own clock |
+| 24 | i64 | `camera_ns` | the camera's time at the start of the exposure, ns, on its own clock; −2^63 not known, and any from 2^61 on, either way, is read as not known ("The camera's clock") |
 | 32 | u32 | `exposure_ns` | exposure, ns |
 | 36 | u16 | `width` | px |
 | 38 | u16 | `height` | px |
@@ -47,7 +47,17 @@ list, a width or height of 0, a `pixel_format` outside its list or `bits` it doe
 are not as many bytes as "Pixels" says. Every other number is taken as it is.
 
 **The camera's clock is not the PC's.** Only differences between two `camera_ns` of one camera mean
-anything here. A frame number left out is an image that was lost; `triggers` tells a trigger the camera took
+anything here. **A camera may give no time at all.** Then −2^63 is written (`kCameraTimeUnknown`,
+`CAMERA_TIME_UNKNOWN`). Whoever reads takes every `camera_ns` of 2^61 or more, or of −2^61 or less, as no time
+(`knows_time`), as the session's files do. 0 is a time. A step to or from no time says nothing of when: ask before
+taking a difference, which could also overflow. A file whose records have neither a camera's time nor an `arrived_ns`
+says nothing of when its images came, and is played all at once.
+
+**An image that came incomplete is never a record.** A camera back end says so in place of the image (`Broken` in
+`include/xgaze/camera.hpp`), with no pixels, and nothing of it is written or pushed. In a file it is a pulse left out, as a
+lost one is.
+
+A frame number left out is an image that was lost; `triggers` tells a trigger the camera took
 and sent no image for from one it never took (XY-002 fills it in from a real camera).
 
 The extra 24 bytes against version 1 cost 24 × 2000 × 3600 ≈ 173 MB an hour of full video at 1000 images a second an eye,

@@ -20,7 +20,8 @@ namespace xgaze {
 /// allocates nothing. For one run of pulses: a count that starts over needs a new `Pair`.
 class Pair {
  public:
-  explicit Pair(std::chrono::nanoseconds wait = std::chrono::microseconds(500)) noexcept : wait_(wait.count()) {}
+  static constexpr std::chrono::microseconds kWait{500};  ///< for the other eye, if nothing else is asked
+  explicit Pair(std::chrono::nanoseconds wait = kWait) noexcept : wait_(wait.count()) {}
 
   /// That eye's image of this pulse has come, measured yet or not. Remembered for 64 pulses.
   void arrived(Eye eye, std::uint64_t pulse) noexcept;
