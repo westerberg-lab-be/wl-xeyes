@@ -164,6 +164,7 @@ of its own. A change to one after its review goes back to the PI.
 ## CI, kept small
 A push runs one job. The full check (both compilers, the sanitizers, the neighbors' checkouts) is
 started by hand, once per branch, just before its merge is asked for. No mutation job on pushes.
+Its mutation job breaks only what the branch changed; run on `main` it breaks everything (the PI, 2026-12-24).
 
 ## When you change what this package needs, or where it runs
 `wl.yaml` is this package's own declaration to wl-orchestrator. Update it, then run:
