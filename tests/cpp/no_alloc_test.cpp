@@ -56,7 +56,9 @@ void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock
   }
   EXPECT_GT(counts.eyes[0].late, 0U);
   EXPECT_EQ(counts.send.refused, 0U);
-  if (broken_every == 0) EXPECT_GT(counts.send.sent, images - images / 50);  // all but the pulses neither eye had
+  if (broken_every == 0) {
+    EXPECT_GT(counts.send.sent, images - images / 50);  // all but the pulses neither eye had
+  }
 }
 
 TEST(NoAlloc, TenThousandImagesFromTheFirstOn) {
