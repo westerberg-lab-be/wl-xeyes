@@ -89,6 +89,22 @@ def test_each_reason_has_its_case(engine):
     assert gone(jumped.fine, jumped.fine_confidence) and gone(jumped.coarse, jumped.coarse_confidence)
 
 
+def test_p1_s_place_is_good_for_the_very_next_image_only():
+    """`finder.find`'s `held`. One missed image, and where P1 was says nothing. `finder_test.cpp` asks the same of the C++."""
+    judge, lost = Judge(Limits(), 500), replace(WELL, p1=NONE)
+    assert not judge.p1_held(0) and not judge.p1_held(1)
+    judge.judge(WELL, UM, 7)
+    assert [pulse for pulse in range(1, 2000) if judge.p1_held(pulse)] == [8]
+    judge.judge(lost, UM, 8)
+    assert not any(judge.p1_held(pulse) for pulse in range(12))
+    judge.judge(WELL, UM, 9)
+    assert judge.p1_held(10)
+    judge.judge(replace(WELL, p1=(100.0, 100.0)), UM, 10)  # found, and not believed
+    assert not judge.p1_held(11)
+    judge.judge(WELL, UM, 3)  # the count starts over
+    assert [pulse for pulse in range(20) if judge.p1_held(pulse)] == [4]
+
+
 def test_a_lost_pupil_leaves_fine_alone():
     e = _judge_all([replace(WELL, pupil=NONE, axes_px=NONE, angle_rad=math.nan, lid_upper_mm=math.nan,
                             lid_lower_mm=math.nan)])[0]

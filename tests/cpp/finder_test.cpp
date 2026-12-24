@@ -134,9 +134,7 @@ TEST(Finder, LearnsOneAnimalsModel) {
 
 /// Two spots that nothing tells apart are refused, unless the last picture says which is P1: a new finder must know it too.
 TEST(Finder, FollowsAnotherFromItsLastPicture) {
-  Picture two = eye();
-  for (int y = 140; y < 175; ++y) std::fill_n(two.begin() + y * kWide + 205, 30, std::uint8_t{40});  // no P4
-  for (int y = 185; y < 211; ++y) std::copy_n(two.begin() + y * kWide + 182, 26, two.begin() + (y - 60) * kWide + 182);
+  const Picture two = two_alike();
   Finder first(Settings{}, kWide, kHigh, kUm);
   EXPECT_TRUE(std::isnan(first.find(two).p1[0]));
   first.find(eye());
@@ -145,6 +143,31 @@ TEST(Finder, FollowsAnotherFromItsLastPicture) {
   Finder next(other, kWide, kHigh, kUm);
   next.follow(first);
   EXPECT_NEAR(next.find(two, true).p1[1], 197.5, 0.2);
+}
+
+/// One missed image, and where P1 was says nothing: a place carried over a gap is what called the wrong spot good after a blink.
+/// `test_validity.py` asks the same of the Python.
+TEST(Judge, P1sPlaceIsGoodForTheVeryNextImageOnly) {
+  Judge judge(Limits{}, 500);
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  Found lost = well, jumped = well;
+  lost.p1 = {kNotFound, kNotFound}, jumped.p1 = {100, 100};
+  const auto only = [&](std::uint64_t which) {
+    for (std::uint64_t pulse = 0; pulse < 2000; ++pulse) EXPECT_EQ(judge.p1_held(pulse), pulse == which) << pulse;
+  };
+  constexpr std::uint64_t kNone = 5000;
+  only(kNone);
+  judge.judge(well, kUm, 7);
+  only(8);
+  judge.judge(lost, kUm, 8);
+  only(kNone);
+  judge.judge(well, kUm, 9);
+  only(10);
+  EXPECT_EQ(judge.judge(jumped, kUm, 10).coarse_mark, live::Mark::not_believable);
+  only(kNone);
+  judge.judge(well, kUm, 3);  // the count starts over
+  only(4);
 }
 
 TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {

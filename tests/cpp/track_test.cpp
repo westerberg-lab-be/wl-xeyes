@@ -130,6 +130,29 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
   EXPECT_EQ(counts.eyes[1].late, 1U);
 }
 
+/// From image 11 on nothing in the images says which of two spots is P1. The eye that missed no image follows it by its place in the image
+/// before; the one that missed image 11 has no such place, and says so rather than follow either (`Judge::p1_held`).
+TEST(Tracker, p1_s_place_is_not_carried_over_a_missed_image) {
+  SteppedClock clock;
+  Rig rig({.in_step = true, .clock = clock});
+  const Picture one = eye(), two = two_alike();
+  for (std::uint64_t pulse = 1; pulse <= 16; ++pulse) {
+    const auto at = static_cast<std::int64_t>(pulse) * kMs;
+    if (pulse != 11) rig.left->give(pulse, at, pulse < 11 ? one : two);
+    rig.right->give(pulse, at, pulse < 11 ? one : two);
+  }
+  for (std::uint64_t pulse = 1; pulse <= 16; ++pulse) {
+    const auto message = rig.message();
+    ASSERT_TRUE(message) << pulse;
+    const Sample& sample = message->samples[0];
+    EXPECT_EQ(sample.right.coarse_mark, Mark::good) << pulse;
+    EXPECT_EQ(sample.left.coarse_mark, pulse < 11 ? Mark::good : pulse == 11 ? Mark::no_image : Mark::p1_lost) << pulse;
+  }
+  rig.end();
+  EXPECT_EQ(rig.tracker->counts().eyes[0].p1_two, 5U);
+  EXPECT_EQ(rig.tracker->counts().eyes[1].p1_two, 0U);
+}
+
 TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
   SteppedClock clock;
   Rig rig({.in_step = true, .clock = clock});

@@ -102,6 +102,9 @@ class Found:
     p1_dim: bool = False
     #: Two or more spots could each be P1, nothing said which, and so there is none (weakness A3). For the console.
     p1_two: bool = False
+    #: There is no P1, and a spot without full pixels, with a P4 of its own, would have been it but for its brightness: less than half of
+    #: what P1's was when last believed (`p1_was`). It stays so until P1 is brighter or the tracker is started again (XY-124). For the console.
+    p1_too_dim: bool = False
     #: How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago; NaN if it never was. A spot
     #: without full pixels is held to it (`_dim_is_p1`).
     p1_was: float = math.nan
@@ -152,14 +155,19 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     place = (middle[0] + previous.p1[0] - previous.pupil[0], middle[1] + previous.p1[1] - previous.pupil[1]) if held and pupil is not None else None
     before = None if previous is None or not math.isfinite(previous.p1[0]) else previous.p1
     spots, full = [], look.full_spots(middle)
+    if len(full) > SPOTS:  # P1 may be one of those not looked at
+        return Found(**seen, p1_two=True)
     for at, long in full:
         p1 = look.fit_p1(at, levels.noise, before)
         if look.streaks > STREAKS:
             return Found(**seen, p1_two=True)
-        if p1 is not None and (long and p1.smear == (0.0, 0.0) or math.dist((p1.x, p1.y), at) > look.px(P1_OFF_PATCH_MM)):
-            continue
-        if p1 is not None and not (pupil is not None and look.on_a_lid(p1, pupil, levels)):
-            spots.append((p1, look.p4(p1, pupil, previous, levels, upper, [other for other, _ in full])))
+        if p1 is None or long and p1.smear == (0.0, 0.0):
+            p1, unsure = _Spot(*at, math.nan, math.nan, math.nan), True
+        else:
+            unsure = math.dist((p1.x, p1.y), at) > look.px(P1_OFF_PATCH_MM)
+        if pupil is None or not look.on_a_lid(p1, pupil, levels):
+            spots.append((p1, look.p4(p1, pupil, previous, levels, upper, [other for other, _ in full]), unsure))
+    too_dim = False
     dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
     if dim:
         for at in look.dim_spots(middle, levels):
@@ -168,12 +176,14 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
                 continue
             p4 = look.p4(p1, pupil, previous, levels, upper, [])
             if _dim_is_p1(p1, p4, place, was, p4_was, look, levels):
-                spots.append((p1, p4))
+                spots.append((p1, p4, False))
+            elif _p4_tells(p4, look, levels.noise) and p4.height < p1.height:
+                too_dim = True  # only its brightness was against it
     chosen = _choose(spots, place, look, levels.noise)
-    if chosen is None:
-        seen |= dict(p1_two=len(spots) > 1)
+    if chosen is None or chosen[2]:
+        seen |= dict(p1_two=len(spots) > 1, p1_too_dim=too_dim)
     else:
-        p1, p4 = chosen
+        p1, p4, _ = chosen
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
             seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear), p4_stretch_px=p4.stretch)
@@ -237,7 +247,7 @@ LID_ON_PUPIL_MM = 0.10  # cut short by this much, up and down, through the pupil
 IRIS_MM = (0.12, 0.30, 0.15)
 #: A spot this near a lid's edge is taken for the lid's own reflection.
 LID_CLEAR_MM = 0.20
-SPOTS = 8  # at most, as P1
+SPOTS = 8  # at most, as P1: with more patches of full pixels than this there is none, since P1 may be one not looked at
 #: P1 lies this near the middle of its full pixels. Two reflections 0.13 to 0.25 mm apart fill one patch, and a fit settles on either. Ours.
 P1_OFF_PATCH_MM = 0.05
 #: Of two spots without a P4 the one that is where P1 was in the image before is P1, if it was believed there: this near that place, from the
@@ -471,16 +481,18 @@ def _p4_tells(p4: _Spot | None, look: _Look, noise: float) -> bool:
 
 def _choose(spots, place: tuple[float, float] | None, look: _Look, noise: float):
     """Which of several spots is P1. The one with a good P4 where P4 should be (`_p4_tells`). If none has, the one that is clearly where P1 was in the
-    image before (`place`), believed. **Else none is: there is no signal, never a guess** (the PI, 2026-12-23), for as long as both are there.
-    Two that share a P4 are never told apart by the place: the one seen first may be the wrong one, as when a lid opens on it first."""
-    with_p4 = [(p1, p4) for p1, p4 in spots if p4 is not None and p4.height >= P4_SEEN_NOISES * noise]
+    image before (`place`), believed. **Else none is: there is no signal, and no guess between them** (the PI, 2026-12-23), for as long as both are there.
+    Two that share a P4 are never told apart by the place: the one seen first may be the wrong one, as when a lid opens on it first.
+    Each is a spot, its P4, and whether it is unsure: a patch that is no one spot, such as P1 and another grown into one. It counts, or it would
+    leave a third as the only one; and if it is the one chosen, `find` gives no P1, since nothing says where in its patch P1 is."""
+    with_p4 = [one for one in spots if one[1] is not None and one[1].height >= P4_SEEN_NOISES * noise]
     if len(with_p4) == 1 and _p4_tells(with_p4[0][1], look, noise):
         return with_p4[0]
     if len(spots) < 2:
         return spots[0] if spots else None
     if len(with_p4) > 1 or place is None:
         return None
-    off = [math.dist((p1.x, p1.y), place) for p1, _ in spots]
+    off = [math.dist((p1.x, p1.y), place) for p1, _, _ in spots]
     nearest, next_ = sorted(off)[:2]
     return spots[off.index(nearest)] if nearest <= look.px(FOLLOW_MM) and nearest <= FOLLOW_NEARER * next_ else None
 
@@ -808,7 +820,7 @@ class _Look:
 
     def full_spots(self, middle: tuple[float, float]) -> list[tuple[tuple[float, float], bool]]:
         """The middles of the small patches of full pixels within P1's reach, in reading order, and whether each is longer than
-        round: P1 only as a streak."""
+        round: P1 only as a streak. One more than `SPOTS` at most, which says that there are too many."""
         reach = self.px(self.s.p1_reach_mm)
         x0, x1 = max(math.ceil(middle[0] - reach), 0), min(math.floor(middle[0] + reach), self.wide - 1)
         y0, y1 = max(math.ceil(middle[1] - reach), 0), min(math.floor(middle[1] + reach), self.high - 1)
@@ -826,7 +838,7 @@ class _Look:
             if math.hypot(at[0] - middle[0], at[1] - middle[1]) > reach:
                 continue
             spots.append((at, long > 1.4 * short + 1))
-            if len(spots) == SPOTS:
+            if len(spots) > SPOTS:
                 break
         return spots
 

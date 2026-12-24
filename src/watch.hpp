@@ -28,13 +28,25 @@ inline std::optional<std::string> dim_words(double seen, double dim) {
          "lamp, the exposure and the eye's surface";
 }
 
-/// Two or more spots alike, and nothing to say which is P1 (`Found::p1_two`), in any image at all. There is no signal then, never a guess
+/// Two or more spots alike, and nothing to say which is P1 (`Found::p1_two`), in any image at all. There is no signal then, and no guess between them
 /// (the PI, 2026-12-23), so this says what a person can do.
 inline std::optional<std::string> two_words(double images, double two) {
   if (!(images > 0) || !(two > 0)) return std::nullopt;
   return "bright reflection has another beside it that looks the same, and nothing says which is the lamp's, in " + (two < 0.01 * images ? "less than 1%" : percent_of(two / images)) +
          " of its images. Those images give no signal. Take the other away: dry a tear, move whatever "
          "else shines on the eye, clean the optics, or turn the head or the lamp a little";
+}
+
+/// No P1, and a spot that would be it but for its brightness (`Found::p1_too_dim`), in at least this part of the images. It lasts until P1 is
+/// brighter or the tracker is started again (XY-124). **Started again with the true P1 hidden, the tracker would take the other spot**, so
+/// a person looks at the picture first.
+inline std::optional<std::string> too_dim_words(double images, double too_dim) {
+  if (!(images > 0) || too_dim < kDimPart * images) return std::nullopt;
+  return "bright reflection is not taken in " + percent_of(too_dim / images) +
+         " of its images: the one in view is less than half as bright as the one last followed. Those images give no signal, and that does not end by "
+         "itself. Look at the picture. If a lash, a lid or anything else hides the lamp's reflection, clear that, and do not restart. If the one in view is "
+         "the lamp's and is only dim, look at the lamp and the eye's surface; if it stays dim, press restart, between two trials: the tracker then "
+         "forgets how bright it was";
 }
 
 /// How wide an eye's spots are and where the eye is in the image, mm at the eye, on average over some seconds; NaN where too few images tell.

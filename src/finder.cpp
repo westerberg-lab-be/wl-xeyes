@@ -352,6 +352,7 @@ struct Finder::Work {
   std::array<bool, kSpots> spot_long{};  // longer than round
   std::array<int, kSpots> spot_top{};    // a dim one's brightest pixel
   std::size_t spot_count = 0;
+  bool more_spots = false;  // than are kept, with full pixels
   int streaks = 0;  // fitted as one in this picture
 
   Work(const Settings& settings, int width, int height, float um_per_px)
@@ -834,7 +835,7 @@ struct Finder::Work {
   void dim_spots(Point middle, const Levels& levels) { find_spots(middle, levels.bright(), true); }
 
   void find_spots(Point middle, double from_dn, bool dim) {
-    spot_count = 0;
+    spot_count = 0, more_spots = false;
     const double reach = px(s.p1_reach_mm);
     const int x0 = static_cast<int>(std::max(std::ceil(middle[0] - reach), 0.0));
     const int x1 = static_cast<int>(std::min(std::floor(middle[0] + reach), wide - 1.0));
@@ -856,7 +857,7 @@ struct Finder::Work {
         const int first = static_cast<int>(static_cast<const std::uint8_t*>(hit) - full.data());
         if (take_patch(first, w, Point{static_cast<double>(x0 - 1), static_cast<double>(y0 - 1)}, middle, reach,
                        smallest, largest, dim) &&
-            spot_count == kSpots && !dim)
+            more_spots)
           return;
         hit = std::memchr(full.data() + first, 1, static_cast<std::size_t>(y + 1) * w - first);
       }
@@ -901,6 +902,7 @@ struct Finder::Work {
       spots[to] = at_px, spot_top[to] = top;
       return true;
     }
+    if (spot_count == kSpots) return more_spots = true;
     spot_long[spot_count] = std::max(one, other) > round;  // P1 only as a streak
     spots[spot_count++] = at_px;
     return true;
@@ -1378,9 +1380,14 @@ struct Finder::Work {
     if (held && edge_of) place = Point{middle[0] + last.p1[0] - last.pupil[0], middle[1] + last.p1[1] - last.pupil[1]};
     const Point before{last.p1[0], last.p1[1]};  // NaN where the picture before has none: then nothing is a streak
     full_spots(middle);
+    if (more_spots) {  // P1 may be one of those not kept
+      out.p1_two = true;
+      return out;
+    }
     struct Pair {
       Spot p1;
       std::optional<Spot> p4;
+      bool unsure = false;  // it may be P1, and where P1 would then be is not known: if this one is chosen, there is none
     };
     std::array<Pair, kSpots> pairs;
     std::size_t count = 0;
@@ -1393,12 +1400,15 @@ struct Finder::Work {
         out.p1_two = true;
         return out;
       }
-      if (!p1 || (spot_long[k] && p1->length() == 0)) continue;
-      if (std::hypot(p1->x - spots[k][0], p1->y - spots[k][1]) > px(kP1OffPatchMm)) continue;  // on one of two that share a patch
-      if ((edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-      pairs[count] = {*p1, p4(*p1, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count))};
+      // A patch that is no one spot may be P1 and another in one: left out, it would leave a third spot as the only one.
+      const bool shapeless = !p1 || (spot_long[k] && p1->length() == 0);
+      const Spot spot = shapeless ? Spot{spots[k][0], spots[k][1], kNotFound, kNotFound, kNotFound} : *p1;
+      const bool unsure = shapeless || std::hypot(p1->x - spots[k][0], p1->y - spots[k][1]) > px(kP1OffPatchMm);
+      if (edge_of && on_a_lid(spot, *edge_of, levels)) continue;
+      pairs[count] = {spot, p4(spot, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), unsure};
       with_p4 += has_p4(pairs[count++]);
     }
+    bool too_dim = false;
     const bool dim = spot_count == 0;  // and only then: a full patch that is not P1 may be the lid's, over P1
     if (dim) {
       dim_spots(middle, levels);
@@ -1406,13 +1416,16 @@ struct Finder::Work {
         const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
         if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
         const auto its_p4 = p4(*p1, edge_of, levels, out.lid_upper_mm, {});
-        if (!dim_is_p1(*p1, its_p4, place, was, p4_was, levels)) continue;
+        if (!dim_is_p1(*p1, its_p4, place, was, p4_was, levels)) {
+          too_dim = too_dim || (p4_tells(its_p4, levels.noise) && its_p4->height < p1->height);  // then only its brightness was against it
+          continue;
+        }
         pairs[count] = {*p1, its_p4};
         with_p4 += has_p4(pairs[count++]);
       }
     }
     const Pair* chosen = nullptr;
-    // The one with a good P4; if none has, the one that is clearly where P1 was in the image before; else none, and never a guess
+    // The one with a good P4; if none has, the one that is clearly where P1 was in the image before; else none, with no guess between them
     // (wl_xeyes/finder.py, `_choose`).
     const Pair* seen = with_p4 == 1 ? &*std::find_if(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), has_p4) : nullptr;
     if (seen && p4_tells(seen->p4, levels.noise)) {
@@ -1428,7 +1441,9 @@ struct Finder::Work {
       }
       if (!(nearest <= px(kFollowMm) && nearest <= kFollowNearer * next)) chosen = nullptr;
     }
+    if (chosen && chosen->unsure) chosen = nullptr;
     out.p1_two = !chosen && count > 1;
+    out.p1_too_dim = !chosen && too_dim;
     if (!chosen) return out;
     const Spot& p1 = chosen->p1;
     out.p1 = {p1.x, p1.y}, out.p1_height = p1.height, out.p1_sigma_px = p1.sigma, out.p1_misfit = p1.misfit;

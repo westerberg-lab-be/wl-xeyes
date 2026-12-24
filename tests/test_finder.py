@@ -573,6 +573,52 @@ def test_two_spots_side_by_side_at_rest_are_not_p1(engine, apart):
 
 
 @both
+@pytest.mark.parametrize("snr", [0.0, 45.0])
+@pytest.mark.parametrize("apart", [0.4, 0.8])
+def test_p1_grown_into_one_patch_with_another_leaves_no_third_as_the_only_one(engine, snr, apart):
+    """P1 in plain view, a neighbor 0.18 mm from it in the same patch of full pixels, and a third spot farther off. The patch was dropped, and the
+    third was then the only one: up to 9 degrees wrong, and good. Along a row or a column the patch is longer than round; else it is not."""
+    cam, rng, state = camera(340, 320), np.random.default_rng(29), replace(OPEN, pupil_mm=5.0, lid_upper_mm=3.6, lid_lower_mm=-4.0, p4_snr=snr)
+    truth, height = simeyes.truth(cam, EYE, state), EYE.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, EYE)
+    seen = simeyes.light(cam, EYE, state)
+    for turn in (0.0, 0.8, math.pi / 2, 2.4):
+        light = two_p1s(cam, EYE, state, 0.18, turn)
+        at = truth.p1[0] + apart * 1000 / UM * math.cos(turn + 4), truth.p1[1] + apart * 1000 / UM * math.sin(turn + 4)
+        (rows, columns), spot = simeyes.spot(light.shape, *at, EYE.p1_sigma_um / UM)
+        light[rows, columns] += height * spot
+        for before in (0, 4):
+            pictures = [simeyes.expose(cam, one, rng) for one in [seen] * before + [light] * count(engine, False, 0, 16, 8)]
+            found, judged = look(pictures, engine)
+            assert all(j.coarse_mark == Mark.GOOD for j in judged[:before])
+            for f, j in zip(found[before:], judged[before:], strict=True):
+                assert not math.isfinite(f.p1[0]) or math.dist(f.p1, truth.p1) < 0.5, (turn, before)
+                assert j.fine_mark != Mark.GOOD and j.coarse_mark != Mark.GOOD, (turn, before)
+
+
+@both
+def test_more_spots_than_are_looked_at_give_no_p1(engine):
+    """Seven glints on the lid, one below them, and P1 the lowest: the ninth. Eight were kept, seven of them the lid's, and the eighth was the only one."""
+    cam, rng, state = camera(400, 340), np.random.default_rng(30), State(0.0, 0.0, 5.0, 2.0, -4.0, p4_snr=0.0)
+    truth, height = simeyes.truth(cam, EYE, state), EYE.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, EYE)
+    for on_lid in (8, 7, 6, 0):
+        light = simeyes.light(cam, EYE, state)
+        places = [(truth.pupil[0] - 60 + 17 * k, truth.pupil[1] - 1.95 * 1000 / UM) for k in range(on_lid)] + [(truth.p1[0] + 25, truth.pupil[1] - 5)]
+        for at in places:
+            (rows, columns), spot = simeyes.spot(light.shape, *at, EYE.p1_sigma_um / UM)
+            light[rows, columns] += height * spot
+        found = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine)[0]
+        assert all(not math.isfinite(f.p1[0]) and f.p1_two for f in found), on_lid
+    # And where there are eight, one of them with a P4 of its own, it is P1.
+    shown = replace(state, p4_snr=45.0)
+    light = simeyes.light(cam, EYE, shown)
+    for k in range(7):
+        (rows, columns), spot = simeyes.spot(light.shape, truth.pupil[0] - 60 + 20 * k, truth.pupil[1] - 1.95 * 1000 / UM, EYE.p1_sigma_um / UM)
+        light[rows, columns] += height * spot
+    found = look([simeyes.expose(cam, light, rng) for _ in range(4)], engine)[0]
+    assert all(math.dist(f.p1, truth.p1) < 0.2 for f in found)
+
+
+@both
 def test_many_streaks_give_no_p1(engine):
     """Each takes long to fit, so the time is bounded: with more than two there is no signal, and the console is told of them."""
     cam, rng, state = camera(300, 280), np.random.default_rng(23), State(0.0, 0.0, 5.0, 3.6, -4.0)
@@ -668,6 +714,67 @@ def test_a_dim_spot_where_p1_was_is_not_p1(engine, snr):
             _, judged = look([simeyes.expose(cam, one, rng) for one in [seen] * 3 + [light] * 6], engine)
             assert [j.coarse_mark == Mark.GOOD for j in judged] == [True] * 3 + [False] * 6, (apart, peak)
             assert not any(j.fine_mark == Mark.GOOD for j in judged[3:])
+
+
+@both
+def test_only_a_believed_p1_says_how_bright_p1_is(engine):
+    """Far from P1 a full glint is seen alone in one image: too far to be believed. A dim P1 with its P4 is held to the last believed, and is there again
+    at once; held to the glint, it was lost until a restart."""
+    cam, rng = camera(340, 320), np.random.default_rng(31)
+    dim, truth = p1_at_peak(cam, EYE, OPEN, 200), simeyes.truth(cam, EYE, OPEN)
+    glint = two_p1s(cam, EYE, OPEN, 1.0, both=False)
+    found, judged = look([simeyes.expose(cam, light, rng) for light in [dim] * 6 + [glint] + [dim] * 6], engine)
+    assert found[6].p1_height > 10 * found[5].p1_height and judged[6].coarse_mark == Mark.NOT_BELIEVABLE
+    assert all(j.coarse_mark == Mark.GOOD for j in judged[:6] + judged[8:]) and all(math.dist(f.p1, truth.p1) < 0.2 for f in found[7:])
+    assert not any(f.p1_too_dim for f in found)
+
+
+@both
+def test_how_bright_p1_was_outlasts_images_without_an_eye(engine):
+    """A dim spot beside a P4 as bright as before is no P1, also after images in which nothing at all was found."""
+    cam, rng = camera(300, 280), np.random.default_rng(32)
+    nothing = np.zeros((cam.height_px, cam.width_px), np.uint8)
+    seen, dim = simeyes.light(cam, EYE, OPEN), p1_at_peak(cam, EYE, OPEN, 200)
+    pictures = [simeyes.expose(cam, seen, rng) for _ in range(4)] + [nothing] * 12 + [simeyes.expose(cam, dim, rng) for _ in range(12)]
+    found, judged = look(pictures, engine)
+    assert judged[3].fine_mark == Mark.GOOD and all(is_nothing(f) for f in found[4:16])
+    assert all(j.fine_mark == j.coarse_mark == Mark.P1_LOST for j in judged[4:])
+    assert all(f.p1_too_dim and not f.p1_two for f in found[16:]) and not any(f.p1_too_dim for f in found[:16])
+
+
+@both
+def test_only_a_p4_that_tells_says_how_bright_p4_is(engine):
+    """P4 all but gone in the image before the lamp is turned down: what P4 dims from is what it was when it was last seen well."""
+    cam, rng = camera(300, 280), np.random.default_rng(33)
+    before, faint = (p1_at_peak(cam, EYE, replace(OPEN, p4_snr=snr), 560) for snr in (60.0, 6.5))
+    after = p1_at_peak(cam, EYE, replace(OPEN, p4_snr=20.0), 210)
+    found, judged = look([simeyes.expose(cam, light, rng) for light in [before] * 4 + [faint] * 3 + [after] * 8], engine)
+    assert any(math.isfinite(f.p4[0]) for f in found[4:7]) and all(f.p4_height < 8 * f.noise_dn for f in found[4:7] if math.isfinite(f.p4[0]))
+    assert all(j.coarse_mark == Mark.GOOD for j in judged)
+
+
+@both
+def test_how_near_is_where_p1_was(engine):
+    """P1 hidden and P4 too. Of two other spots neither is P1 if the nearer is 0.35 mm from its place, though the next is far; nor if it is 0.2 mm
+    from it and the next hardly farther. A dim one 0.3 mm from the place of a dim P1 is not P1 either, and one 0.08 mm from it is."""
+    cam, rng, state = camera(340, 320), np.random.default_rng(34), replace(OPEN, p4_snr=0.0)
+    truth, height = simeyes.truth(cam, EYE, state), EYE.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, EYE)
+    seen, hidden = simeyes.light(cam, EYE, state), simeyes.light(cam, replace(EYE, p1_over_p4=0.0), state)
+
+    def beside(light, right_mm, much):
+        out = light.copy()
+        (rows, columns), spot = simeyes.spot(out.shape, truth.p1[0] + right_mm * 1000 / UM, truth.p1[1], EYE.p1_sigma_um / UM)
+        out[rows, columns] += much * spot
+        return out
+
+    for places, there in (((0.35, -1.2), False), ((0.2, -0.26), False), ((0.05, -0.6), True)):
+        both_there = beside(beside(hidden, places[0], height), places[1], height)
+        found = look([simeyes.expose(cam, light, rng) for light in (seen, seen, seen, both_there)], engine)[0]
+        assert math.isfinite(found[3].p1[0]) == there and found[3].p1_two != there, places
+    full = [simeyes.expose(cam, p1_at_peak(cam, EYE, state, peak), rng) for peak in (400, 260, 180)]  # it grows dim, and is followed
+    for right_mm, there in ((0.3, False), (0.08, True)):
+        found = look([*full, simeyes.expose(cam, beside(hidden, right_mm, 140 / cam.dn_per_e), rng)], engine)[0]
+        assert found[2].p1_dim and math.isfinite(found[3].p1[0]) == there, right_mm
 
 
 @both

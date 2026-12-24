@@ -359,6 +359,34 @@ def p1_fills_no_pixel(folder: Path) -> None:
     assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
 
 
+def p1_is_held_too_dim(folder: Path) -> None:
+    """P1 dims to a small part at once while P4 does not. No signal, for good (XY-124): the console says why, and `restart` ends it."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("held")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "less than half as bright as the one last followed" in w]
+
+        def good() -> bool:
+            hand.to(hand.at + 20)
+            return console.messages()[-1].samples[-1].left.fine_mark == Mark.GOOD
+
+        assert good() and not warned()
+        hand.images[0] = replace(hand.images[0], pixels=another_eye(p1_over_p4=2.0))
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection is not taken in") and "press restart, between two trials" in words
+        assert not good()
+        before = process(console)
+        console.do("restart", who=WHO)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        wait_for(good)
+        wait_for(lambda: not warned())
+
+
 def another_eye(az_deg: float = 0.0, down_px: int = 0, **changed) -> bytes:
     """The usual image of an eye that looks elsewhere, is otherwise made, or lies so many pixels lower in the image."""
     state = simeyes.State(az_deg, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
@@ -506,7 +534,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, p1_fills_no_pixel, the_image_softens_and_the_head_slips, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, p1_fills_no_pixel, p1_is_held_too_dim, the_image_softens_and_the_head_slips, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 

@@ -59,6 +59,9 @@ struct Found {
   bool p1_dim = false;
   /// Two or more spots could each be P1, nothing said which, and so there is none. For the console.
   bool p1_two = false;
+  /// There is no P1, and a spot without full pixels, with a P4 of its own, would have been it but for its brightness: less than half of what P1's
+  /// was when last believed (`p1_was`). It stays so until P1 is brighter or the tracker is started again (XY-124). For the console.
+  bool p1_too_dim = false;
   /// How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago. A spot without full pixels is held to it.
   double p1_was = kNotFound;
   double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by

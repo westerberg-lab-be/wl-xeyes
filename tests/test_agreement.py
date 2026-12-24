@@ -52,6 +52,22 @@ def _everything(cam, runs, rng):
     # Two so near that they are one long spot, at rest; and more streaks than are fitted.
     for apart in (0.06, 0.06, 0.08, 0.1):
         yield simeyes.expose(cam, two_p1s(cam, Eye(), State(0.0, 0.0, 5.0, 3.6, -4.0), apart), rng)
+    # P1 and another in one patch of full pixels, longer than round and not, and a third spot: beside P4, and where P1 was seen before.
+    level = State(0.0, 0.0, 5.0, 3.6, -4.0)
+    for apart, turn in ((0.18, 0.0), (0.18, 0.8), (0.25, 0.4)):
+        for snr in (45.0, 0.0):
+            state = replace(level, p4_snr=snr)
+            three = two_p1s(cam, Eye(), state, apart, turn) + two_p1s(cam, Eye(), state, 0.8, turn + 2, both=False) - simeyes.light(
+                cam, Eye(p1_over_p4=0.0), state)
+            for light in (simeyes.light(cam, Eye(), state), three, three):
+                yield simeyes.expose(cam, light, rng)
+    # More patches of full pixels than are looked at.
+    crowd = simeyes.light(cam, Eye(), level)
+    for k in range(9):
+        (rows, columns), spot = simeyes.spot(crowd.shape, 140 + 20 * k, 130.0, 40 / cam.um_per_px)
+        crowd[rows, columns] += 7000 / cam.dn_per_e * spot / spot.max()
+        if k > 6:
+            yield simeyes.expose(cam, crowd, rng)
     many = smeared(cam, Eye(), State(0.4, 0.0, 5.0, 3.6, -4.0), (0.9, 0.0))
     for k in range(5):
         for part in range(12):
@@ -92,10 +108,11 @@ def test_cpp_agrees_with_the_judge(full):
     pictures = list(_everything(cam, 30 if full else 6, np.random.default_rng(0)))
     theirs, ours = look(pictures, "cpp"), look(pictures, "numpy")
     seen = set()
+    assert any(f.p1_too_dim for f in ours[0]) and any(f.p1_two for f in ours[0])
     for k, (f, g, i, j) in enumerate(zip(theirs[0], ours[0], theirs[1], ours[1], strict=True)):
         assert (i.fine_mark, i.coarse_mark) == (j.fine_mark, j.coarse_mark), k
         seen |= {i.fine_mark, i.coarse_mark}
-        assert (f.rays_used, f.p1_dim, f.p1_two) == (g.rays_used, g.p1_dim, g.p1_two), k
+        assert (f.rays_used, f.p1_dim, f.p1_two, f.p1_too_dim) == (g.rays_used, g.p1_dim, g.p1_two, g.p1_too_dim), k
         for name in ("pupil", "p1", "p4"):
             assert _same(getattr(f, name), getattr(g, name), 0.002), (k, name)
         for name in ("p1_smear_px", "p4_smear_px", "p4_stretch_px"):

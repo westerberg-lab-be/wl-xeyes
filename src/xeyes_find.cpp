@@ -92,7 +92,7 @@ void print_row(const xeyes::Found& f, const xeyes::live::EyeSample* e) {
   for (const double v : {f.p1[0], f.p1[1], f.p1_height, f.p1_sigma_px, f.p1_misfit, f.p4[0], f.p4[1], f.p4_height,
                          f.p4_sigma_px, f.p4_misfit, f.noise_dn, f.lid_upper_mm, f.lid_lower_mm, f.p1_smear_px, f.p4_smear_px, f.p4_stretch_px})
     std::printf(",%.17g", v);
-  std::printf(",%d,%d", f.p1_dim, f.p1_two);
+  std::printf(",%d,%d,%d", f.p1_dim, f.p1_two, f.p1_too_dim);
   if (e) {
     std::printf(",%d,%d", static_cast<int>(e->fine_mark), static_cast<int>(e->coarse_mark));
     for (const float v : {e->fine[0], e->fine[1], e->coarse[0], e->coarse[1], e->fine_confidence, e->coarse_confidence,
@@ -104,7 +104,7 @@ void print_row(const xeyes::Found& f, const xeyes::live::EyeSample* e) {
 
 constexpr const char* kNames =
     "pupil_x,pupil_y,long_px,short_px,angle_rad,rays_used,p1_x,p1_y,p1_height,p1_sigma_px,p1_misfit,p4_x,p4_y,"
-    "p4_height,p4_sigma_px,p4_misfit,noise_dn,lid_upper_mm,lid_lower_mm,p1_smear_px,p4_smear_px,p4_stretch_px,p1_dim,p1_two";
+    "p4_height,p4_sigma_px,p4_misfit,noise_dn,lid_upper_mm,lid_lower_mm,p1_smear_px,p4_smear_px,p4_stretch_px,p1_dim,p1_two,p1_too_dim";
 constexpr const char* kJudged =
     ",fine_mark,coarse_mark,fine_x,fine_y,coarse_x,coarse_y,fine_confidence,coarse_confidence,pupil_mm";
 

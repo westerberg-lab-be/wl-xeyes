@@ -156,6 +156,15 @@ TEST(Watch, says_that_two_spots_are_alike_however_seldom_and_what_to_do) {
   EXPECT_NE(two_words(1000, 400)->find("Take the other away"), std::string::npos);
 }
 
+TEST(Watch, says_that_p1_is_held_too_dim_and_when_to_restart) {
+  EXPECT_FALSE(too_dim_words(0, 0));
+  EXPECT_FALSE(too_dim_words(1000, 99));
+  ASSERT_TRUE(too_dim_words(1000, 100));
+  const std::string words = *too_dim_words(1000, 1000);
+  EXPECT_NE(words.find("in 100% of its images"), std::string::npos);
+  EXPECT_LT(words.find("do not restart"), words.find("press restart, between two trials"));
+}
+
 TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
   const Watched usual{0.040, 0.032, 6, 5}, none;
   EXPECT_FALSE(soft_words(usual, usual, 0.05, 0.06));

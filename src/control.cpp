@@ -423,6 +423,8 @@ struct Control::Work {
         out.push_back({"", side, eye + "'s " + *words});
       if (const auto words = two_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_two - from.p1_two)))
         out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = too_dim_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_too_dim - from.p1_too_dim)))
+        out.push_back({"", side, eye + "'s " + *words});
       const Watched looks = watched_between(from, to);
       const CameraFacts& camera = setup.eyes[k].camera;
       if (const auto words = soft_words(watched_usual[k], looks, setup.eyes[k].judge.p1_widest_mm, setup.eyes[k].judge.p4_widest_mm))

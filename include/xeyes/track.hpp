@@ -82,6 +82,7 @@ class Tracker {
     std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
     double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)
     std::uint64_t p1_two = 0;    ///< images without P1, because two spots could each be it (`Found::p1_two`)
+    std::uint64_t p1_too_dim = 0;  ///< images without P1, because the spot that would be it is too dim beside what P1 was (`Found::p1_too_dim`)
     /// Sums over the images outside blinks, um at the eye, for the watch on focus and on the head (src/watch.hpp): how wide P1 and P4 were
     /// (at rest), each in the images that show it; and where the eye was in the image, gaze taken out, where the coarse signal was good.
     std::uint64_t p1_wide_seen = 0, p4_wide_seen = 0, place_seen = 0;

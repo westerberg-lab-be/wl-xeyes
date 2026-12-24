@@ -147,7 +147,7 @@ struct Tracker::Path {
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
-    std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_two{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_two{0}, p1_too_dim{0}, p1_sum{0};  // the sum in 1/256 of a level
     std::atomic<std::uint64_t> p1_wide_seen{0}, p4_wide_seen{0}, place_seen{0};
     std::atomic<std::int64_t> p1_wide{0}, p4_wide{0}, place_x{0}, place_y{0};  // sums in 1/256 of a um
     /// The finding thread's: one image more for the watch on focus and on the head (`EyeCounts`).
@@ -488,6 +488,7 @@ void Tracker::Path::find(Side& side) noexcept {
     // In step, finding takes no time.
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
     if (out.found.p1_two) side.p1_two.fetch_add(1, std::memory_order_relaxed);
+    if (out.found.p1_too_dim) side.p1_too_dim.fetch_add(1, std::memory_order_relaxed);
     if (std::isfinite(out.found.p1_height)) {
       side.p1_seen.fetch_add(1, std::memory_order_relaxed);
       if (out.found.p1_dim) side.p1_dim.fetch_add(1, std::memory_order_relaxed);
@@ -844,7 +845,7 @@ Tracker::Counts Tracker::counts() const noexcept {
     std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
     counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;
-    counts.eyes[eye].p1_dim = side.p1_dim, counts.eyes[eye].p1_two = side.p1_two;
+    counts.eyes[eye].p1_dim = side.p1_dim, counts.eyes[eye].p1_two = side.p1_two, counts.eyes[eye].p1_too_dim = side.p1_too_dim;
     Tracker::EyeCounts& to = counts.eyes[eye];
     const auto um = [](const std::atomic<std::int64_t>& sum) { return static_cast<double>(sum.load()) / 256; };
     to.p1_wide_seen = side.p1_wide_seen, to.p4_wide_seen = side.p4_wide_seen, to.place_seen = side.place_seen;
