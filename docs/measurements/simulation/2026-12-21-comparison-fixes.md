@@ -252,6 +252,18 @@ off joined gaze is at the end, with coarse noise of 0.05° and maps that differ 
 **What it costs:** with no wrong value, the first true one after a gap of 10 ms or more was good and is now refused, so every blink and loss that long lasts
 one image more: 2 ms at 500 a second, 1 ms at 1000. Two wrong values in a row that agree with each other are still believed.
 
+**What a wl-xcon session sees of it.** A saccade of itself costs no sample: the wait begins only where a signal was gone for 10 ms or more. Eyes that look about, drawn as streaks while they turn, P4 in view, 16 eyes of 2.4 s a row, C++, by a script that is
+not in `tools/`; good samples, 9ef9b48 / now, within a saccade and one image on each side:
+
+| | Saccades | Images | Fine | Coarse | Good then and not now, all images |
+|---|---|---|---|---|---|
+| 500 images a second | 78 | 1441 | 1430 / 1435 | 1441 / 1441 | 1 fine |
+| the same, with blinks | 80 | 1591 | 1588 / 1591 | 1591 / 1591 | 2 coarse |
+| 1000 images a second | 81 | 2887 | 2883 / 2882 | 2887 / 2887 | 5 fine |
+
+Each of the eight is marked "not believable"; the three at 500 a second were looked at, and each is the one image after a loss of 120 to 564 ms. In wl-xcon's simulated session (12 trials, 2628 frames, 235 of them in saccades) the outcomes are the same, no frame of a saccade is without gaze, and 12 frames
+are, where none was: the first of each trial. **That is the simulation's own rest:** it sends no picture for a second between trials, and a camera goes on.
+
 ## The finder's time, weaknesses A1 to A8 and XY-110 together
 
 `tools/measure_find.py --machine dev-mac --against` a build of 342bdf2, on 2026-12-23, on a development Mac that other work was

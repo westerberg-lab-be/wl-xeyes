@@ -123,7 +123,9 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
     if (pulse != 7) rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture, live::Barcode::high);
     // Image 12 of the right eye takes half a millisecond longer to come, which is too long.
     if (pulse != 15) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs + (pulse == 12 ? kMs / 2 : 0), picture);
-    if (pulse > 1) ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    if (pulse > 1) {
+      ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    }
   }
   ASSERT_NO_FATAL_FAILURE(read(20));
   rig.end();
@@ -150,7 +152,9 @@ TEST(Tracker, p1_s_place_is_not_carried_over_a_missed_image) {
     const auto at = static_cast<std::int64_t>(pulse) * kMs;
     if (pulse != 11) rig.left->give(pulse, at, pulse < 11 ? one : two);
     rig.right->give(pulse, at, pulse < 11 ? one : two);
-    if (pulse > 1) ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    if (pulse > 1) {
+      ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    }
   }
   ASSERT_NO_FATAL_FAILURE(read(16));
   rig.end();
