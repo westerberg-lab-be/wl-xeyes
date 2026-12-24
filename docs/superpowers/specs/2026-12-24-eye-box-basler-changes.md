@@ -1,6 +1,6 @@
 # What the Basler cameras and head-free sessions change in the eye box
 
-Status: **DRAFT, 2026-12-24, not approved.** It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
+Status: **2026-12-24, reviewed twice, waiting for the PI.** It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
 everything it does not name stands. **Nothing is ordered, and nothing here approves light on an animal.** The cameras are the PI's
 **tentative** choice of 2026-12-23. No number here is a measurement of our system.
 
@@ -52,10 +52,11 @@ time at which each image came. So the proof has two sources: the box and the car
 
 **One record for every pulse [call]**, made in hardware:
 - the pulse's number, and the barcode's level at it;
-- for each eye, **how many** exposures began in its period, and how long after the pulse the first one did;
+- for each eye, whether the trigger was **sent or held**, **how many** exposures began in its period, and how long after the pulse the first
+  one did;
 - whether it triggered the face cameras, and the body cameras.
 
-This is about 4 KB/s (COMPUTED: 4 bytes a pulse). A batch goes out at least every 10 pulses **[call]**, with its first pulse's number, the box's
+This is about 6 KB/s (COMPUTED: 4 bytes a pulse, and an ESTIMATE of 24 a batch). A batch goes out at least every 10 pulses **[call]**, with its first pulse's number, the box's
 boot count, each eye's running total, and a checksum. The box keeps the last seconds, so that a lost batch can be asked for again. If the
 link was away for longer, the running totals tell whether anything slipped; if it did, the pairing is unknown until the next start.
 
@@ -69,18 +70,23 @@ Which frame number a camera gives first is a question to Basler; the bench answe
 the files; what a pulse number means in the frozen version 1 is still to be agreed with wl-xpreproc.
 
 **A missed trigger while running.** The next image then comes one whole period late by the card's time, while its frame number goes up by
-one. That is visible at once, before any record from the box.
+one. That is visible at once, before any record from the box. In general: triggers missed = periods passed, less the step in the frame
+number. **How sharp the card's time is, is UNVERIFIED:** the bench measures its spread, and a gap counts only if the images after it stay
+late by the same whole period.
 - From that image on, the eye's pulse number is **unknown**, and no vergence is sent, until the box's record says which pulse had no
   exposure. Then the numbering moves on.
 - **It moves only if the card and the box agree.** If the box says that an exposure was missing and the card saw no gap, the box may
   have missed an edge; if the card saw a gap and the box did not, something false was counted. Either way that eye's pulse numbers are
   unknown, the console says so, and the eye is started again between two trials.
-- A count other than 1, or a delay outside the range measured on the bench, is a fault of that pulse, and is written down.
+- A count other than 1 at a pulse that was sent, or other than 0 at one that was held, or a delay outside the range measured on the bench, is
+  a fault of that pulse, and is written down.
 - An image lost after the camera leaves a gap in the frame number, so it is told apart from a missed trigger.
 
 **The check at a stop.** Each eye's trigger is held at a named pulse. From release to hold, **five** numbers must agree: pulses sent to that
 eye, exposures the box counted, the camera's own count of triggers, its own count of exposures, and images received with those the frame
 number shows as lost. This is done before a session, at its end, and at each long pause; it is not possible while triggers run.
+The tracker and its restarter know of a hold and do not take it for a standstill. While the left eye is held, wl-sync gets no exposures,
+and the behavior pictures keep only the barcode's time.
 
 **The barcode is the box's, and is kept as the box's** (agreed with wl-xpreproc, 2026-12-23). It is stored once for each pulse. **It is never
 written into both eyes' `barcode` fields**: these stay "unknown", since two copies of one reading would always agree, even when one camera
@@ -144,7 +150,7 @@ The box gives each lamp two signals. The mode is set before a session and refuse
 - **Outside a session both lines are low**, and after any reset they stay low until the tracker opens the session again.
 - **The box holds the flash to its length in hardware**, as a first guard. The lamp's own limit on its on-time is the real one.
 - **The second way off** stays: the switched supply of each lamp.
-- **In a head-free session** the box takes only the modes on a list for such sessions. **That list is empty until the PI approves light
+- **Unless the head state (§6.3) is "fixed"**, the box takes only the modes on a list for a free head. A state that is not known counts as free. **That list is empty until the PI approves light
   measured at the nearest place the eyes can reach.** Until then these lamps are dark too with a free head.
 - **When the control link is silent**, they follow the rule in §6.
 
@@ -184,23 +190,30 @@ lamp could go on shining on an animal whose head was released after its session.
 - "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
   own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
 - **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown.
-- A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **[call; the PI may
-  choose another time]**.
+- A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **[for the PI,
+  §12]**.
 
 **When the tracker and the box disagree, or do not hear each other:**
 - After a restart of the tracker in the middle of a session, the new tracker takes the session up only if it knows the session and its
   confirmation, which the restarter keeps for that session alone. **If it does not, it sends 0 at once.** The box does the same if the
   session named is not the one it has.
-- After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation.
-- **If the box hears nothing for 60 seconds, it turns all lamps dark [the PI's choice].** A tracker's restart is meant to take a few seconds, so
-  it does not reach this. After such a silence a person confirms again. This replaces the design's "keeps the lamps as they are" without
-  end, which would leave them on if the tracker had stopped and the animal was taken out.
-- **A close must reach the box**, also when no tracker runs. If it cannot, the console says: "The lamps may still be on."
+- After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation, if that is still
+  valid by the next rule.
+- **After 60 seconds of silence all lamps are dark, and no program can light them again [for the PI, §12].** The time counts at both ends. If the
+  box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
+  for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
+  was without power for ten minutes does not light a lamp when the power returns.
+- **After that a person confirms again, for the session that is open.** Only then does the box take that session's own level again, never
+  another. This is the one lamp command allowed during a session.
+- An ordinary restart of the tracker does not reach 60 seconds: by the restarter's settings, three failed ones in a row take about 42 (COMPUTED).
+  This replaces the design's "keeps the lamps as they are" without end.
+- **A close must reach the box**, also when no tracker runs. The box answers it. Without that answer the console says: "The lamps may still be on."
 
 **Two ways off.** The eye lamp's driver gets its supply through a switch of its own, open unless the state is "fixed" and the level is above
 0. And any reset forces the level's output to 0 in hardware, not only by program. So one stuck part does not light the lamp.
 
-What remains: no device notices a head released in the middle of a head-fixed session.
+**What remains:** no device notices a head released in the middle of a head-fixed session. And if wl-xcon is gone while the tracker and the box go
+on, the session stays open and the lamps stay on, until a person closes it.
 
 ### 6.4 The eye cameras in the dark
 
@@ -223,7 +236,8 @@ agreed with it.
 - The supply stays at about 100 W, a bought, certified brick.
 - The two eye cameras' 15.8 W now come from the PC's supply through the capture card. **The PC's supply is thus part of the noise near the
   animal**, and the noise test at the rig includes it.
-- The cameras get warm: at their hottest state they stop taking pictures (MAKER). Each needs its heat sinks on the plate, without a fan.
+- The cameras get warm: at their hottest state they stop taking pictures (MAKER). Each needs its heat sinks, mounted as §2 says, without a
+  fan.
 
 ## 8. The booth's crossings (replaces the design's §14 table)
 
@@ -250,7 +264,7 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 5. One hour at 1000/s with everything running: wl-sync's edges against the box's count of left exposures, one to one.
 6. The eye lamp at each level from 2 W/m² up: steady, and the same after a restart.
 7. **Dark in every case it must be:** no state, a free head, no second confirmation, after a close, after 60 seconds of silence, another session's
-   name, a restart of the box, of the tracker and of both, a level output stuck high, and the control fiber pulled.
+   name, a restart of the box, of the tracker and of both, the box without power for more than 60 seconds while the tracker runs, a level output stuck high, and the control fiber pulled.
 8. The behavior lamps: every single fault on the two lines, in both modes.
 9. The noise near the animal: with the coax connected and not, and with the lamps flashing 100 times a second and not.
 
@@ -268,7 +282,8 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 All of welfare item 2, and as a design only:
 1. The eye lamp's ceiling at 70 W/m² (§6.1).
 2. The finer steps, and setup starting at 2 instead of 20 (§6.2).
-3. Lamps dark after 60 seconds without contact, and a new confirmation after every close (§6.3).
+3. All lamps dark after 60 seconds without contact, or after 30 minutes of setup without a session, and a new confirmation after each of
+   these and after every close (§6.3).
 
 And this document as a whole. **Seen again as built, before any animal:** all lamps, the flash and mode lines, and the head-free rule.
 
