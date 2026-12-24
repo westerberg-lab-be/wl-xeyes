@@ -40,7 +40,7 @@ repository, or from PyPI where that is said.
 
 | Library | For | License |
 |---|---|---|
-| **Aravis** | The first camera back end | **LGPL 2.1 or later. Needs the PI's yes.** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
+| **Aravis** | The first camera back end | **LGPL 2.1 or later. The PI's yes, 2026-12-23: "aravis is fine, if it is sufficient for our needs"; whether it is, is being checked (XY-002).** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
 | A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |
 
 ## Could not be verified
