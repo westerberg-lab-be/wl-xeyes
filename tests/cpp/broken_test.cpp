@@ -214,28 +214,58 @@ TEST(Broken, nothing_but_broken_images_holds_no_change_up) {
   EXPECT_EQ(RowsOnDisk(folder.session()).size(), 2U);
 }
 
-/// As long as `Waited` takes, and no sooner: until then the next image may be whole, and belong before the change.
+/// As long as `Waited` takes, and no sooner: a tenth of a second of nothing but incomplete images. Until then the next image may be whole,
+/// and belong before the change.
 TEST(Broken, a_change_waits_a_tenth_of_a_second_for_a_whole_image) {
   SteppedClock clock(kMs);
   Rig rig({.clock = clock});
-  rig.left->never_waits(true);
-  rig.left->give_broken(kMs);  // so that its thread is past its start, at 1 ms
-  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 1; }));
-  clock.wait_until(51 * kMs);
-  rig.both(1, 51 * kMs, eye());
-  ASSERT_TRUE(rig.message());
-  ASSERT_TRUE(rig.tracker->change({{}, {}, 8}));
-  clock.wait_until(150 * kMs);
-  rig.left->give_broken(150 * kMs);
-  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 2; }));
-  for (int k = 0; k < 30; ++k) {
-    ASSERT_FALSE(rig.tracker->settled()) << "99 ms after its last whole image";
-    std::this_thread::sleep_for(10ms);
-  }
-  clock.wait_until(151 * kMs);
-  rig.left->give_broken(151 * kMs);
+  rig.left->never_waits(true);  // so nothing here may leave before `rig.end`, not even a failure
+  rig.both(1, kMs, eye());
+  EXPECT_TRUE(rig.message());
+  EXPECT_TRUE(rig.tracker->change({{}, {}, 8}));
+  std::uint64_t given = 0;
+  const auto broken_at = [&](std::int64_t ms) {
+    clock.wait_until(ms * kMs);
+    rig.left->give_broken(ms * kMs);
+    ++given;
+    return comes([&] { return rig.tracker->counts().eyes[0].incomplete == given; });
+  };
+  EXPECT_TRUE(broken_at(150));  // the first of its run, however long ago the last whole one was
+  EXPECT_TRUE(broken_at(249));
+  std::this_thread::sleep_for(300ms);
+  EXPECT_FALSE(rig.tracker->settled()) << "99 ms of them";
+  EXPECT_TRUE(broken_at(250));
   EXPECT_TRUE(comes([&] { return rig.tracker->settled(); }));
   rig.end();
+}
+
+/// The left's thread was held up for 150 ms while its images waited in the camera's queue, and the first of them is incomplete. The right
+/// has passed the change. The left's whole images from before it are still found on: one incomplete image is no silence.
+TEST(Broken, one_after_a_long_gap_gives_up_no_whole_image_behind_it) {
+  SteppedClock clock(kMs);
+  Seen seen;
+  Rig rig(seen.with({.clock = clock}));
+  const Picture picture = eye();
+  rig.left->never_waits(true);  // so nothing here may leave before `rig.end`, not even a failure
+  rig.both(1, kMs, picture);
+  EXPECT_TRUE(comes([&] { return rig.images(Eye::left) == 1; }));
+  for (std::uint64_t pulse = 2; pulse <= 6; ++pulse) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+  EXPECT_TRUE(comes([&] { return rig.images(Eye::right) == 6; }));
+  EXPECT_TRUE(rig.tracker->change({{}, {}, 8}));
+  clock.wait_until(151 * kMs);
+  rig.left->give_broken(2 * kMs);
+  EXPECT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 1; }));
+  std::this_thread::sleep_for(50ms);  // time to go over, for a tracker that would
+  for (std::uint64_t pulse = 3; pulse <= 6; ++pulse) {
+    rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+    EXPECT_TRUE(comes([&] {
+      const std::lock_guard hold(seen.mutex);
+      return seen.found.contains({Eye::left, pulse}) || rig.images(Eye::left) == pulse - 1;
+    }));
+    std::this_thread::sleep_for(20ms);  // the finder takes the newest: one at a time
+  }
+  rig.end();
+  for (std::uint64_t pulse = 3; pulse <= 6; ++pulse) EXPECT_TRUE(seen.found.contains({Eye::left, pulse})) << pulse;
 }
 
 /// An image without a time of its camera's takes its back end's count, one broken or not, and its sample is timed by its arrival.

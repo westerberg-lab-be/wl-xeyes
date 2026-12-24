@@ -317,8 +317,8 @@ void Tracker::Path::receive(Side& side) noexcept {
   TriggerMatch match(side.camera->facts().rate_hz);
   ClockNotes notes;
   std::uint64_t unwrap = 0;  // added to the back end's count, for each time it went round a counter of 16 or 32 bits
-  std::int64_t whole_at = options.clock.now();  // when the last whole image came, or the camera was armed
-  std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was a broken image
+  std::optional<std::int64_t> broken_since;     // the first of a run of broken images with nothing else between them
+  std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was one
   const auto without_a_whole_one = [&] {
     without_images(side);
     // A run of notes goes to its own recording, while that one's recorder is still there to take it.
@@ -343,6 +343,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     const std::int64_t asked = options.clock.now();
     const Next next = side.camera->next(kPatience);
     broken_at = 0;
+    if (!std::holds_alternative<Broken>(next)) broken_since.reset();
     bool over = false;
     const Image* const image = std::visit(Answers{
         [](const Image& whole) { return &whole; },
@@ -360,15 +361,17 @@ void Tracker::Path::receive(Side& side) noexcept {
             else if (options.clock.now() != asked) broken_at = options.clock.now();
             if (broken_at != 0) quiet(side, broken_at);
           }
-          // A camera with nothing but these never says that it waited.
-          if (options.clock.now() - whole_at >= std::chrono::nanoseconds(kPatience).count()) without_a_whole_one();
+          // A camera with nothing but these never says that it waited. Counted from the first of them, not from the last whole image: after
+          // a gap, whole images from before a change may still be behind this one, and would be passed over.
+          const std::int64_t now = options.clock.now();
+          if (!broken_since) broken_since = now;
+          if (now - *broken_since >= std::chrono::nanoseconds(kPatience).count()) without_a_whole_one();
           return nullptr;
         },
         [&](const Lost& lost) -> const Image* { return over = side.lost = true, side.why = lost.why, nullptr; },
         [&](const Ended& ended) -> const Image* { return over = true, side.why = ended.why, nullptr; }}, next);
     if (over) break;
     if (!image) continue;
-    whole_at = options.clock.now();
     ImageHeader header = image->header;
     if (in_step()) at_time(side, header.arrived_ns);
     header.eye = side.eye;
@@ -472,7 +475,8 @@ void Tracker::Path::quiet(Side& side, std::int64_t until) noexcept {
 /// In step, a whole image waits for the sample before it, and nothing holds back a broken one, which is in no sample. A run of them would take
 /// the time with it, far past the other eye's images, whose samples would all be sent then. So after a broken image this camera is asked for no
 /// more until the other eye has come within a pair's wait of it, or gives no more. That eye never waits for this one meanwhile: a sample of
-/// its that is held here is due by this image's time.
+/// its that is held here is due by this image's time. It rests on the other camera moving the clock as it waits, or saying when its images
+/// came, as every camera made for a run in step does; one that did neither would hold this eye until it ends or `stop`.
 bool Tracker::Path::too_far_ahead(const Side& side, std::int64_t broken_at) noexcept {
   const Side& there = other(side);
   return broken_at != 0 && !there.received_all.load(std::memory_order_acquire) &&
