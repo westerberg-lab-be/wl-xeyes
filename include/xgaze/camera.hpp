@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -44,13 +45,19 @@ std::size_t pixel_bytes(std::uint16_t width, std::uint16_t height, PixelFormat f
 
 inline constexpr std::uint64_t kTriggersUnknown = 0xFFFFFFFFFFFFFFFF;
 inline constexpr std::int32_t kGainUnknown = -2147483647 - 1;
+/// A camera's time from here on, either way, is no time: 2^61 ns, 73 years. So the difference of two times always fits.
+inline constexpr std::int64_t kNoCameraTimeFrom = std::int64_t{1} << 61;
+/// What a back end writes as `ImageHeader::camera_ns` where its camera gives no time. 0 is a time.
+inline constexpr std::int64_t kCameraTimeUnknown = std::numeric_limits<std::int64_t>::min();
+/// Whether that is a time of the camera's. Ask before counting with it: the difference to one that is none can overflow.
+constexpr bool knows_time(std::int64_t camera_ns) noexcept { return camera_ns > -kNoCameraTimeFrom && camera_ns < kNoCameraTimeFrom; }
 
 struct ImageHeader {
   Eye eye = Eye::not_stated;
   live::Barcode barcode = live::Barcode::unknown;
   std::uint64_t frame = 0;
   std::uint64_t pulse = 0;
-  std::int64_t camera_ns = 0;     ///< start of the exposure, on the camera's own clock
+  std::int64_t camera_ns = 0;     ///< start of the exposure, on the camera's own clock; `kCameraTimeUnknown` where it gives none
   std::uint32_t exposure_ns = 0;
   std::uint16_t width = 0;
   std::uint16_t height = 0;
@@ -208,6 +215,13 @@ struct Image {
 };
 /// No image in the time given. Ask again.
 struct Waited {};
+/// An image came, and not whole. **There are no pixels, so nothing can be found on it.** It takes the place of its image, in the
+/// camera's order, and the camera goes on: ask again. In `header` the back end gives as unknown what it is not sure of: `camera_ns`
+/// as `kCameraTimeUnknown`, `arrived_ns` as 0, and so on. **`frame` and `pulse` have no unknown, so nobody may rely on them here.**
+struct Broken {
+  ImageHeader header;
+  std::string_view why;  ///< good for as long as the camera is: a text of the program's, never one made for this image
+};
 /// The camera is gone, and nobody asked it to go.
 struct Lost {
   std::string_view why;
@@ -216,7 +230,16 @@ struct Lost {
 struct Ended {
   std::string_view why;
 };
-using Next = std::variant<Image, Waited, Lost, Ended>;
+using Next = std::variant<Image, Waited, Broken, Lost, Ended>;
+
+/// What to do with each thing that `next` can say, for `std::visit`: one function for each, and **none for "anything else"**, so that
+/// an answer added to `Next` does not compile until everyone who asks a camera has said what it means there.
+template <class... Each>
+struct Answers : Each... {
+  using Each::operator()...;
+};
+template <class... Each>
+Answers(Each...) -> Answers<Each...>;
 
 /// open, set, arm, next..., stop; and open again to start over. One thread at a time. It knows nothing
 /// about eyes. Images come in the camera's order; a number left out is an image nobody will get.
@@ -238,7 +261,7 @@ class Camera {
   /// Images start now. Throws `CameraError` unless open. From here on nothing allocates or throws.
   void arm();
 
-  /// The next image, waiting for it no longer than `wait`. After `Lost` or `Ended`, the same again.
+  /// The next image, waiting for it no longer than `wait`. After `Lost` or `Ended`, the same again; after `Broken`, the next one.
   Next next(std::chrono::nanoseconds wait) noexcept;
 
   /// Always allowed. `next` says `Ended` after it.
@@ -289,15 +312,20 @@ struct Faults {
   std::optional<std::uint64_t> freeze_at = std::nullopt;  ///< the first of the frames that never come, with no word
   std::optional<std::uint64_t> clock_step_at = std::nullopt;  ///< from this frame on, the camera's clock is `clock_step_ns` off
   std::int64_t clock_step_ns = 0;
+  /// One image in so many comes incomplete: `Broken`, at the moment and with the header its image would have had. 1 is every one, 0 none.
+  /// Where several fall on one frame, death goes first, then the freeze, then the drop: a frame that never comes is not broken. A late one
+  /// can be broken, and is as late.
+  std::uint64_t broken_every = 0;
   /// The camera misses the first so many triggers, as one armed late does: its first frame is a later trigger's, and its count
   /// and its clock start there.
   std::uint64_t missed_first = 0;
-  /// 0: the last of every `drop_every` frames and of every `late_every`. Otherwise one in each such
-  /// group, at a place the seed picks.
+  /// 0: the last of every `drop_every` frames, of every `late_every` and of every `broken_every`. Otherwise one in each such
+  /// group, at a place the seed picks, for each of the three by itself.
   std::uint64_t rng_seed = 0;
 
   bool drops(std::uint64_t frame) const noexcept;
   bool delays(std::uint64_t frame) const noexcept;
+  bool breaks(std::uint64_t frame) const noexcept;
 };
 
 /// Goes round and round `images`, drawn beforehand. Frame k is ready k / `rate_hz` after `arm`, the moment its exposure ends (its
@@ -347,7 +375,7 @@ class Descriptor {
 };
 
 /// Plays a raw video. `paced`, each image waits its turn by the arrival times on the file (by its camera times where the file has
-/// none), and `arrived_ns` is when it was ready here. Otherwise all come at once, with their records unchanged.
+/// none; at once where it has neither), and `arrived_ns` is when it was ready here. Otherwise all come at once, with their records unchanged.
 class FileCamera final : public Camera {
  public:
   FileCamera(std::string path, bool paced, CameraFacts facts, Clock& clock = real_clock());

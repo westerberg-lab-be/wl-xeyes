@@ -127,6 +127,7 @@ struct Tracker::Path {
     Wake for_finder, for_receiver;
     std::atomic<bool> received_all{false}, found_all{false};
     std::atomic<std::int64_t> quiet_until{0};  // in step: the camera had nothing by then
+    std::atomic<std::int64_t> reached{0};      // in step: when its last answer came, an image or none: for the other eye's thread
 
     // In step: how many measurements the pairing thread has taken, and how many of those are done with.
     std::uint64_t taken = 0;
@@ -145,7 +146,7 @@ struct Tracker::Path {
     std::int64_t quickest = 0;
     std::uint32_t timed = 0;
 
-    std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
+    std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0}, incomplete{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
     std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_two{0}, p1_too_dim{0}, p1_sum{0};  // the sum in 1/256 of a level
     std::atomic<std::uint64_t> p1_wide_seen{0}, p4_wide_seen{0}, place_seen{0};
@@ -191,6 +192,7 @@ struct Tracker::Path {
   }
 
   Side& side(Eye eye) noexcept { return sides[eye == Eye::right ? 1 : 0]; }
+  Side& other(const Side& side) noexcept { return sides[side.eye == Eye::right ? 0 : 1]; }
   bool in_step() const noexcept { return options.in_step; }
   /// What an image, a measurement or a sample that comes after that change is written to.
   Recorder* recorder(std::uint16_t change) const noexcept { return recorders[change % 2].load(std::memory_order_acquire); }
@@ -200,6 +202,9 @@ struct Tracker::Path {
   void pair() noexcept;
   void go_over(Side& side, std::uint16_t change) noexcept;
   void without_images(Side& side) noexcept;
+  void quiet(Side& side, std::int64_t until) noexcept;
+  void at_time(Side& side, std::int64_t ns) noexcept;
+  bool too_far_ahead(const Side& side, std::int64_t broken_at) noexcept;
   bool settings_settled() const noexcept;
   bool recording_settled() const noexcept;
 
@@ -312,9 +317,21 @@ void Tracker::Path::receive(Side& side) noexcept {
   TriggerMatch match(side.camera->facts().rate_hz);
   ClockNotes notes;
   std::uint64_t unwrap = 0;  // added to the back end's count, for each time it went round a counter of 16 or 32 bits
+  std::int64_t whole_at = options.clock.now();  // when the last whole image came, or the camera was armed
+  std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was a broken image
+  const auto without_a_whole_one = [&] {
+    without_images(side);
+    // A run of notes goes to its own recording, while that one's recorder is still there to take it.
+    if (notes.count > 0 && notes.recording != static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)))
+      notes.tell(recorder(notes.recording), side.eye);
+  };
   if (!side.not_opened.empty()) side.why = side.not_opened, side.lost = true;
   while (side.not_opened.empty() && !stopping.load(std::memory_order_relaxed)) {
     if (in_step() && side.done.load(std::memory_order_acquire) < given) {
+      side.for_receiver.wait();
+      continue;
+    }
+    if (in_step() && too_far_ahead(side, broken_at)) {
       side.for_receiver.wait();
       continue;
     }
@@ -325,25 +342,35 @@ void Tracker::Path::receive(Side& side) noexcept {
     }
     const std::int64_t asked = options.clock.now();
     const Next next = side.camera->next(kPatience);
-    if (std::holds_alternative<Waited>(next)) {
-      without_images(side);
-      // A run of notes goes to its own recording, while that one's recorder is still there to take it.
-      if (notes.count > 0 && notes.recording != static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)))
-        notes.tell(recorder(notes.recording), side.eye);
-      if (in_step() && options.clock.now() != asked) {  // a simulated camera moves the clock by waiting
-        side.quiet_until.store(options.clock.now(), std::memory_order_release);
-        for_pair.call();
-      }
-      continue;
-    }
-    const auto* image = std::get_if<Image>(&next);
-    if (!image) {
-      const auto* lost = std::get_if<Lost>(&next);
-      side.why = lost ? lost->why : std::get<Ended>(next).why;
-      side.lost = lost != nullptr;
-      break;
-    }
+    broken_at = 0;
+    bool over = false;
+    const Image* const image = std::visit(Answers{
+        [](const Image& whole) { return &whole; },
+        [&](const Waited&) -> const Image* {
+          without_a_whole_one();
+          if (in_step() && options.clock.now() != asked) quiet(side, options.clock.now());  // a simulated camera moves the clock by waiting
+          return nullptr;
+        },
+        // Nothing of it goes any further, its count least of all: the next whole image finds its place by its own count and clock, and
+        // this one's pulse has no image of this eye.
+        [&](const Broken& broken) -> const Image* {
+          side.incomplete.fetch_add(1, std::memory_order_release);
+          if (in_step()) {
+            if (broken.header.arrived_ns != 0) options.clock.wait_until(broken_at = broken.header.arrived_ns);
+            else if (options.clock.now() != asked) broken_at = options.clock.now();
+            if (broken_at != 0) quiet(side, broken_at);
+          }
+          // A camera with nothing but these never says that it waited.
+          if (options.clock.now() - whole_at >= std::chrono::nanoseconds(kPatience).count()) without_a_whole_one();
+          return nullptr;
+        },
+        [&](const Lost& lost) -> const Image* { return over = side.lost = true, side.why = lost.why, nullptr; },
+        [&](const Ended& ended) -> const Image* { return over = true, side.why = ended.why, nullptr; }}, next);
+    if (over) break;
+    if (!image) continue;
+    whole_at = options.clock.now();
     ImageHeader header = image->header;
+    if (in_step()) at_time(side, header.arrived_ns);
     header.eye = side.eye;
     // The back end's count says when a count starts over and when an image came twice; the camera's clock says which trigger
     // an image is, so that a trigger one camera missed leaves a gap in that eye alone (trigger_match.hpp).
@@ -426,9 +453,33 @@ void Tracker::Path::receive(Side& side) noexcept {
   side.receiver_at.end();
   side.received_all.store(true, std::memory_order_release);
   side.for_finder.call();
+  if (in_step()) other(side).for_receiver.call();
 }
 
-/// No image for a tenth of a second: this camera goes over to a change whose pulse the other has reached, or which only
+/// In step: this eye's camera has got to that moment, with an image or without. The other eye's may wait for that (`too_far_ahead`).
+void Tracker::Path::at_time(Side& side, std::int64_t ns) noexcept {
+  side.reached.store(ns, std::memory_order_release);
+  other(side).for_receiver.call();
+}
+
+/// In step: and it had no whole image by then, so a sample that waits for one need wait no longer than that.
+void Tracker::Path::quiet(Side& side, std::int64_t until) noexcept {
+  side.quiet_until.store(until, std::memory_order_release);
+  at_time(side, until);
+  for_pair.call();
+}
+
+/// In step, a whole image waits for the sample before it, and nothing holds back a broken one, which is in no sample. A run of them would take
+/// the time with it, far past the other eye's images, whose samples would all be sent then. So after a broken image this camera is asked for no
+/// more until the other eye has come within a pair's wait of it, or gives no more. That eye never waits for this one meanwhile: a sample of
+/// its that is held here is due by this image's time.
+bool Tracker::Path::too_far_ahead(const Side& side, std::int64_t broken_at) noexcept {
+  const Side& there = other(side);
+  return broken_at != 0 && !there.received_all.load(std::memory_order_acquire) &&
+         broken_at - there.reached.load(std::memory_order_acquire) >= std::chrono::nanoseconds(Pair::kWait).count();
+}
+
+/// No whole image for a tenth of a second: this camera goes over to a change whose pulse the other has reached, or which only
 /// waits for the next image. Else a camera that stands still would hold up the end of a recording.
 void Tracker::Path::without_images(Side& side) noexcept {
   side.receiver_at.settings.store(settings_change.without_images(), std::memory_order_release);
@@ -841,7 +892,7 @@ Tracker::Counts Tracker::counts() const noexcept {
   Counts counts;
   for (std::size_t eye = 0; eye < 2; ++eye) {
     const Path::Side& side = path_->sides[eye];
-    counts.eyes[eye] = {side.images, side.passed_over + side.too_late, side.repeated};
+    counts.eyes[eye] = {side.images, side.passed_over + side.too_late, side.repeated, side.incomplete};
     std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
     counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;

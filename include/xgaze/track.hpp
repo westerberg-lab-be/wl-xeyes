@@ -78,6 +78,8 @@ class Tracker {
     std::uint64_t images = 0;
     std::uint64_t late = 0;      ///< images that were in no sample: passed over, or measured too late
     std::uint64_t repeated = 0;  ///< images left out because their pulse was the last one's
+    /// Images that came and were not whole (`Broken`). **In none of the counts above**: `images` are the whole ones.
+    std::uint64_t incomplete = 0;
     std::array<std::uint64_t, kMarks> fine{}, coarse{};  ///< samples by the mark they said
     std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
     double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)

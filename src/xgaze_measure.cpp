@@ -199,12 +199,16 @@ std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, const
   file.open();
   file.arm();
   std::vector<std::vector<std::uint8_t>> images;
-  for (;;) {
-    const xgaze::Next next = file.next(0ns);
-    const auto* image = std::get_if<xgaze::Image>(&next);
-    if (!image) return images;
-    images.emplace_back(image->pixels.begin(), image->pixels.end());
+  while (std::visit(xgaze::Answers{[&](const xgaze::Image& image) {
+                                     images.emplace_back(image.pixels.begin(), image.pixels.end());
+                                     return true;
+                                   },
+                                   [&](const xgaze::Broken& broken) -> bool { throw xgaze::CameraError(path + ": " + std::string(broken.why)); },
+                                   [](const xgaze::Waited&) { return false; }, [](const xgaze::Lost&) { return false; },
+                                   [](const xgaze::Ended&) { return false; }},
+                    file.next(0ns))) {
   }
+  return images;
 }
 
 int path(const std::string& rig, double seconds, const std::string& settings, const std::array<std::string, 2>& videos) {

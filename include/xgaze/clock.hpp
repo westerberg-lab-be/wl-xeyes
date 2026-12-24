@@ -21,8 +21,8 @@ namespace xgaze {
 
 /// An error, ± ns, that nobody can give.
 inline constexpr std::int64_t kNoError = std::numeric_limits<std::int64_t>::max();
-/// No clock says this or more, 73 years; so the difference of two times always fits.
-inline constexpr std::int64_t kNoClock = std::int64_t{1} << 61;
+/// No clock says this or more, 73 years; so the difference of two times always fits. A camera's no more than ours (`knows_time`).
+inline constexpr std::int64_t kNoClock = kNoCameraTimeFrom;
 
 // The messages ---------------------------------------------------------------------------------------
 

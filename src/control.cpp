@@ -1391,7 +1391,8 @@ struct Control::Work {
           {"dropped_percent", rounded(dropped, 2)},
           {"p1_percent", rounded(100 * p1_part(then, now, k), 1)},
           {"lost", by},
-          {"images_late", c.late - since.eyes[k].late}};
+          {"images_late", c.late - since.eyes[k].late},
+          {"images_incomplete", c.incomplete - since.eyes[k].incomplete}};
     }
     out["pulses_without_sample"] = now.without_sample - since.without_sample;
     out["settings"] = said_settings();

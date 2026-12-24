@@ -51,6 +51,7 @@ std::vector<std::vector<std::uint8_t>> as_sent(std::vector<std::vector<std::uint
 
 bool Faults::drops(std::uint64_t frame) const noexcept { return falls_on(frame, drop_every, rng_seed, 1); }
 bool Faults::delays(std::uint64_t frame) const noexcept { return falls_on(frame, late_every, rng_seed, 2); }
+bool Faults::breaks(std::uint64_t frame) const noexcept { return falls_on(frame, broken_every, rng_seed, 3); }
 
 SimCamera::SimCamera(CameraFacts facts, std::vector<std::vector<std::uint8_t>> images, double rate_hz,
                      Faults faults, Clock& clock)
@@ -125,6 +126,10 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     header.bits = static_cast<std::uint8_t>(facts_.bits), header.format = facts_.pixel_format;
     header.triggers = frame_;  // every trigger made a frame, the dropped ones too
     header.gain_mdb = 0;       // as its model has it
+    if (faults_.breaks(frame_)) {
+      ++frame_;
+      return Broken{header, "incomplete, as asked"};
+    }
     return Image{images_[frame_++ % images_.size()], header};
   }
 }

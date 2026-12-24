@@ -170,6 +170,29 @@ struct WatchedLamp final : Lamp {
   }
 };
 
+/// Images that came incomplete are counted by themselves, for each eye, of the session or since the start without one.
+TEST(Sessions, the_console_is_told_of_images_that_came_incomplete) {
+  Program one;
+  const auto count = [&](const char* eye, const char* name) { return one.state()["eyes"][eye][name].get<int>(); };
+  const auto broken = [&](HandCamera* camera, std::size_t eye, std::uint64_t so_many) {
+    camera->give_broken(2'000'000'000 + static_cast<std::int64_t>(one.pulse) * kMs);
+    EXPECT_TRUE(comes([&] { return one.control->tracker().counts().eyes[eye].incomplete == so_many; }));
+  };
+  one.images(2);
+  EXPECT_EQ(count("left", "images_incomplete"), 0);
+  broken(one.left, 0, 1), broken(one.left, 0, 2), broken(one.right, 1, 1);
+  EXPECT_EQ(count("left", "images_incomplete"), 2);
+  EXPECT_EQ(count("right", "images_incomplete"), 1);
+  EXPECT_EQ(count("left", "images"), 2) << "the whole ones";
+  EXPECT_EQ(count("left", "images_late"), 0);
+  EXPECT_TRUE(one.open("one")["ok"]);
+  EXPECT_EQ(count("left", "images_incomplete"), 0) << "of this session";
+  broken(one.right, 1, 2);
+  EXPECT_EQ(count("right", "images_incomplete"), 1);
+  one.images(2);
+}
+
+
 /// **A restart never turns the lamp up**: it asks once, for the level that a person had set, or for 0 where that is not known.
 TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
   Kept kept = Kept::made();

@@ -8,7 +8,9 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string_view>
+#include <variant>
 
 #include "xgaze/camera.hpp"
 
@@ -28,19 +30,25 @@ int main(int argc, char** argv) try {
   camera->open();
   camera->arm();
   for (int waits = 0; waits < 100;) {  // 10 s with nothing: the test beside us is gone
-    const xgaze::Next next = camera->next(std::chrono::milliseconds(100));
-    if (const auto* image = std::get_if<xgaze::Image>(&next)) {
-      std::array<std::byte, xgaze::kImageHeaderBytes> header;
-      if (xgaze::pack(image->header, header) == 0) return 3;
-      std::fwrite(header.data(), 1, header.size(), stdout);
-      std::fwrite(image->pixels.data(), 1, image->pixels.size(), stdout);
-      waits = 0;
-    } else if (const auto* ended = std::get_if<xgaze::Ended>(&next)) {
-      std::fprintf(stderr, "%.*s\n", static_cast<int>(ended->why.size()), ended->why.data());
-      return 0;
-    } else {
-      ++waits;
-    }
+    // What to end with, if that was the end.
+    const std::optional<int> end = std::visit(
+        xgaze::Answers{[&](const xgaze::Image& image) -> std::optional<int> {
+                         std::array<std::byte, xgaze::kImageHeaderBytes> header;
+                         if (xgaze::pack(image.header, header) == 0) return 3;
+                         std::fwrite(header.data(), 1, header.size(), stdout);
+                         std::fwrite(image.pixels.data(), 1, image.pixels.size(), stdout);
+                         waits = 0;
+                         return std::nullopt;
+                       },
+                       [&](const xgaze::Ended& ended) -> std::optional<int> {
+                         std::fprintf(stderr, "%.*s\n", static_cast<int>(ended.why.size()), ended.why.data());
+                         return 0;
+                       },
+                       [](const xgaze::Broken&) -> std::optional<int> { return 5; },  // no file and no socket gives one
+                       [&](const xgaze::Waited&) -> std::optional<int> { return ++waits, std::nullopt; },
+                       [&](const xgaze::Lost&) -> std::optional<int> { return ++waits, std::nullopt; }},
+        camera->next(std::chrono::milliseconds(100)));
+    if (end) return *end;
   }
   return 4;
 } catch (const std::exception& e) {

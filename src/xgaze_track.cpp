@@ -129,16 +129,18 @@ std::vector<std::vector<std::uint8_t>> all_images(const std::string& path, xgaze
   file.open();
   file.arm();
   std::vector<std::vector<std::uint8_t>> images;
-  for (;;) {
-    const xgaze::Next next = file.next(0ns);
-    if (const auto* image = std::get_if<xgaze::Image>(&next)) {
-      images.emplace_back(image->pixels.begin(), image->pixels.end());
-      continue;
-    }
-    const auto* ended = std::get_if<xgaze::Ended>(&next);
-    if (!ended || ended->why != "end of file") throw xgaze::CameraError(path + ": not whole");
-    return images;
+  // All of them, or none: a simulated camera goes round a whole file.
+  const auto not_whole = [&]() -> bool { throw xgaze::CameraError(path + ": not whole"); };
+  while (std::visit(xgaze::Answers{[&](const xgaze::Image& image) {
+                                     images.emplace_back(image.pixels.begin(), image.pixels.end());
+                                     return true;
+                                   },
+                                   [&](const xgaze::Waited&) { return not_whole(); }, [&](const xgaze::Broken&) { return not_whole(); },
+                                   [&](const xgaze::Lost&) { return not_whole(); },
+                                   [&](const xgaze::Ended& ended) { return ended.why != "end of file" && not_whole(); }},
+                    file.next(0ns))) {
   }
+  return images;
 }
 
 /// The camera's numbers, with the way here that this source has.
@@ -196,9 +198,10 @@ unsigned long long n(std::uint64_t count) { return count; }
 void say(const xgaze::Tracker::Counts& counts) {
   const auto& [left, right] = counts.eyes;
   std::fprintf(stderr,
-               "xgaze-track: images %llu left, %llu right; late %llu, %llu; same pulse twice %llu, %llu; samples sent %llu, "
+               "xgaze-track: images %llu left, %llu right; late %llu, %llu; same pulse twice %llu, %llu; incomplete %llu, %llu; samples sent %llu, "
                "refused %llu, socket full %llu, failed %llu; new runs %llu\n",
                n(left.images), n(right.images), n(left.late), n(right.late), n(left.repeated), n(right.repeated),
+               n(left.incomplete), n(right.incomplete),
                n(counts.send.sent), n(counts.send.refused), n(counts.send.full), n(counts.send.failed), n(counts.new_runs));
 }
 
@@ -243,7 +246,7 @@ void say_time(bool trusted, const xgaze::TimeAsker::Counts& rig, const xgaze::Tr
 /// Everything counted that should be 0.
 std::uint64_t troubles(const xgaze::Tracker::Counts& counts) {
   std::uint64_t sum = counts.send.refused + counts.send.full + counts.send.failed + counts.new_runs;
-  for (const auto& eye : counts.eyes) sum += eye.late + eye.repeated;
+  for (const auto& eye : counts.eyes) sum += eye.late + eye.repeated + eye.incomplete;
   return sum;
 }
 

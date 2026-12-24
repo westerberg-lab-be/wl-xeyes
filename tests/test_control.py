@@ -585,10 +585,11 @@ def shape(value):
 
 
 def fits(one, other) -> bool:
+    """Whether `other`, of today, has all that `one`, a golden, has. It may have more: a name may be added without a new version."""
     if "NoneType" in (one, other) or one == [] or other == []:
         return True
     if isinstance(one, dict) and isinstance(other, dict):
-        return one.keys() == other.keys() and all(fits(one[k], other[k]) for k in one)
+        return one.keys() <= other.keys() and all(fits(one[k], other[k]) for k in one)
     if isinstance(one, list) and isinstance(other, list):
         return fits(one[0], other[0])
     return one == other

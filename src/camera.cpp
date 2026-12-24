@@ -242,7 +242,9 @@ void Camera::arm() {
 Next Camera::next(std::chrono::nanoseconds wait) noexcept {
   if (!std::holds_alternative<Waited>(over_)) return over_;
   const Next next = do_next(wait);
-  if (std::holds_alternative<Lost>(next) || std::holds_alternative<Ended>(next)) over_ = next;
+  const bool goes_on = std::visit(Answers{[](const Image&) { return true; }, [](const Waited&) { return true; }, [](const Broken&) { return true; },
+                                          [](const Lost&) { return false; }, [](const Ended&) { return false; }}, next);
+  if (!goes_on) over_ = next;
   return next;
 }
 
