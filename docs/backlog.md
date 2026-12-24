@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xeyes, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-136.** (XY-120 to XY-122 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-137.** (XY-120 to XY-122 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -64,6 +64,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-133** Test what no test notices yet: `suggest` never told that P1 was believed, a P4 fit that ran up another spot's side being kept, and what only the comparison of C++ with Python notices (the place only after a good coarse, a P4 with a bad fit that tells, a dim P1 dimmer than its P4). — 2026-12-23, [the second review](measurements/simulation/2026-12-21-comparison-fixes.md#the-second-review-2026-12-23) — waits on: nothing
 - **XY-134** Keep the signal of an eye with many glints on a wet lid: more than eight patches of full pixels give no P1, and those on a lid count, so 12 on the lower lid cost all of 200 images that 9ef9b48 had. Counting only those off the lids brought them back, and in 400 made-up scenes with many glints on the lids raised good and wrong fine samples from 155 to 497 and coarse from 440 to 1088 (498 and 1795 in 9ef9b48), so it was taken out. An idea, not tried: with more than eight in all, take P1 only where its own P4 tells or where it was in the image before. — 2026-12-23, [the second review](measurements/simulation/2026-12-21-comparison-fixes.md#the-second-review-2026-12-23) — waits on: seeing whether it happens on an animal, and XY-123
 - **XY-135** Look again at giving a signal with two spots that could both be P1: today there is none until P4 tells them apart or one is gone, so an animal with a lasting second glint (a tear, a wet lid) is not scored until a person clears it. The PI confirmed it and asked to keep it as a place to improve (2026-12-23). XY-134 is the same for more than eight. — 2026-12-23, [the PI's decisions](decisions.md#when-a-sample-is-good-welfare-item-3-and-item-2s-warning) — waits on: XY-008's real video
+- **XY-136** Free `test_every_command_has_a_golden_pair` of the machine's speed: its recorded request looks at the eyes for 1 s, 25 images, and a suggestion needs 20, so one of two runs on a loaded machine failed; a longer look means making the golden pairs again. — 2026-12-24, [the test](../tests/test_control.py) — waits on: nothing
 
 ## Deferred defects
 
