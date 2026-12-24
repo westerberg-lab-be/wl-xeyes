@@ -18,62 +18,87 @@ engineering choice the PI was not asked about. **ASSUMED**, **ESTIMATE** and **U
 | A missed trigger | seen by comparing totals | seen by the box **at that pulse**, for each eye (§3) |
 | Behavior cameras | four, one divider | **five, two dividers** (§4) |
 | Behavior lamps | on for the session | flash or steady; the box sends a flash signal and a mode signal (§5) |
-| Eye lamp | 0 to 88 W/m² | **0 to 70, with fine steps at the bottom; dark in head-free sessions** (§6) |
-| Load on the box | about 49 W | about 47 W (§7) |
+| Eye lamp | 0 to 88 W/m² | **0 to 70, with fine steps at the bottom; dark unless the head is confirmed fixed** (§6) |
+| Load on the box | about 49 W | about 46 W (§7) |
 
 ## 2. The eye cameras' wiring (replaces the design's §7 camera input and §8's exposure input)
 
-- **Coax replaces both USB fibers.** The PI accepted its copper through the booth wall (2026-12-23). It runs from the PC to the camera
-  and does not pass through the box. This is the one exception to the design's "no copper through the booth wall".
-- **Power comes over the coax**, 7.9 W a camera (MAKER). The camera's own 24 V pin stays unconnected: if both are present the pin wins,
-  and changing over restarts the camera (MAKER). So the box cannot switch an eye camera off.
+- **Coax replaces both USB fibers.** The PI found its copper through the booth wall acceptable for this camera (2026-12-23, in this
+  repository's working notes; to be added to `docs/decisions.md` with the camera, when the choice is final). It runs from the PC to the
+  camera and does not pass through the box. This is the one exception to the design's "no copper through the booth wall".
+- **Power comes over the coax**, about 7.9 W a camera (MAKER). The camera's own 24 V pin stays unconnected: if both are present the pin
+  wins, and changing over restarts the camera (MAKER). So the box cannot switch an eye camera off.
 - **Trigger: Line 1, the isolated input**, with its own return wire. It needs more than 2.2 V and more than 5 mA (MAKER), so each eye
   gets a 5 V driver rated for at least 15 mA **[call]**.
-- **Exposure out: Line 2**, an open collector with a weak pull-up to 3.3 V, not isolated (MAKER). Its transistor is off during the
-  exposure, so it is set inverted or the box reads it the other way round; the bench decides which.
-- **The box isolates each exposure input [call].** The camera's signal ground is probably joined to the coax shield and so to the PC
-  (Basler does not say: UNVERIFIED). Tied to the box's ground it would close a loop from the PC through the camera to the
-  booth's earth point. This replaces the design's §5.2 line that camera outputs need no isolation.
-- **The bodies of the cameras sit on insulating mounts [call]**, for the same reason: the plate is earthed through the box's bundle.
+- **Exposure out: Line 2, set inverted [call].** It is an open collector with a weak pull-up to 3.3 V, not isolated (MAKER). Set so, its
+  transistor conducts during the exposure: the start is the driven, fast edge, and a cut wire or a camera without power reads as "not
+  exposing". Edges before the tracker says that the camera is set up are ignored.
+- **The box isolates each exposure input [call]**, and gives the camera's side of each isolator its own small isolated 5 V supply, whose
+  ground is that camera's signal ground and nothing else. That ground is probably joined to the coax shield and so to the PC (Basler does
+  not say: UNVERIFIED). Tied to the box's ground it would close a loop from the PC through the camera to the booth's earth point. This
+  replaces the design's §5.2 line that camera outputs need no isolation.
+- **For the same reason [call]:** the I/O cable's shield is bonded at the box only and left open at the camera; and each camera's body is
+  insulated from the plate. Its heat sinks sit on the camera and touch no metal of the plate, or the pad between them conducts heat
+  and not current. The resistance from body to plate and the housing's temperature are measured.
+- **One loop stays:** PC, coax, wall panel, the booth's earth point, the rack. It is known, and is part of the noise test at the rig.
 - **For wl-xcon:** the wall panel's coax connector must join its shell to the cage, and still pass this link's speed. Connectors rated 12G
   were found, but insulated ones; one that does both is UNVERIFIED.
 
 ## 3. Pulses, the barcode, and which image belongs to which pulse
 
 The camera attaches no time, line state or trigger count to an image. Its frame number wraps every 65.5 s at 1000/s. A trigger that
-comes too early is ignored without a word, and the frame number then shows no gap (inference from MAKER). So the proof moves to the box.
+comes too early is ignored without a word, and the frame number then shows no gap (inference from MAKER). The capture card gives the
+time at which each image came. So the proof has two sources: the box and the card.
 
-**One record for every pulse [call].** Made in hardware, all read against the same pulse:
-- the pulse's number;
-- the barcode's level;
-- for each eye, whether an exposure began before the next pulse;
+**One record for every pulse [call]**, made in hardware:
+- the pulse's number, and the barcode's level at it;
+- for each eye, **how many** exposures began in its period, and how long after the pulse the first one did;
 - whether it triggered the face cameras, and the body cameras.
 
-At 1000 pulses a second this is about 1 KB/s packed (COMPUTED: 1 byte of flags a pulse), sent in small batches over the control fiber.
-Every batch carries its first pulse's number and a checksum, and the box keeps the last few seconds so that a lost batch can be asked
-for again.
+This is about 4 KB/s (COMPUTED: 4 bytes a pulse). A batch goes out at least every 10 pulses **[call]**, with its first pulse's number, the box's
+boot count, each eye's running total, and a checksum. The box keeps the last seconds, so that a lost batch can be asked for again. If the
+link was away for longer, the running totals tell whether anything slipped; if it did, the pairing is unknown until the next start.
 
-**What it gives:**
-- **A missed trigger is known at its pulse, for the eye that missed it.** The tracker moves that eye's numbering on by one. Until the
-  record has arrived, the affected images cannot be paired for certain, so the tracker says so and does not send a vergence from them.
-- **The two eyes are lined up from the first image.** After a restart the cameras are armed while pulses run. The box sees no exposure
-  from a camera that is not armed, so the first exposure after such a silence is that camera's first image. This answers XY-117.
-- **The barcode's time for each pulse**, and so for each eye image. The box also checks that a barcode comes each second, and says so
-  when it does not: the line rests dark, which looks like a pulled fiber.
-- **A finer time for the behavior pictures:** the pulse of each one is known, and wl-sync stamps the left eye's exposure of that pulse.
+**Starting an eye.** The box can hold back each eye's trigger on its own; the other eye, the behavior cameras and the numbering go on.
+1. The tracker asks for the hold, sets up and arms the camera, and notes the camera's own counters.
+2. It asks for the release at a named pulse.
+3. The first exposure must fall on that pulse, and the first image must carry the frame number expected next. If either does not, it holds and
+   starts again.
 
-**A second proof, from the cameras themselves.** At each pause the tracker compares four numbers for each eye: pulses sent, the
-camera's own count of triggers, its own count of exposures, and images received. All four must agree.
+Which frame number a camera gives first is a question to Basler; the bench answers it. This is how XY-117 can be answered for version 2 of
+the files; what a pulse number means in the frozen version 1 is still to be agreed with wl-xpreproc.
+
+**A missed trigger while running.** The next image then comes one whole period late by the card's time, while its frame number goes up by
+one. That is visible at once, before any record from the box.
+- From that image on, the eye's pulse number is **unknown**, and no vergence is sent, until the box's record says which pulse had no
+  exposure. Then the numbering moves on.
+- **It moves only if the card and the box agree.** If the box says that an exposure was missing and the card saw no gap, the box may
+  have missed an edge; if the card saw a gap and the box did not, something false was counted. Either way that eye's pulse numbers are
+  unknown, the console says so, and the eye is started again between two trials.
+- A count other than 1, or a delay outside the range measured on the bench, is a fault of that pulse, and is written down.
+- An image lost after the camera leaves a gap in the frame number, so it is told apart from a missed trigger.
+
+**The check at a stop.** Each eye's trigger is held at a named pulse. From release to hold, **five** numbers must agree: pulses sent to that
+eye, exposures the box counted, the camera's own count of triggers, its own count of exposures, and images received with those the frame
+number shows as lost. This is done before a session, at its end, and at each long pause; it is not possible while triggers run.
+
+**The barcode is the box's, and is kept as the box's** (agreed with wl-xpreproc, 2026-12-23). It is stored once for each pulse. **It is never
+written into both eyes' `barcode` fields**: these stay "unknown", since two copies of one reading would always agree, even when one camera
+had slipped. Whether the eyes are together rests on each camera's own exposures. The box also checks that a barcode comes each second, and
+says so when it does not: the line rests dark, which looks like a pulled fiber.
+
+**A finer time for the behavior pictures:** the pulse of each is in the record, and wl-sync stamps the left eye's exposure of that pulse. It
+holds while the left camera runs, and the offset between the two exposures is measured.
 
 **1000/s has little to spare.** Basler's calculator gave 999/s at 480 rows. The picture is 478 rows or fewer, and the bench must show
 the highest rate at which no trigger is ignored before the picture's size is final.
 
-**The exposure to wl-sync** (agreed 2026-12-24): one fiber, the left camera's. The box sends a pulse of fixed length, 400 to 500 µs, from
-the start of each exposure, made in hardware with a short, constant delay that is measured. Light means exposing. The end of the
-exposure is not on that record, so the tracker logs the exposure setting and each change of it.
+**The exposure to wl-sync** (agreed 2026-12-24): one fiber, the left camera's. The box sends a light pulse of fixed length, 400 to 500 µs,
+made in hardware with a short, constant delay that is measured. **The start of the light is the start of an exposure; its length says
+nothing.** So the tracker logs the exposure setting and each change of it. The raw signal can be chosen for the bench, if that is cheap.
 
-**What changes elsewhere:** the box's control contract gains the record, and the tracker takes the barcode from it and not from the
-image. Files version 2 needs both; the raw-video record can already say that the lines are unknown.
+**What changes elsewhere:** the box's control contract gains the record, the hold and the release. Files version 2 stores the record; the
+raw-video record can already say that the lines are unknown.
 
 ## 4. The behavior cameras (replaces the design's §9 and the divider in its §7)
 
@@ -91,8 +116,11 @@ image. Files version 2 needs both; the raw-video record can already say that the
   | Body, full frame | every 20th | every 10th | 50 |
 
   A body trigger is always also a face trigger.
-- **Levels are now known:** the trigger goes to the isolated Line 1, as for the eyes; the barcode to Line 2 or 3, which reads high above
+- **Levels are now known:** the trigger goes to the isolated Line 1, as for the eyes; the barcode to Line 2, which reads high above
   2.0 V, held to 5 V. The design's level selection for each camera is dropped **[call]**: one board, 5 V, five equal outputs.
+- **The box does not isolate these outputs any more [call].** The box powers these cameras, so their ground is its ground, and the
+  barcode's input is not isolated in the camera. To keep it at that one ground, their network cables must not join the camera's shell to
+  the switch's: wl-xspectator's to settle, and part of the noise test.
 - **The spare fiber to wl-sync** for a behavior camera's exposure stays an empty position.
 
 ## 5. The behavior lamps: WELFARE item 2 (replaces the design's §10, "The behavior lamps")
@@ -101,51 +129,84 @@ The lamps themselves, their place and their limits are wl-xspectator's. The PI d
 default, and steady at a lower current. **The limits are in the lamps' own electronics, with no program in the way.** The lamp is not
 chosen.
 
-The box gives each lamp two signals:
-- **flash:** a pulse with each face trigger, 100 a second;
-- **mode:** flash or steady, set before a session and refused during one.
+The box gives each lamp two signals. The mode is set before a session and refused during one.
 
-- **The mode signal alone must not be able to do harm.** Steady needs an active signal. A cut wire, a short, a box without power or a
-  box starting up all read as "not steady" **[call]**.
-- **Outside a session both are off**, and after any reset they stay off until the tracker opens the session again.
-- **The box holds the flash signal to its length in hardware**, as a first guard. The lamp's own limit on its on-time is the real one.
-- The second way off, the switched supply of each lamp, stays.
+| | Flash line | Mode line |
+|---|---|---|
+| Dark | low | not active |
+| Flash | a pulse with each face trigger, 100 a second | not active |
+| Steady | low | active |
+
+- **The flash covers the exposure.** It is 1 ms as wl-xspectator plans it, and these cameras begin to expose about 81 to 89 µs after their
+  trigger (MAKER). So the box starts the flash later by a set delay, or makes it a little longer; the bench decides, within the lamp's limit.
+- **No single fault may give steady light at the flash current** (wl-xspectator's rule). A cut wire, a short to ground, a box without power
+  or one starting up all read as "not steady" **[call]**. Both lines active at once must be safe in the lamp itself.
+- **Outside a session both lines are low**, and after any reset they stay low until the tracker opens the session again.
+- **The box holds the flash to its length in hardware**, as a first guard. The lamp's own limit on its on-time is the real one.
+- **The second way off** stays: the switched supply of each lamp.
+- **In a head-free session** the box takes only the modes on a list for such sessions. **That list is empty until the PI approves light
+  measured at the nearest place the eyes can reach.** Until then these lamps are dark too with a free head.
+- **When the control link is silent**, they follow the rule in §6.
 
 ## 6. The eye lamp: WELFARE item 2 (changes the design's §10, "The eye lamp")
 
-**The ceiling must come down from 88 to 70 W/m².** The levels the PI chose on 2026-12-19 end at 88, which was the whole allowance for
-one lamp. The behavior lamps now take a share of the same allowance (COMPUTED, at the animal's eyes; the planning limit is about 90):
+### 6.1 The ceiling comes down from 88 to 70 W/m²
+
+The levels the PI chose on 2026-12-19 end at 88, which was the whole allowance for one lamp. The behavior lamps now take a share of the
+same allowance (COMPUTED, at the animal's eyes; the planning limit is about 90):
 
 | Behavior lamps | They add | With the eye lamp at 70 | With the eye lamp at 88 |
 |---|---|---|---|
 | flash | 4 | 74 | **92, over** |
-| flash, stuck on | 6 | 76 | **94, over** |
-| steady | 16 | 86 | **104, over** |
+| flash, stuck on, held by the lamp | 6 | 76 | **94, over** |
+| steady, at the lamp's limit | 16 | 86 | **104, over** |
+| steady at the flash current, if the lamp's limit did not work | 40 | **110, over** | **128, over** |
 
-So the sealed current limits are set at 70, and 75, 80, 85 and 88 leave the list. The sums use lamps and distances that are not final,
-and are worked out again when they are.
+So the eye lamp's sealed current limits are set at 70, and 75, 80, 85 and 88 leave the list. The last row is why the behavior lamps need a limit
+of their own. The sums use lamps and distances that are not final, and are worked out again when they are.
 
-**The bottom needs fine steps.** A simulation of this camera found the fourth reflection too bright at 70 in about a third of scenes, and
-suggested 4 to 12 W/m². It rests on assumed brightness, so only the first pictures will tell. In steps of 5 there are two levels in that
-range. **Proposed: 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, and then steps of 5 to 70, starting at 2.** Starting lower and going lower is less
-light for the animal.
+### 6.2 Fine steps at the bottom
 
-- At 2 of 70 the driver gets about 0.14 V of its 5 V (COMPUTED, if light follows voltage). Whether it is steady there is
-  UNVERIFIED: the bench measures it. If it is not, a stronger gray filter with a lower ceiling is the way, never a higher current.
+A simulation of this camera found the fourth reflection too bright at 70 in about a third of scenes, and suggested 4 to 12 W/m². It rests on
+assumed brightness, so only the first pictures will tell. In steps of 5 there are two levels in that range. **Proposed: 0, 2, 3, 4, 6, 8, 10,
+12, 15, 20, then steps of 5 to 70; and setup starts at 2, not at 20.** Lower is less light for the animal.
 
-**Dark in head-free sessions (the PI, as a design, reported by wl-xspectator).**
-- wl-xcon declares each session head-fixed or head-free when it opens it. **A person confirms "head-fixed" a second time on screen**
-  before the lamp can light. No declaration, an unknown one, or one without its confirmation means dark.
-- The tracker passes this to the box in the command that opens the session. **The box itself then refuses every level but 0**, so the rule
-  holds at both ends **[call]**.
-- It holds for the whole session. After a restart of the tracker or the box, the session is opened again with the same
-  declaration. If that is not known, the lamp stays dark.
-- Changing to head-fixed means closing the session and opening a new one.
-- What remains: nothing notices a head released in the middle of a head-fixed session.
+At 2 of 70 the driver gets about 0.14 V of its 5 V (COMPUTED, if light follows voltage). Whether it is steady there is UNVERIFIED: the bench
+measures it. If it is not, a stronger gray filter with a lower ceiling is the way, never a higher current.
 
-**The eye cameras run in the dark in such a session**, and their pictures are not saved, so that wl-sync still gets the left eye's
-exposures. The tracker needs a kind of session for it: no search for eyes, no "lost" samples, no "lamp looks dim". What wl-xcon is sent
-in such a session is to be agreed with it.
+### 6.3 Dark unless the head is confirmed fixed
+
+The PI decided, as a design (reported by wl-xspectator): the lamp is off with a free head, and a person confirms "head-fixed" a second time on
+screen. **Today's rule does not do this:** the level is set between sessions and stays after one (`docs/contracts/control.md`), so a
+lamp could go on shining on an animal whose head was released after its session. So:
+
+- **The box keeps a head state of its own: unknown, free or fixed.** It is unknown at every start of the box. **Only "fixed" allows a level above 0.**
+- "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
+  own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
+- **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown.
+- A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **[call; the PI may
+  choose another time]**.
+
+**When the tracker and the box disagree, or do not hear each other:**
+- After a restart of the tracker in the middle of a session, the new tracker takes the session up only if it knows the session and its
+  confirmation, which the restarter keeps for that session alone. **If it does not, it sends 0 at once.** The box does the same if the
+  session named is not the one it has.
+- After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation.
+- **If the box hears nothing for 60 seconds, it turns all lamps dark [the PI's choice].** A tracker's restart is meant to take a few seconds, so
+  it does not reach this. After such a silence a person confirms again. This replaces the design's "keeps the lamps as they are" without
+  end, which would leave them on if the tracker had stopped and the animal was taken out.
+- **A close must reach the box**, also when no tracker runs. If it cannot, the console says: "The lamps may still be on."
+
+**Two ways off.** The eye lamp's driver gets its supply through a switch of its own, open unless the state is "fixed" and the level is above
+0. And any reset forces the level's output to 0 in hardware, not only by program. So one stuck part does not light the lamp.
+
+What remains: no device notices a head released in the middle of a head-fixed session.
+
+### 6.4 The eye cameras in the dark
+
+In a head-free session the eye cameras run and their pictures are not saved, so that wl-sync still gets the left eye's exposures. The tracker
+needs a kind of session for it: no search for eyes, no "lost" samples, no "lamp looks dim". What wl-xcon is sent in such a session is to be
+agreed with it.
 
 ## 7. Power (replaces the design's §5.3 budget)
 
@@ -177,33 +238,39 @@ The behavior cameras' network fiber is wl-xspectator's.
 ## 9. The plate's connector (changes the design's §12)
 
 Through the keyed connector, for each eye camera: trigger and its return, exposure and its ground. No supply and no barcode. The coax
-goes straight to each camera, as the USB cables did. The LED's pair, the motors, the setup number and the loop stay.
+goes straight to each camera, as the USB cables did. The isolated 5 V that lights each exposure isolator stays inside the box. The LED's pair, the motors, the setup number and the loop stay.
 
 ## 10. What must be shown on the bench
 
 1. The highest rate at the final picture size at which no trigger is ignored, for an hour.
 2. Both exposures begin within 5 µs of each other (TARGET), on a scope and with one flash seen by both.
-3. A trigger left out on purpose, for one eye: the box names the pulse, and the images on both sides of it are paired rightly.
-4. One hour at 1000/s with everything running: wl-sync's edges against the box's count of left exposures, one to one.
-5. The lamp at each level from 2 W/m² up: steady, and the same after a restart.
-6. Dark in every head-free case: no declaration, a broken one, no confirmation, a restart of the box, of the tracker, of both.
-7. The noise near the animal with the coax connected and not.
+3. Three faults made on purpose, for one eye: a trigger left out, an exposure edge hidden from the box, and an image lost on the link. Each is
+   named rightly, and no image gets a wrong pulse number.
+4. Fifty starts of one eye while the other runs: the first image is the released pulse's each time.
+5. One hour at 1000/s with everything running: wl-sync's edges against the box's count of left exposures, one to one.
+6. The eye lamp at each level from 2 W/m² up: steady, and the same after a restart.
+7. **Dark in every case it must be:** no state, a free head, no second confirmation, after a close, after 60 seconds of silence, another session's
+   name, a restart of the box, of the tracker and of both, a level output stuck high, and the control fiber pulled.
+8. The behavior lamps: every single fault on the two lines, in both modes.
+9. The noise near the animal: with the coax connected and not, and with the lamps flashing 100 times a second and not.
 
 ## 11. What it asks of others
 
-- **wl-xcon:** the declaration and its second confirmation in the command that opens a session; what it wants to be sent in a head-free one;
-  bonded coax connectors in the wall panel.
-- **wl-xspectator:** the lamps' connector and the levels of the flash and mode signals; each lamp's distance from the nearest place the eyes
-  can reach.
+- **wl-xcon:** the head's state with its second confirmation, before setup turns on the lamp; a close that reaches the box, or a clear
+  warning; what it wants to be sent in a head-free session; bonded coax connectors in the wall panel.
+- **wl-xspectator:** the lamps' connector and the levels of the flash and mode lines, safe when both are active; the light at the nearest place the
+  eyes can reach; network cables that do not join the grounds.
 - **wl-xpreproc:** the pulse records as a source for version 2 of the files.
 - **wl-sync:** nothing new.
 
 ## 12. For the PI
 
-1. The eye lamp's ceiling at 70 W/m², and the finer steps at the bottom (§6). Welfare item 2.
-2. This document as a whole.
+All of welfare item 2, and as a design only:
+1. The eye lamp's ceiling at 70 W/m² (§6.1).
+2. The finer steps, and setup starting at 2 instead of 20 (§6.2).
+3. Lamps dark after 60 seconds without contact, and a new confirmation after every close (§6.3).
 
-**Seen again as built, before any animal:** both lamps, the flash and mode signals, and the head-free rule.
+And this document as a whole. **Seen again as built, before any animal:** all lamps, the flash and mode lines, and the head-free rule.
 
 The [build plan](../plans/2026-12-19-eye-box.md) was approved for the older design. Its tasks on the pulses, the lamp rule, the tracker's side
-and the board change with this document and are rewritten once it is approved.
+and the board change with this document and are rewritten once it is approved. `docs/contracts/control.md` changes with §6.3.
