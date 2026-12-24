@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using At = AtOnePulse;
@@ -100,4 +100,4 @@ TEST(AtOnePulse, two_threads_agree_on_every_pulse) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

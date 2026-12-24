@@ -1,4 +1,4 @@
-# What wl-xeyes asks of wl-xpreproc, and what it answered
+# What wl-xgaze asks of wl-xpreproc, and what it answered
 
 Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
 side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**
@@ -32,10 +32,34 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
 ## The golden session it needs
 At 1000/s and at 500/s. In each eye: one blink, one loss of P4 alone, one dropped frame, one late sample.
 
+## Version 1, frozen (2026-12-21, XY-087)
+
+**`xeyes-files` is version 1 from 2026-12-21, and frozen: any change to its bytes is version 2**, with goldens of its own
+(`docs/contracts/xeyes-files.md`, its head). Every JSON file it names says `version` 1: `live.json` ("xeyes-files"), `storage.json`,
+a video's description, `recordings.json`, `session_over.json`, `lamp_dim_band.*.json` and the lab storage's mark. Your `READ_VERSIONS`
+of `{1}` reads it; nothing was ever written as version 0 outside our tests. Your question (b) is answered below, and two of its answers
+changed the files before the freeze: which trigger an image is, and two new events.
+
+The goldens, in `tests/golden/`, made by `tools/make_golden_session.py` (simulated; not the same bytes each time it runs: recording ids, lab times and the patches kept differ, XY-088) and each read by
+`wl_xgaze.files` in `tests/test_files.py` (`test_the_golden_*`):
+
+| Golden | What it holds | For your case |
+|---|---|---|
+| `files-v1/1000/xeyes/1` | 2 s at 1000/s: in each eye one blink, one loss of P4 alone, one dropped image, one late image (on time by its camera's clock, late to arrive); video and patches cut short, as its events say | |
+| `files-v1/500/xeyes/1` | the same at 500/s | |
+| `files-v1/killed/xeyes/1`, `/2` | a program killed and started again: the first recording cut, the second whole, the gap between | |
+| `deeper-v1/session` | 10-bit pixels, condensed video, copied to the lab's storage, with `recordings.json` and `DONE` | |
+| `files-v1/pieces/xeyes/1`, `/2` | 500/s. Recording 1: two pieces of 2.2 s each (`restarts` 0 from pulse 5000, then 1 from pulse 0, 0.3 s later); row barcode 2 at 1300 to 1320 ms of the session, both eyes unknown for 10 ms, then the two eyes opposite for 10 ms. Recording 2, 6 s in: one piece of 2.2 s and wl-xcon's `session_over` (who: console). wl-sync's barcode runs the whole way, a code a second (0x5EED0000 + n) | `restarts`, `barcode_unknown`, `session_over`, `two_long_pieces` |
+| `files-v1/absent/xeyes/1` | 500/s: 1 s, 11 s with no image from either camera (no rows, one `absent`: pulses 5500 to 10999), 1 s; a `camera_clock_set` in each eye at 11000, its clock learned again after the silence | `absent` |
+| `files-v1/missed/xeyes/1`, `/2` | 500/s, no eye box (`box_pulse` 4294967295). Recording 1, 1.5 s: pulse 5200 missed by both cameras and 5400 by the left alone (each a row, `came` 0 in the eye that missed it, aligned after), with the right camera's clock 7 s ahead of the left's. Recording 2, 1 s: the right camera's clock set back 50 ms at pulse 5250, with its `camera_clock_set` | question (b) 1(a), 1(b), 2(i) |
+
+The absent case is a session of its own because its pulse jumps inside one piece, and your test needs each of its pieces to hold
+the pulse before the hole. Their video and patches are cut short too, as their own events say.
+
 ## Built since: what to look at, not yet sent
 
-The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0**; it becomes 1, and is
-frozen, when you agree. Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
+The plan's Task 6 is built (2026-12-12). The format is `docs/contracts/xeyes-files.md`, **version 0** then; version 1 since
+2026-12-21 (above). Golden sessions: `tests/golden/files-v1/`, at 1000/s and 500/s, each with what you asked for in each eye;
 `what.json` there says where. Their rows are whole. Video is cut to the first images and patches to the first half second, which
 the sessions' own events say, so that they fit a repository.
 
@@ -76,7 +100,7 @@ ms (XY-014); and plan on barcode and lab time to place the file, since the volta
 
 1. **Nothing in `xeyes/` changes after the session**, as agreed: what packing and copying add is written on the storage side only.
 2. **Video there is packed**: `video/left-0001.ximz` in place of `.ximg`, lossless, about half the size on simulated images. `docs/contracts/xeyes-files.md`,
-   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xeyes/packed.py` is 100 lines to copy, or
+   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xgaze/packed.py` is 100 lines to copy, or
    `files.open(…)` reads both kinds alike. `patches.bin` is as it was.
 3. **Read a recording there only when `storage.json` says `copied.whole` is true.** Until then some of it is still on the recording PC. A name ending
    in `.part` is never a copy.
@@ -176,7 +200,7 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     0.5 s apart; `left-every-0001` holds pulses 300 to 1400; a blink of the left eye at pulses 700 to 709. With the defaults this is about 21% more video
     than condensed kept before at 1000/s, 25% at 500/s (sums, `xeyes-files.md`, "Size").
 11. **`DONE`** (`xeyes-files.md`, "DONE"): your DoneMarker, version 1 (Task 12c; Task 12b wrote another shape, which your watcher would have refused).
-    `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
+    `xgaze-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
     storage, last and never again. It lists every file of `<session>/xeyes/` but itself, with `bytes` and `blake3`. The record Task 12b put in it is
     `recordings.json`, the first file written and listed in DONE: every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and the
     BLAKE3 of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with `closed` false.
@@ -191,7 +215,7 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
 ## After the whole-build review of build-1, not yet sent
 
 13. **`<session>/xeyes/session_over.json` may be there**, seldom: wl-xcon's word that the session is over where no recording could take it (the tracker
-    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xeyes-copy` takes it as it takes a `session_over`
+    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xgaze-copy` takes it as it takes a `session_over`
     line, for the recordings up to its `after`, and `DONE` lists it like any other file (`xeyes-files.md`, "DONE"). Nothing in it is a measurement.
 14. **`DONE` never lists an unfinished file**: a `DONE.<hex>.part` or `recordings.json.<hex>.part` that a killed copy left is taken away before the sums
     are taken, and one left beside a `DONE` that is there is taken away if it is the same file.
@@ -202,4 +226,72 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     `event` "lamp_dim_band", `after` (the highest-numbered recording then), `lab_ns`, and the last band asked (`value`, `who`) with how many asks
     it stands for (`asks`) between `first_lab_ns` and `last_lab_ns`. Taken by a recording, it is a `lamp_dim_band` line after `restarted` instead.
     It says when the console's warning ends, never a measurement; `DONE` lists it like any other file, and never a half-written one
-    (`lamp_dim_band.<lab_ns>.json.<hex>.part`), which `xeyes-copy` takes away as in item 14.
+    (`lamp_dim_band.<lab_ns>.json.<hex>.part`), which `xgaze-copy` takes away as in item 14.
+
+## Your question (b), answered case by case (2026-12-21, XY-087)
+
+Asked 2026-12-21 on `xeyes-files.md` at `main` 50c26ad. Two answers changed the tracker before version 1, both on the PI's ruling of
+2026-12-21: **each image is placed at its trigger by its camera's own clock**, and **a camera's clock found set is said** (`camera_clock_set`).
+The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
+
+**1. The uncounted pulse**
+- **(a) Neither camera saw a trigger: corrected.** It is now a row of its own, `came` 0 in both eyes, where each camera saw an image within
+  250 periods on either side; every later row stays on its own trigger, with no `absent` and no event. Your `camera_ns` check sees no step
+  there: the pulse steps by 2 where `camera_ns` does. Two exceptions, each one visible. A trigger missed before an eye's first image in a
+  count is not seen: that moment has its `run` line. And where the clock cannot say, the back end's count is taken, with a `trigger_unsure` line.
+  Golden: `files-v1/missed/xeyes/1`, pulse 5200.
+- **(b) One camera saw it, the other did not: you read it right for version 1, and it was not so before.** Until 2026-12-21 each camera's
+  back end count was its own, so a miss in one camera left that eye one pulse behind for the rest of the count, and every later row paired
+  two exposures a trigger apart. Now that row has `came` 0 in the eye that missed it, and both eyes stay aligned after it. Golden:
+  `files-v1/missed/xeyes/1`, pulse 5400, left eye. Test: `tests/test_files.py`, `test_a_trigger_one_camera_missed_leaves_a_gap_in_that_eye_alone`.
+- **(c) A counter that stands still: confirmed.** It is one image twice: it has no row of its own, the row is the first image's, and the second
+  is kept in the video under the same `pulse`. The back end's count decides this, not the clock.
+- **(d) Once the eye box exists:** in version 1 `pulse` is the trigger as each camera's clock places it, with or without a box. The box's own
+  count of the trigger is `box_pulse`, beside it. A `pulse` that meant the box's count would be version 2, so no field naming the counter is
+  needed. Until a box is built, `box_pulse` is 4294967295 in every row of a real rig.
+- **Your question of 2026-12-21: two images, one per eye, at the same trigger by their clocks are one row with both eyes, as before.** Each image is placed by
+  its own camera's steps and never by the two clocks against each other, so clocks that began far apart change nothing. Test:
+  `test_two_images_of_one_trigger_are_one_row_whatever_their_clocks_say`; golden `files-v1/missed/xeyes/1` has the right camera's clock 7 s ahead of the left's.
+- **Where the match is ambiguous, look for `trigger_unsure`** {`eye`, `pulse`: the first, `count`, `why`, `value`: the largest step in
+  periods}. It has one line for each run of such images in a row of one eye, so a clock that cannot be read costs one line. It marks images
+  whose step from that eye's image before lies more than a quarter of a period from a whole number; images the clock puts past the count
+  before this PC knows how soon that camera's images come (its first 32 images in a count, and again after a clock set or a long
+  silence); and an image after more than 250 periods (0.5 s at 500/s) with a count the clock disagrees with. Its `why` is one of four: each
+  took its back end's step; or, after a long silence, the whole periods between this PC's two arrivals were taken (which both eyes share,
+  so after a pause in both they stay on one trigger, as a rule); or the clock's place, where the arrivals could not say, within 500
+  periods; or an image after a silence came so late that it may stand a trigger late. **After every `trigger_unsure` of a silence,
+  compare the two eyes' `arrived_ns`** over the next 32 rows: the least of their absolute difference is within half a period of 0 where the eyes
+  are on one trigger. `xeyes-files.md` says the two ways they may not be. There is no
+  `absent` reason for it: `absent` keeps its one meaning.
+
+**2. The `camera_ns` check**
+- **(i) `camera_ns` is the start of the exposure on that camera's own clock** (`xeyes-files.md`: a back end whose camera stamps another
+  moment moves it there). **That the clock never steps inside a piece is not promised.** Whether a real camera's clock can be set while its count goes on is
+  UNVERIFIED. The Baumer supports IEEE 1588 network time (manual V2.6, p. 198, as `docs/research/2026-12-12-camera-diligence.md` §3.3 cites it),
+  and the repository holds nothing on the Blackfly's. So the file now says it wherever the tracker sees it: **`camera_clock_set`** {`eye`, `pulse`,
+  `why`, `count`}, one line for a run of images in a row with one `why`. Its `why`s, a closed list, are `xeyes-files.md`'s events table. Four
+  are always checked: the camera's time running back; standing still or running back while the count rose; a forward step (the clock says
+  triggers the count did not see, and the image came half a period or more sooner after its exposure than that camera's recent quickest);
+  and a camera that gives no time of its own. Three more need a camera whose `image_delay_ms` is known: an image sooner than any can be,
+  images later than the clock allows for half a second, or more than 2 s with no image; the last says the clock was not seen set.
+  Re-anchor at that image: it took its back end's step. A camera that is lost and comes back does so only with a restart, so it is a new
+  recording (`faults.md`). **A clock set forward is caught on every camera now**, by a whole number of periods or not, with nothing
+  measured, and costs no row: until 2026-12-21 one by whole periods read as triggers that camera missed, and you need no arrival check
+  for it. What it needs: the camera's last 32 images, so for its first 32 in a count a miss is `trigger_unsure` rather than placed.
+  Goldens: `files-v1/missed/xeyes/2`, the right camera's clock set back 50 ms at pulse 5250; and `files-v1/absent/xeyes/1`, a
+  `camera_clock_set` for each eye after the 11 s silence.
+- **(ii) Both cameras take the same pulse: yes.** The eye box makes the one pulse that starts both (design §3.3). Their offsets do not move
+  as one: each `camera_ns` runs on its own camera's clock, so each eye's offset from the pulses drifts at that clock's own rate. Our
+  engineering bound for two clocks is 500 parts per million (`ClockPair::kFastest`); the real cameras' rates are UNVERIFIED. With (b) fixed, a lasting
+  step in one eye's offset comes only from a clock set (`camera_clock_set`) or from a step the clock could not place (`trigger_unsure`). How far apart the two
+  exposures begin: the Baumer's trigger delay is fixed, 29 µs at 8 bits and 30 at 10, but its jitter is not published (diligence §3.3). For the Blackfly it is UNVERIFIED.
+- **(iii) The steps of 1.5 and 0.5 periods were the simulation's, not a camera's.** `tests/sessions.py` moved a late image's `camera_ns` with
+  its arrival, because a paced file camera times arrivals by camera time. A real triggered camera starts its exposure at the trigger, and
+  only the image comes late. The version-1 goldens have it so: a late image's `camera_ns` is on time, and its arrival is half a period late. How
+  far a Blackfly S's exposure start can stray from its trigger at 500/s is UNVERIFIED: no figure is in the repository, and the PI's rule is no
+  bench test. Your quarter period is the tracker's own tolerance for a step (`TriggerMatch::kWithin`, ours, an engineering default).
+
+**3. Bytes.** Two new events, `camera_clock_set` and `trigger_unsure`, which are lines in `events.jsonl`. No row, column or file changed. The
+meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers
+within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
+two events has its run's first image's `lab_ns` and its count's `run`.

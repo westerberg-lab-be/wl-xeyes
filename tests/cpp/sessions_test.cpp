@@ -26,11 +26,11 @@
 #include "feed.hpp"
 #include "folder.hpp"
 #include "hand_rig.hpp"
-#include "xeyes/control.hpp"
-#include "xeyes/copy.hpp"
-#include "xeyes/lab_clock.hpp"
+#include "xgaze/control.hpp"
+#include "xgaze/copy.hpp"
+#include "xgaze/lab_clock.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -55,13 +55,15 @@ struct Program {
   std::uint64_t pulse = 0;
   std::unique_ptr<Control> control;
 
-  /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says.
+  /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says. `audits`: whether
+  /// condensed video keeps its audit stretches, which fall where the calendar's minute does, so a test of the events cannot know.
   explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
-                   double window_s = 10) {
+                   double window_s = 10, bool audits = true) {
     gone = drive_gone;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.window_s = window_s;
     parts.setup.space.look_s = 0.001;
+    if (!audits) parts.setup.condensed.audit_every_s = 0;
     parts.make = [this](const Setup&, Tracker::Options options) {
       auto l = std::make_unique<HandCamera>(), r = std::make_unique<HandCamera>();
       left = l.get(), right = r.get();
@@ -168,6 +170,29 @@ struct WatchedLamp final : Lamp {
   }
 };
 
+/// Images that came incomplete are counted by themselves, for each eye, of the session or since the start without one.
+TEST(Sessions, the_console_is_told_of_images_that_came_incomplete) {
+  Program one;
+  const auto count = [&](const char* eye, const char* name) { return one.state()["eyes"][eye][name].get<int>(); };
+  const auto broken = [&](HandCamera* camera, std::size_t eye, std::uint64_t so_many) {
+    camera->give_broken(2'000'000'000 + static_cast<std::int64_t>(one.pulse) * kMs);
+    EXPECT_TRUE(comes([&] { return one.control->tracker().counts().eyes[eye].incomplete == so_many; }));
+  };
+  one.images(2);
+  EXPECT_EQ(count("left", "images_incomplete"), 0);
+  broken(one.left, 0, 1), broken(one.left, 0, 2), broken(one.right, 1, 1);
+  EXPECT_EQ(count("left", "images_incomplete"), 2);
+  EXPECT_EQ(count("right", "images_incomplete"), 1);
+  EXPECT_EQ(count("left", "images"), 2) << "the whole ones";
+  EXPECT_EQ(count("left", "images_late"), 0);
+  EXPECT_TRUE(one.open("one")["ok"]);
+  EXPECT_EQ(count("left", "images_incomplete"), 0) << "of this session";
+  broken(one.right, 1, 2);
+  EXPECT_EQ(count("right", "images_incomplete"), 1);
+  one.images(2);
+}
+
+
 /// **A restart never turns the lamp up**: it asks once, for the level that a person had set, or for 0 where that is not known.
 TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
   Kept kept = Kept::made();
@@ -196,7 +221,7 @@ TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
 }
 
 TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
-  Program program;
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, false);  // an `audit` line came when a condensing fell in a minute's first 2 s
   const fs::path root = program.folder.at / "storage", lab = program.folder.at / "lab";
   fs::create_directories(lab);
   mark_lab_storage(lab.string());
@@ -651,7 +676,7 @@ TEST(Restarted, a_band_that_cannot_be_taken_up_leaves_the_other_settings) {
   EXPECT_FALSE(says(state, "the settings from before the restart could not be taken up")) << state["warnings"];
 }
 
-/// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xeyes-run`
+/// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xgaze-run`
 /// answers `state` in its place and says so, and the samples go on. Once the thread is back, the recording has the silence: how long,
 /// and the newest pulse as it began. A shorter one was never shown, and is not recorded.
 TEST(Sessions, a_console_silent_long_enough_to_be_answered_for_is_recorded) {
@@ -1062,4 +1087,4 @@ TEST(Sessions, a_refused_open_takes_away_only_what_it_made) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

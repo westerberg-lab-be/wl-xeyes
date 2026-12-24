@@ -4,7 +4,10 @@
  "video_images": {
   "1000": 2,
   "500": 1,
-  "killed": 1
+  "killed": 1,
+  "pieces": 1,
+  "absent": 1,
+  "missed": 1
  },
  "patches_ms": 500,
  "eyes": {
@@ -33,6 +36,7 @@
    "late_ms": 460
   }
  },
+ "late": "a late image's exposure begins on time, and its image comes half a period after it would have",
  "barcodes": [
   {
    "starts_ms": 500,
@@ -59,6 +63,15 @@
   },
   "killed": {
    "synchronized_until_ms": 5000
+  },
+  "pieces": {
+   "synchronized_until_ms": 100000
+  },
+  "absent": {
+   "synchronized_until_ms": 100000
+  },
+  "missed": {
+   "synchronized_until_ms": 100000
   }
  },
  "killed": {
@@ -82,5 +95,83 @@
   "eye_box": "the simulation's: its pulse count is the images', and both exposures start together",
   "pc": "says nothing of its warmth, so the files have no pc_temperature line",
   "optics": "made up, in the settings' file"
+ },
+ "version_1": {
+  "rate_hz": 500,
+  "size": [
+   280,
+   280
+  ],
+  "first_pulse": 5000,
+  "patches": 20,
+  "barcode": "a code each second of the session's time from 0.1 s on, 0x5EED0000 and one more each time",
+  "pieces": {
+   "recordings": [
+    {
+     "starts_ms": 0,
+     "pieces": [
+      {
+       "first_pulse": 5000,
+       "seconds": 2.2
+      },
+      {
+       "first_pulse": 0,
+       "seconds": 2.2,
+       "after_ms": 300
+      }
+     ]
+    },
+    {
+     "starts_ms": 6000,
+     "pieces": [
+      {
+       "first_pulse": 0,
+       "seconds": 2.2
+      }
+     ],
+     "session_over": "console"
+    }
+   ],
+   "barcode_unknown_ms": [
+    1300,
+    1310
+   ],
+   "right_barcode_opposite_ms": [
+    1310,
+    1320
+   ]
+  },
+  "absent": {
+   "before_s": 1,
+   "silent_s": 11,
+   "after_s": 1
+  },
+  "missed": {
+   "recordings": [
+    {
+     "starts_ms": 0,
+     "seconds": 1.5,
+     "missed": {
+      "left": [
+       200,
+       400
+      ],
+      "right": [
+       200
+      ]
+     },
+     "right_clock_ahead_ns": 7000000000
+    },
+    {
+     "starts_ms": 3000,
+     "seconds": 1.0,
+     "right_clock_set": {
+      "at_trigger": 250,
+      "by_ns": -50000000
+     }
+    }
+   ],
+   "eye_box": "none"
+  }
  }
 }

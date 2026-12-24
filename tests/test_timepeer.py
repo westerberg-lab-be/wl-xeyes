@@ -19,9 +19,9 @@ from pathlib import Path
 import pytest
 from pictures import ROOT, program
 
-from wl_xeyes import cameras, live, rawvideo, timepeer
-from wl_xeyes.live import Flag
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import cameras, live, rawvideo, timepeer
+from wl_xgaze.live import Flag
+from wl_xgaze.rawvideo import Eye, Record
 
 ONE = live.unpack((ROOT / "tests" / "golden" / "live-v1" / "one_good.bin").read_bytes())
 CONTRACT = (ROOT / "docs" / "contracts" / "time-messages.md").read_text(encoding="utf-8")
@@ -60,7 +60,7 @@ def test_what_is_no_question_has_no_answer(data):
 
 
 def test_the_stand_in_runs_by_itself():
-    run = subprocess.Popen([sys.executable, "-m", "wl_xeyes.timepeer", "--listen", "127.0.0.1:0"], stdout=subprocess.PIPE, text=True,
+    run = subprocess.Popen([sys.executable, "-m", "wl_xgaze.timepeer", "--listen", "127.0.0.1:0"], stdout=subprocess.PIPE, text=True,
                            cwd=ROOT)
     try:
         port = int(run.stdout.readline().rsplit(":", 1)[1])
@@ -80,9 +80,11 @@ def test_the_stand_in_runs_by_itself():
 
 
 class Cameras:
-    """Two cameras' images, pushed to the program. Each exposure is at a time we know, which is what is judged."""
+    """Two cameras' images, pushed to the program. Each exposure is at a time we know, which is what is judged. They are triggered, one
+    exposure each `PERIOD` and none missed, since the program places each image at its trigger by its camera's clock (xeyes-files.md)."""
 
     EXPOSURE, DELAY, AHEAD = 950_000, 1_000_000, 77 * SECOND  # the cameras' clock is ahead of ours by the last
+    PERIOD = 5_000_000  # slow enough that every image is given before the next trigger
 
     def __init__(self, ends: list[socket.socket], width: int, height: int) -> None:
         self._ends, self._size = ends, (width, height)
@@ -93,9 +95,10 @@ class Cameras:
 
     def _push(self) -> None:
         pixels, pulse, rng = bytes(self._size[0] * self._size[1]), 0, random.Random(1)
+        first = ours()
         while not self.stopping:
             pulse += 1
-            start = ours()
+            start = first + pulse * self.PERIOD
             self.middle[pulse] = start + self.EXPOSURE // 2
             came = start + self.EXPOSURE + self.DELAY + rng.choice([0, 0, 40_000, 900_000])
             time.sleep(max(came - ours(), 0) / 1e9)  # the program is not told of an image before it came
@@ -109,12 +112,13 @@ class Cameras:
 
 
 class Tracked:
-    """`xeyes-track` asking `peer` the time, its cameras, and every sample it sends."""
+    """`xgaze-track` asking `peer` the time, its cameras, and every sample it sends."""
 
     def __init__(self, folder, peer: timepeer.TimePeer) -> None:
         camera = cameras.load(ROOT / "cameras" / "example.toml")
         text = (ROOT / "cameras" / "example.toml").read_text(encoding="utf-8")
-        for size, small in (("width_px = 800", "width_px = 300"), ("height_px = 620", "height_px = 260")):
+        for size, small in (("width_px = 800", "width_px = 300"), ("height_px = 620", "height_px = 260"),
+                            ("rate_hz = 1000.0", f"rate_hz = {1e9 / Cameras.PERIOD}")):
             assert size in text
             text = text.replace(size, small)
         assert camera.image_delay_ms is None, "an example has no bench"
@@ -126,7 +130,7 @@ class Tracked:
         self._end.settimeout(PATIENCE_S)
         self.log = open(folder / "log", "w+", encoding="utf-8")
         self.run = subprocess.Popen(
-            [program("xeyes-track"), "--left", f"push:{folder / 'l'}", "--right", f"push:{folder / 'r'}", "--settings", folder / "settings.toml",
+            [program("xgaze-track"), "--left", f"push:{folder / 'l'}", "--right", f"push:{folder / 'r'}", "--settings", folder / "settings.toml",
              "--to", "{}:{}".format(*self._end.getsockname()), "--time", "{}:{}".format(*peer.listen)], stderr=self.log)
         self.cameras = Cameras([self._connected(folder / name) for name in "lr"], 300, 260)
         self._last: live.Message | None = None
@@ -140,7 +144,7 @@ class Tracked:
                 return end
             except OSError:
                 end.close()
-                assert self.run.poll() is None and time.monotonic() < until, "xeyes-track takes no images"
+                assert self.run.poll() is None and time.monotonic() < until, "xgaze-track takes no images"
                 time.sleep(0.01)
 
     def next(self) -> live.Sample:
@@ -187,7 +191,7 @@ def trusted(sample: live.Sample) -> bool:
 @pytest.fixture
 def short():
     """A folder whose name leaves room for a socket's: pytest's own can be too long."""
-    with tempfile.TemporaryDirectory(prefix="xeyes-") as folder:
+    with tempfile.TemporaryDirectory(prefix="xgaze-") as folder:
         yield Path(folder)
 
 
@@ -238,7 +242,7 @@ def test_every_promised_time_holds_through_silence_and_a_rig_started_again(short
 
 def test_asking_the_time_in_step_is_refused(tmp_path):
     (tmp_path / "settings.toml").write_text(f'camera = "{ROOT / "cameras" / "example.toml"}"\n', encoding="utf-8")
-    run = subprocess.run([program("xeyes-track"), "--left", "push:a", "--right", "push:b", "--settings", tmp_path / "settings.toml", "--to",
+    run = subprocess.run([program("xgaze-track"), "--left", "push:a", "--right", "push:b", "--settings", tmp_path / "settings.toml", "--to",
                           "127.0.0.1:9", "--time", "127.0.0.1:9", "--clock", "stepped"], capture_output=True, text=True, timeout=60)
     assert run.returncode == 1 and "--time needs --clock real" in run.stderr
 

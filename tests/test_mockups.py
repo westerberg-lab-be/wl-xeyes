@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from pictures import ROOT
 
-from wl_xeyes import finder
+from wl_xgaze import finder
 
 FOLDER = ROOT / "docs" / "mockups"
 PAGES = sorted(path.name for path in FOLDER.glob("*.html"))

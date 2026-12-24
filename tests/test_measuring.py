@@ -25,14 +25,14 @@ import try_compress  # noqa: E402
     (measure_transport, "transport", ("--messages", "50"), "| ZeroMQ: five samples, 728 bytes |"),
 ])
 def test_a_record_on_loopback_says_so_and_what_two_pcs_need(tmp_path, monkeypatch, tool, what, amount, says):
-    program("xeyes-measure")
+    program("xgaze-measure")
     monkeypatch.setattr(cable, "RECORDS", tmp_path)
     monkeypatch.setattr(cable, "_build", lambda: "any build")  # the sanitizers' too: its speed goes nowhere
     monkeypatch.setattr(measure_path, "PICTURES", 4)
     tool.main(["--machine", "here", "--date", "2026-12-12", *amount])
     record = (tmp_path / "here" / f"2026-12-12-{what}.md").read_text(encoding="utf-8")
     assert cable.LOOPBACK in record and cable.TWO_PCS not in record
-    assert says in record and "xeyes-measure rig --at 0.0.0.0:9200" in record and f"measure_{what}.py --machine linux-pair --cable HOST:9200" in record
+    assert says in record and "xgaze-measure rig --at 0.0.0.0:9200" in record and f"measure_{what}.py --machine linux-pair --cable HOST:9200" in record
     assert len((tmp_path / "here" / f"2026-12-12-{what}.csv").read_text(encoding="utf-8").splitlines()) > 1
 
 
@@ -69,7 +69,7 @@ def test_a_packer_that_loses_a_pixel_is_no_candidate():
 @pytest.mark.parametrize("machine", ["dev-mac", "linux-two-drives"])
 def test_the_drives_records_say_what_they_were_measured_on(tmp_path, monkeypatch, machine):
     """1 s at full rate, 1 GB, removed at the end."""
-    program("xeyes-measure")
+    program("xgaze-measure")
     monkeypatch.setattr(cable, "RECORDS", tmp_path / "records")
     monkeypatch.setattr(cable, "_build", lambda: "any build")
     monkeypatch.setattr(measure_path, "PICTURES", 4)

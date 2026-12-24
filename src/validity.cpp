@@ -1,17 +1,19 @@
-#include "xeyes/validity.hpp"
+#include "xgaze/validity.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Mark;
 
 /// The eye's usual opening is the middle one of this long, blinks left out.
 constexpr double kUsualMs = 1000.0;
+constexpr double kGapMs = 10.0;  // a signal not good for this long has a gap (wl_xgaze/validity.py)
+constexpr double kSplitNoise = 12.5;  // how long noise makes a round P4 (wl_xgaze/validity.py)
 
 /// The part of the pupil's edge, 0 to 1, that the upper lid hides; 0 if that lid is not seen.
 double hidden_part(const Found& f, double mm) {
@@ -29,7 +31,11 @@ double inside(const Found& f, const std::array<double, 2>& at) {
   return slope > 0 ? (1 - out) * out / slope : narrow;
 }
 
+
 }  // namespace
+
+/// A spot's width without its streak: a streak of length L adds L^2/12 to the spread along it, so half that to the mean.
+double width_at_rest(double sigma, double smear) noexcept { return std::sqrt(std::max(sigma * sigma - smear * smear / 24, 0.0)); }
 
 void Judge::Ring::add(double v, std::uint64_t at) noexcept {
   if (count == value.size()) drop_first();
@@ -44,13 +50,14 @@ void Judge::Ring::drop_first() noexcept {
 
 Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 / rate_hz) {
   if (!(rate_hz >= 1 && rate_hz <= 10'000)) throw std::invalid_argument("1 to 10000 pictures a second");
-  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
+  for (const double limit : {limits.p4_min_snr, limits.p4_widest_mm, limits.p4_narrowest_mm, limits.p4_longest_mm, limits.p4_worst_misfit, limits.p4_edge_mm,
                              limits.p4_from_p1_mm, limits.p1_widest_mm, limits.p1_worst_misfit, limits.speed_mm_per_ms,
                              limits.lid_drop, limits.lid_drop_ms, limits.covered, limits.blink_ends_ms,
                              limits.blink_longest_ms})
     if (!(limit > 0 && std::isfinite(limit))) throw std::invalid_argument("every limit is above 0");
   if (limits.lid_drop >= 1 || limits.covered >= 1)
     throw std::invalid_argument("lid_drop and covered are parts, under 1");
+  if (limits.p4_narrowest_mm >= limits.p4_widest_mm) throw std::invalid_argument("p4_narrowest_mm is under p4_widest_mm");
   if (limits.lid_drop_ms > kUsualMs) throw std::invalid_argument("lid_drop_ms is at most 1000");
   const auto room = [&](Ring& ring, double long_ms, std::size_t more) {
     ring.value.resize(std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(long_ms / ms_))) + more);
@@ -65,8 +72,8 @@ Judge::Judge(const Limits& limits, double rate_hz) : limits_(limits), ms_(1000 /
 void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
-  began_ = held_ = 0;
-  fine_ = coarse_ = {};
+  began_ = held_ = unclear_ = 0, fell_ = 0;
+  fine_ = coarse_ = {}, p4_ = {}, good_ = false;
 }
 
 double Judge::middle(const Ring& ring) noexcept {
@@ -82,9 +89,15 @@ double Judge::middle(const Ring& ring) noexcept {
 live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept {
   if (started_ && pulse <= pulse_) forget();
   started_ = true, pulse_ = pulse;
-  const double mm = um_per_px / 1000;
+  const live::EyeSample out = judged(found, um_per_px / 1000, pulse);
+  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
+  good_ = out.fine_mark == Mark::good || out.coarse_mark == Mark::good;
+  return out;
+}
+
+live::EyeSample Judge::judged(const Found& found, double mm, std::uint64_t pulse) noexcept {
   const bool has_pupil = std::isfinite(found.pupil[0]);
-  const bool has_p1 = std::isfinite(found.p1[0]) && found.p1_sigma_px * mm <= limits_.p1_widest_mm &&
+  const bool has_p1 = std::isfinite(found.p1[0]) && width_at_rest(found.p1_sigma_px, found.p1_smear_px) * mm <= limits_.p1_widest_mm &&
                       found.p1_misfit <= limits_.p1_worst_misfit;
   const double hidden = has_pupil ? hidden_part(found, mm) : 0.0;
 
@@ -93,8 +106,22 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   out.lid_upper_mm = static_cast<float>(found.lid_upper_mm);
   out.lid_lower_mm = static_cast<float>(found.lid_lower_mm);
   const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
-  if (blink(found, has_pupil, hidden, pulse)) {
+  const bool holds = blink(found, has_pupil, hidden, pulse), has_p4 = p4_holds(found, has_pupil, mm);
+  if (holds) {
     out.fine_mark = out.coarse_mark = Mark::blink;
+    if (!clear_of_the_lid(found, mm)) unclear_ = pulse;
+    const bool clear = ms_since(unclear_, pulse) >= limits_.blink_ends_ms;
+    if (clear && has_p1 && has_p4) {
+      // Welfare item 3. A lid that rests over part of the pupil: the fine signal is kept while P1 and P4 are clearly seen,
+      // and the coarse one, whose pupil the lid hides, is marked lost (the PI, 2026-12-21; XY-020).
+      const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
+      if (believed(fine, fine_, mm, pulse) == Mark::good) {
+        out.p1 = floats(found.p1[0], found.p1[1]);
+        out.fine_mark = Mark::good, out.coarse_mark = Mark::pupil_lost;
+        out.fine = floats(fine[0], fine[1]);
+        out.fine_confidence = static_cast<float>(1 - limits_.p4_min_snr * found.noise_dn / found.p4_height);
+      }
+    }
     return out;
   }
   if (!has_p1) {
@@ -103,7 +130,7 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   }
   out.p1 = floats(found.p1[0], found.p1[1]);
   out.fine_mark = Mark::p4_lost, out.coarse_mark = Mark::pupil_lost;
-  if (p4_holds(found, has_pupil, mm)) {
+  if (has_p4) {
     const std::array fine{found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]};
     out.fine_mark = believed(fine, fine_, mm, pulse);
     if (out.fine_mark == Mark::good) {
@@ -132,9 +159,12 @@ bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64
   if (std::isfinite(opening)) recent_.add(opening, pulse);
 
   bool holds = hidden >= limits_.covered;
+  const bool dropped = widest - opening >= limits_.lid_drop * usually;  // false beside a NaN
+  if (dropped) unclear_ = pulse;
+  fell_ = std::isfinite(widest - opening) ? std::max(widest - opening, 0.0) : 0.0;
   if (!blinking_) {
-    holds = holds || widest - opening >= limits_.lid_drop * usually;  // false beside a NaN
-    if (holds) blinking_ = true, began_ = pulse;
+    holds = holds || dropped;
+    if (holds) blinking_ = true, began_ = unclear_ = pulse;  // a blink until it is seen to rest
   } else if (ms_since(began_, pulse) <= limits_.blink_longest_ms) {
     const double part = 1 - limits_.lid_drop;
     const bool open = std::isfinite(opening) && std::isfinite(usually) ? opening >= part * usually
@@ -154,19 +184,51 @@ bool Judge::blink(const Found& found, bool has_pupil, double hidden, std::uint64
   return blinking_;
 }
 
+/// Whether the upper lid is above the pupil's middle and `p4_edge_mm` or more above P4, and would be if it fell as far again
+/// as in the last `lid_drop_ms`; false where the lid or P4 is not seen.
+bool Judge::clear_of_the_lid(const Found& found, double mm) const noexcept {
+  return found.lid_upper_mm > 0 && found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - fell_ >= limits_.p4_edge_mm;
+}
+
+/// Whether P4 is too long to be one spot, and did not move so far since the last picture that this is why (wl_xgaze/validity.py).
+bool Judge::split(const Found& found, double mm) const noexcept {
+  const double noise = kSplitNoise * found.p4_sigma_px * found.noise_dn / found.p4_height, long_px = limits_.p4_longest_mm / mm;
+  if (!(found.p4_stretch_px * found.p4_stretch_px > long_px * long_px + noise) || !p4_.known) return false;
+  return std::hypot(found.p4[0] - p4_.at[0], found.p4[1] - p4_.at[1]) < std::sqrt(3.0) * found.p4_stretch_px;
+}
+
 bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexcept {
+  const double wide = width_at_rest(found.p4_sigma_px, found.p4_smear_px) * mm;
   return std::isfinite(found.p4[0]) && found.p4_height >= limits_.p4_min_snr * found.noise_dn &&
-         found.p4_sigma_px * mm <= limits_.p4_widest_mm && found.p4_misfit <= limits_.p4_worst_misfit &&
+         limits_.p4_narrowest_mm <= wide && wide <= limits_.p4_widest_mm &&
+         found.p4_misfit <= limits_.p4_worst_misfit && !split(found, mm) &&
          std::hypot(found.p1[0] - found.p4[0], found.p1[1] - found.p4[1]) * mm >= limits_.p4_from_p1_mm &&
          (!has_pupil || inside(found, found.p4) * mm >= limits_.p4_edge_mm);
 }
 
-Mark Judge::believed(const std::array<double, 2>& now, Last& last, double mm, std::uint64_t pulse) const noexcept {
-  if (last.known) {
-    const double moved = std::hypot(now[0] - last.at[0], now[1] - last.at[1]) * mm;
-    if (moved > limits_.speed_mm_per_ms * ms_since(last.pulse, pulse)) return Mark::not_believable;
+/// Good if no farther from where it was last good than an eye can have moved since. After a gap that is almost anywhere, so there one value
+/// alone is not believed: the next must agree with it, less than `kGapMs` later. So images that keep coming farther apart than that give no
+/// signal (the PI, 2026-12-24). Nor does the very first of all bind the next (wl_xgaze/validity.py, `_believed`).
+Mark Judge::believed(const std::array<double, 2>& now, Trail& trail, double mm, std::uint64_t pulse) const noexcept {
+  const auto reached = [&](const Last& at) {
+    return std::hypot(now[0] - at.at[0], now[1] - at.at[1]) * mm <= limits_.speed_mm_per_ms * ms_since(at.pulse, pulse);
+  };
+  const auto long_ago = [&](const Last& at) { return pulse - at.pulse > 1 && ms_since(at.pulse, pulse) >= kGapMs; };
+  const Last here{true, pulse, now};
+  if (!trail.at.known) {
+    trail.at = here;
+    return Mark::good;
   }
-  last = {true, pulse, now};
+  if (!reached(trail.at)) {
+    trail.waits = here;  // those refused may agree with each other, so that the first one in reach is good
+    if (!trail.sure) trail.at = here;  // one of the first two is wrong, and nothing says which
+    return Mark::not_believable;
+  }
+  if (long_ago(trail.at) && (!trail.waits.known || long_ago(trail.waits) || !reached(trail.waits))) {
+    trail.waits = here;
+    return Mark::not_believable;
+  }
+  trail = {here, {}, true};
   return Mark::good;
 }
 
@@ -184,4 +246,4 @@ std::vector<std::uint8_t> pad(std::span<const Mark> marks, double rate_hz, doubl
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

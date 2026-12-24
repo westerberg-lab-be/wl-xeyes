@@ -9,7 +9,7 @@
 
 **Words.** *P1* and *P4* are two reflections of a lamp in the eye: P1 from the front of the cornea, P4 from the back of the lens. P1 − P4 is the precise gaze signal. Pupil − P1 is the coarse one. The *lamp* is the one infrared light, below the screen. *Sync box* is wl-sync's.
 
-**Sources, short names.** *Notes* = the PI's rounds 1-15, now [decisions.md](../../decisions.md). The four studies: *[Cameras](../../research/2026-12-12-cameras.md)*, *[Diligence](../../research/2026-12-12-camera-diligence.md)*, *[Search 2](../../research/2026-12-12-camera-search-2.md)*, *[Motors](../../research/2026-12-12-motors.md)*. *Calibration* = wl-xcon's approved calibration-block design. *S0*, *S5*, *spike* = wl-xcon's documents of those names. *Ressmeyer 2026* = [doi](https://doi.org/10.1016/j.jneumeth.2026.110693), the published monkey tracker. *Wu 2023* = [doi](https://doi.org/10.1167/jov.23.5.4). *ICNIRP 2013* = [light limits](https://www.icnirp.org/cms/upload/publications/ICNIRPVisible_Infrared2013.pdf).
+**Sources, short names.** *Notes* = the PI's rounds 1-15, now [decisions.md](../../decisions.md). The four studies: *[Cameras](../../research/2026-12-12-cameras.md)*, *[Diligence](../../research/2026-12-12-camera-diligence.md)*, *[Search 2](../../research/2026-12-12-camera-search-2.md)*, *[Motors](../../research/2026-12-12-motors.md)*. *Calibration* = wl-xcon's approved calibration-block design. *S0*, *S5*, *spike* = wl-xcon's documents of those names. *Ressmeyer 2026* = [doi](https://doi.org/10.1016/j.jneumeth.2026.110693), the published monkey tracker. *Wu 2023* = [doi](https://doi.org/10.1167/jov.23.5.4). *Levenberg 1944* = [doi](https://doi.org/10.1090/qam/10666), *Marquardt 1963* = [doi](https://doi.org/10.1137/0111030): damped least squares. *ICNIRP 2013* = [light limits](https://www.icnirp.org/cms/upload/publications/ICNIRPVisible_Infrared2013.pdf).
 
 ## 1. What it is, and what success looks like
 
@@ -50,7 +50,12 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 ## 3. Hardware
 
-### 3.1 The camera: open (the only camera-specific section)
+### 3.1 The camera (the only camera-specific section)
+
+> **The camera is chosen (PI, 2026-12-19): two Teledyne Blackfly S BFS-U3-04S2M-CS at 500/s,** each on fiber through one Newnex FireNEX-5000H+ (its
+> booth unit on 12 to 24 V, the camera on 12 V at its GPIO plug), each on its own USB controller in the tracker's PC. There is no faster pair, no card for one, and no 29 January
+> date; the Blackflys are ordered by 12 February. **Read what follows, and every "example camera" and 1000/s figure in this document, as the survey that led there.** Still open: the lens's
+> sharpness at 43 cm. Full size at 500/s needs the camera's 8-bit converter ([Teledyne's page](https://softwareservices.flir.com/BFS-U3-04S2/latest/Model/spec.html), read 2026-12-19).
 
 **No camera is chosen (PI, round 15).** This section holds what any camera must do, the candidates, and how the choice gets made. A choice changes only this section, its file `cameras/<model>.toml`, one camera back end, and §3.6's camera table. Nothing else in the software may hold a camera's numbers.
 
@@ -210,6 +215,10 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 | **Full** | 14.3 TB | **71 TB** | 36 h: **does not finish overnight** | **3.6 h: finishes** |
 | **Condensed** | about 3.2 TB | **about 16 TB** | about 8 h: finishes | under 1 h |
 
+- **For the cameras chosen, a Blackfly pair at 500/s (PI, 2026-12-19), plan on about 0.37 TB an hour, 7.5 TB a week for each rig** (720 × 540 at 8 bits, both eyes; 4 hours a
+  day, 5 days a week; ARITHMETIC, before compression). In it: 4 minutes in full a session, the blinks reckoned below, the images kept as a check
+  whatever the tracker sees (2 s a minute, 1 in 50), and the measurements. The table above is for 1000/s and leaves the check images out. The hours are assumed, and an
+  animal that loses the signal more often costs more: full video is 1.4 TB an hour.
 - A night is 14 h; links at 0.11 and 1.1 GB/s (ASSUMED). At 10 gigabit the rest must keep up too: compressing, the NAS writing, and reading back to check, each at 0.28 GB/s or more. At 1 gigabit, compression would have to shrink full video 2.6 times.
 - **What compression saves is unknown until real images are tested.** It depends on noise: if the noise is 2 brightness steps, nothing lossless can do better than about 2.6 times; at 4 steps, 2 times (ARITHMETIC).
 - Condensed assumes 10 blinks a minute, 0.25 s each with 0.5 s kept on both sides. Primates average about 7, with a wide spread ([Tada 2013](https://pmc.ncbi.nlm.nih.gov/articles/PMC3669291), search text). Lost stretches come on top. Measurements and patches add 0.2 TB a week.
@@ -256,11 +265,12 @@ Per eye: one receive thread and one finder thread, each on a reserved core at re
 ### 4.3 The finder
 
 Written from papers: Ressmeyer 2026 (stages), Wu 2023 (spot fitting), general literature. Steps for each image:
-1. Shrink 4×; find the dark pupil near where it last was; if absent, search the whole image.
+1. Shrink 4×; find the dark pupil within 1 mm of where it last was, if the image before showed it and P1; if that gives no pupil with a saturated P1 patch beside it, try the six best dark places of the whole image in turn, each clear of those before it, and take the first such pupil, else the first pupil, else none (XY-091). A dark corner, a band or a pupil-sized shadow is then passed over.
 2. At full size, find the pupil's edge along rays; drop rays crossed by a lid or a reflection; fit an ellipse.
-3. **P1:** the brightest small spot of the right width and roundness, within reach of the pupil and of where it last was. With one lamp there is no second P1 to check it against, so a glint on a lid or tear that passes these tests is the main way to be fooled (§12).
-4. **P4:** predict its place from P1 and the pupil's center, using a small per-animal model learned in setup. Look only within 0.3 mm of it.
-5. **Fit** a round two-dimensional bell shape plus a tilted background to each spot (7 × 7 pixels for P4 at the example camera's 30 µm; saturated pixels left out for P1), with a fixed number of steps. Give position, height, width and misfit.
+3. **P1:** the brightest small spot of the right width and roundness, within reach of the pupil and of where it last was. With one lamp there is no second P1 to check it against, so a glint on a lid or tear that passes these tests is the main way to be fooled (§12). P1 is told by its patch of full pixels. **Where no such patch is within reach**, a small round spot brighter than the eye's own light by its contrast is P1 only if it is at least half as bright as P1 was when last believed, or P4 has dimmed with it as when the lamp is turned down, and has a good, dimmer P4 of its own where one should be or lies within 0.12 mm of where P1 was in the image just before, from the pupil's center: so neither P4 nor a dim reflection near its place is taken for a hidden P1 that was seen before. P1 also lies within 0.05 mm of the middle of its full pixels: a patch where it does not, as when two reflections share it, still counts as a spot that could be P1, and if it is the one chosen there is no P1. Nor is there with more than eight patches of full pixels, those on a lid counted (XY-134). The console says when a tenth of the images have such a P1, before it is lost. **Two spots that could each be P1** are told apart by which has a good P4 where P4 should be (8 noises or more, and well fitted); else, unless both have the same P4, by which is clearly where P1 was in the image just before, if that one was believed. **Else there is no signal, for as long as both are there: no guess between two** (the PI, 2026-12-23). A wrong spot with full pixels that is the only one seen is taken, and its place followed (XY-123). The console says so and what to do. A second spot within about 0.5 mm of P1 has P1's P4 in its search too, so with P4 in view there is no signal beside it.
+4. **P4:** predict its place from P1 and the pupil's center, using a small per-animal model learned in setup. Look only within 0.3 mm of it, and not on the upper lid nor within 0.10 mm below its edge: a lid is brighter than P4 (XY-110).
+5. **Fit** a round two-dimensional bell shape plus a tilted background to each spot (7 × 7 pixels for P4 at the example camera's 30 µm; saturated pixels left out for P1), with a fixed number of steps. Give position, height, width and misfit. P1 is also fitted as the lamp's square die, blurred by a bell, by at most 20 damped steps (Levenberg 1944, Marquardt 1963), and the better fit of the two gives its place (its height is always the bell's, which the lamp's warning compares): a round bell places a sharp, full square 0.1 to 1.1 arcmin off (XY-037).
+6. **An eye that turns during the exposure** draws P1 and P4 out into streaks. Where nothing at rest fits P1 well, it is fitted as its shape at rest spread evenly along a short straight line, and P4 along the same line; both are then placed where the eye was at the exposure's middle. P4 must be 2.1 to 3.5 times as long as P1 (2.6 by Wu 2023's movements), or it is not taken. A P1 that did not move by at least half its length since the image before is no streak: two reflections side by side at rest are as long, and are refused. With more than two spots in one image that would need such a fit, no P1 is given: each takes long. The widths' limits (§4.4) are of the spot at rest, the streak taken out. The files have no mark that says "moving" (XY-044).
 
 The patch size and the limits in §4.4 come from the spike's synthetic eyes (§7.3-7.4: 6, 9 and 20-28 pixels of 16 µm) and are re-set on the bench.
 
@@ -271,8 +281,9 @@ The patch size and the limits in §4.4 come from the spike's synthetic eyes (§7
 
 Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late, not believable, no image**. Losing one eye never loses the other.
 - **Blink:** the image says so: lid opening shrinks, or the pupil is covered from above, within a few images. Not "P4 is gone". Live, the mark starts at the first sign; it cannot know the 50 ms before. The file adds exact marks 50 ms before and 80 ms after (wl-xpreproc's rule).
-- **P4 lost:** too dim, too wide, poorly fitted, too near the pupil's edge (start: 0.15 mm) or within 0.4 mm of P1. Distances are in mm at the eye, so they hold for both cameras.
-- **Not believable:** P1 − P4 moving faster than an eye can (start: 0.12 mm/ms, about 1000°/s, ARITHMETIC). wl-xeyes has no map, so wl-xcon adds the test in degrees: off the screen by more than 2°. Both are wl-xpreproc's placeholder limits.
+- **A lid that rests over part of the pupil** keeps the fine signal while P1 and P4 are clearly seen (PI, 2026-12-21; XY-020; welfare item 3). *Clearly* is: both pass every limit they always have; and for 10 ms (the wait that ends a blink), counted anew when the blink begins, the lid has not fallen as a blink's does, has been above the pupil's middle, and has been 0.15 mm (P4's margin at the pupil's edge) or more above P4, even if it were to fall as far again as in the last 10 ms. The coarse signal, whose pupil the lid hides, is then *pupil lost*. Otherwise both stay *blink*. So a lid coming down slowly can leave fine good until it nears P4, and a lid going up can bring it back before the eye is all open.
+- **P4 lost:** too dim, too wide, narrower than any P4 can be (a hot pixel or a speck of noise; start: 0.015 mm, XY-090), longer one way than the other by more than noise makes it (two peaks fitted as one put P4 between them; start: 0.016 mm, which is two like peaks 0.032 mm apart; a P4 that moved half its length since the image before is a streak, and kept), poorly fitted, too near the pupil's edge (start: 0.15 mm) or within 0.4 mm of P1. Distances are in mm at the eye, so they hold for both cameras.
+- **Not believable:** P1 − P4 moving faster than an eye can (start: 0.12 mm/ms, about 1000°/s, ARITHMETIC). After 10 ms or more without a good value almost any place could have been reached, so the first one waits for the next image to agree with it: one image more of an ordinary blink or loss. The next must come less than 10 ms later, so while images keep coming 10 ms or more apart there is no signal: "Give no eye position" (the PI, 2026-12-24), because such gaps mean that something is wrong with the rig. wl-xeyes has no map, so wl-xcon adds the test in degrees: off the screen by more than 2°. Both are wl-xpreproc's placeholder limits.
 - A refused position is never sent as a position. The file keeps it, marked.
 
 ### 4.5 Coarse signal, saccades, settings
@@ -423,4 +434,4 @@ Building all of it: about 13-16 weeks (ESTIMATE: the spike's 7-10 weeks plus the
 
 ## 13. Questions for the PI
 
-None open. The camera waits for the makers' answers (§3.1). Two dates to keep: **29 January 2027** to order a fast pair, **12 February** to order the Blackfly pair as the 500/s fallback.
+None open. The camera is chosen (§3.1). One date to keep: **12 February 2027**, to order the Blackfly pair.

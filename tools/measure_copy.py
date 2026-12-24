@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""How fast `xeyes-copy` takes a session's video to another place, and the record of it.
+"""How fast `xgaze-copy` takes a session's video to another place, and the record of it.
 
     python tools/measure_copy.py --machine dev-mac --here FOLDER --there FOLDER [--seconds 4]
 
@@ -28,14 +28,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--there", type=Path, required=True)
     parser.add_argument("--what", default="another folder of the same drive", help="what --there is, for the record: never an address or a name")
     parser.add_argument("--seconds", type=int, default=4)
-    parser.add_argument("--threads", type=int, default=0, help="0: as many as xeyes-copy takes by itself")
+    parser.add_argument("--threads", type=int, default=0, help="0: as many as xgaze-copy takes by itself")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     args = parser.parse_args(argv)
     cable._build()
     for folder in (args.here, args.there):
         if folder.exists():
             raise SystemExit(f"{folder} is there already: give a new folder, for it is removed at the end")
-    copy = cable._program("xeyes-copy")
+    copy = cable._program("xgaze-copy")
     before = os.getloadavg()[0]
     try:
         measure_write.write(args.seconds, args.here / "one" / "xeyes", args.here / "storage", 2, whole=True)
@@ -65,7 +65,7 @@ them.** It shows that the tool works.
 | Both, one after the other | {recorded / (copying + checking):.2f} GB/s | |
 | Size there | {stored / recorded:.1%} of the recording, {recorded / stored:.2f} times smaller | |
 
-- **What:** `xeyes-copy` on {recorded:.1f} GB from {args.seconds} s of two simulated eyes, to {args.what}. The copy was read back with the PC's memory of
+- **What:** `xgaze-copy` on {recorded:.1f} GB from {args.seconds} s of two simulated eyes, to {args.what}. The copy was read back with the PC's memory of
   it let go first. {"As many threads as it takes by itself" if not args.threads else f"{args.threads} threads"}.
 - **In its own words:** {said}.
 - The pictures are simulated, with noise like the design's. **Real ones may pack better or worse**, and size and speed with them.

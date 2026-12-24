@@ -1,4 +1,4 @@
-"""Suggested settings on ten simulated eyes, through `xeyes-find --suggest`: the same C++ as the console's `suggest`.
+"""Suggested settings on ten simulated eyes, through `xgaze-find --suggest`: the same C++ as the console's `suggest`.
 
 Each eye has its own pupil, its own P4 (where it lies, how bright it is) and its own looks, and starts with the settings
 every new animal starts with. What is suggested from five seconds of it is then tried on images it has not seen.
@@ -15,9 +15,9 @@ import numpy as np
 import pytest
 from pictures import both, camera, look, program
 
-from wl_xeyes import finder, simeyes, validity
-from wl_xeyes.live import Mark
-from wl_xeyes.simeyes import Eye, State
+from wl_xgaze import finder, simeyes, validity
+from wl_xgaze.live import Mark
+from wl_xgaze.simeyes import Eye, State
 
 CAMERA = camera(440, 400)
 PER_SECOND = 25  # what the program looks at, of 500 or 1000 that come
@@ -75,7 +75,7 @@ def images(number: int, count: int, seed: int, shut: int = 0) -> list[np.ndarray
 def suggest(pictures: list[np.ndarray], folder) -> tuple[finder.Settings, validity.Limits, str]:
     high, wide = pictures[0].shape
     run = subprocess.run(
-        [program("xeyes-find"), "--width", str(wide), "--height", str(high), "--um-per-px", repr(CAMERA.um_per_px),
+        [program("xgaze-find"), "--width", str(wide), "--height", str(high), "--um-per-px", repr(CAMERA.um_per_px),
          "--rate-hz", str(PER_SECOND), "--suggest"],
         input=b"".join(p.tobytes() for p in pictures), capture_output=True, check=True)
     text = run.stdout.decode()

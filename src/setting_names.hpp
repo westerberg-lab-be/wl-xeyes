@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "xeyes/finder.hpp"
-#include "xeyes/validity.hpp"
+#include "xgaze/finder.hpp"
+#include "xgaze/validity.hpp"
 
 /// The names a settings file uses for what is in `Settings` and `Limits`: the fields' own.
-namespace xeyes {
+namespace xgaze {
 
 /// One number: reads it when given nothing, and writes it when given one.
 using Number = std::function<double(const double*)>;
@@ -45,6 +45,8 @@ inline std::map<std::string, std::vector<Number>> setting_names(Settings& s, Lim
       {"edge_part", {number_in(s.edge_part)}},
       {"p4_min_snr", {number_in(l.p4_min_snr)}},
       {"p4_widest_mm", {number_in(l.p4_widest_mm)}},
+      {"p4_narrowest_mm", {number_in(l.p4_narrowest_mm)}},
+      {"p4_longest_mm", {number_in(l.p4_longest_mm)}},
       {"p4_worst_misfit", {number_in(l.p4_worst_misfit)}},
       {"p4_edge_mm", {number_in(l.p4_edge_mm)}},
       {"p4_from_p1_mm", {number_in(l.p4_from_p1_mm)}},
@@ -61,4 +63,4 @@ inline std::map<std::string, std::vector<Number>> setting_names(Settings& s, Lim
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

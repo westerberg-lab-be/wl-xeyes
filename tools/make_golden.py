@@ -16,8 +16,8 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from wl_xeyes import live
-from wl_xeyes.live import Barcode, EyeSample, Flag, Mark, Message, SaidBy, Sample, Tracker
+from wl_xgaze import live
+from wl_xgaze.live import Barcode, EyeSample, Flag, Mark, Message, SaidBy, Sample, Tracker
 
 GOLDEN = Path(__file__).resolve().parent.parent / "tests" / "golden" / "live-v1"
 NAN = math.nan
@@ -47,7 +47,7 @@ NEWEST = Sample(
     left=LEFT, right=RIGHT,
 )
 ONE = Message(
-    tracker=Tracker.WL_XEYES, version=(0, 1, 2), setup=3, settings=41, run=0x1A2B3C4D, rate_hz=1000,
+    tracker=Tracker.WL_XGAZE, version=(0, 1, 2), setup=3, settings=41, run=0x1A2B3C4D, rate_hz=1000,
     um_per_px=(30.0, 30.5), optical_setup=0, sent_ns=987_656_789_012, samples=(NEWEST,),
 )
 

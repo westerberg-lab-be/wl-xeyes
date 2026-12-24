@@ -11,8 +11,8 @@
 
 #include "control_shape.hpp"
 
-/// Where a console connects, the same for `xeyes-track` and for `xeyes-run` in front of it.
-namespace xeyes {
+/// Where a console connects, the same for `xgaze-track` and for `xgaze-run` in front of it.
+namespace xgaze {
 
 class ConsoleSocket {
  public:
@@ -69,4 +69,4 @@ class ConsoleSocket {
   std::string bound_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

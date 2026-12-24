@@ -1,4 +1,4 @@
-"""wl-xcon's simulated sessions through pictures, finder, program and cable (`wl_xeyes/xconsim.py`).
+"""wl-xcon's simulated sessions through pictures, finder, program and cable (`wl_xgaze/xconsim.py`).
 
 They need the program, built, and a checkout of wl-xcon (`conftest.py`); on CI both are there."""
 
@@ -13,8 +13,8 @@ import numpy as np
 import pytest
 from pictures import ROOT, program
 
-from wl_xeyes.bridge import REASON
-from wl_xeyes.live import Mark
+from wl_xgaze.bridge import REASON
+from wl_xgaze.live import Mark
 
 try_session = runpy.run_path(str(ROOT / "tools" / "try_session.py"))
 ANIMAL = try_session["ANIMAL"]
@@ -25,7 +25,7 @@ BEST = {"accuracy": 1.0, "rt_median_s": 0.2, "early_rate": 0.0}
 
 @pytest.fixture(scope="module")
 def sim(xcon):
-    return importlib.import_module("wl_xeyes.xconsim")
+    return importlib.import_module("wl_xgaze.xconsim")
 
 
 @pytest.fixture(scope="module")
@@ -42,16 +42,25 @@ def search(xcon):
 @pytest.fixture(scope="module")
 def seen(sim):
     """An imaged eye and its map, for what needs no session."""
-    with sim.ImagedEye(CAMERA, 3, program=program("xeyes-track"), **BEST) as eye:
+    with sim.ImagedEye(CAMERA, 3, program=program("xgaze-track"), **BEST) as eye:
         mapping = sim.calibrate(eye)
         yield eye, mapping
+
+
+def look(eye, x: float, y: float) -> None:
+    """Look there. A rest of a second goes by in which no picture comes, and so no signal: a loss of 10 ms or more. The first value after it waits
+    for the next to agree (weakness A8; the PI, 2026-12-23), wherever the eye looks. That one picture, and no other, gives wl-xcon no sample."""
+    eye.look_at(x, y)
+    assert eye.poll(0.0) is None
+    for side in (eye.newest.left, eye.newest.right):
+        assert side.fine_mark is side.coarse_mark is Mark.NOT_BELIEVABLE
 
 
 def test_looking_right_and_up_reads_right_and_up(seen):
     eye, mapping = seen
     raw = {}
     for dot in ((0.0, 0.0), (5.0, 3.0)):
-        eye.look_at(*dot)
+        look(eye, *dot)
         samples = [eye.poll(0.0) for _ in range(10)]
         for side in ("left", "right"):
             raw[side, dot] = np.mean([getattr(s, side).dpi() for s in samples], axis=0)
@@ -86,7 +95,7 @@ def test_calibrating_leaves_the_animal_as_it_was(sim, simeye, seen):
 def test_one_eye_lost(xcon, seen, out, mark):
     """Today's wl-xcon then has no sample; the one with its calibration block keeps the other eye."""
     eye, mapping = seen
-    eye.look_at(5.0, 3.0)
+    look(eye, 5.0, 3.0)
     for lost, other in (("left", "right"), ("right", "left")):
         eye.change = None
         assert eye.poll(0.0) is not None
@@ -94,6 +103,9 @@ def test_one_eye_lost(xcon, seen, out, mark):
         samples = [eye.poll(0.0) for _ in range(5)]
         eye.change = None
         assert getattr(eye.newest, lost).fine_mark is mark and getattr(eye.newest, other).fine_mark is Mark.GOOD
+        # Lost for 20 ms, the eye that is back waits one image too (weakness A8), and the other eye does not.
+        eye.poll(0.0)
+        assert getattr(eye.newest, lost).fine_mark is Mark.NOT_BELIEVABLE and getattr(eye.newest, other).fine_mark is Mark.GOOD
         if not hasattr(importlib.import_module("wl_xcon.eye"), "lost"):
             assert samples == [None] * 5
             continue
@@ -101,8 +113,6 @@ def test_one_eye_lost(xcon, seen, out, mark):
             assert (getattr(sample, lost).valid, getattr(sample, lost).why) == (False, REASON[mark])
             x, y = mapping.degrees(other, getattr(sample, other).dpi())
             assert math.hypot(x - 5, y - 3) < 0.1
-        for _ in range(60):  # the validity rules take a moment to believe an eye that was shut
-            eye.poll(0.0)
 
 
 @pytest.mark.parametrize("patient", [False, True])
@@ -127,7 +137,7 @@ def test_a_blink_in_a_fixation_is_lost_signal_not_a_jump(sim, search, patient):
         return replace(state, lid_upper_mm=float(np.interp(ms, [0, 60, 98, 218], [3.6, -2.5, -2.5, 3.6])))
 
     played = sim.Played()
-    with sim.ImagedEye(CAMERA, 5, program=program("xeyes-track"), **BEST) as eye:
+    with sim.ImagedEye(CAMERA, 5, program=program("xgaze-track"), **BEST) as eye:
         mapping = sim.calibrate(eye)
         eye.change = change
         with sim.through(mapping):
@@ -146,7 +156,7 @@ def test_a_whole_session_through_images(sim, simeye, search, trials):
     """The same animal twice: where it looks as wl-xcon's own simulation states it, and as our tracker measures it."""
     trial, values = search
     own = sim.play(simeye.Eye(seed=7, **ANIMAL), trial, values, trials)
-    with sim.ImagedEye(CAMERA, 7, program=program("xeyes-track"), **ANIMAL) as eye:
+    with sim.ImagedEye(CAMERA, 7, program=program("xgaze-track"), **ANIMAL) as eye:
         mapping = sim.calibrate(eye)
         with sim.through(mapping):
             seen = sim.play(eye, trial, values, trials)

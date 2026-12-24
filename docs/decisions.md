@@ -16,7 +16,7 @@ A new decision is added here in the commit that acts on it, with its date.
 | Its own Linux PC, with a direct cable to the task PC | 1 |
 | Head-fixed macaques and people. People get a separate rig: own mount and chin rest, same software, same parts where possible | 2, 5 |
 | wl-xeyes does everything for the eye, its cameras included. The behavior-camera package keeps the behavior cameras only and is renamed wl-xcamacq | 7 |
-| Name: wl-xeyes | 6 |
+| Name: wl-xgaze, since 2026-12-23. It was wl-xeyes (round 6), as in the rounds below and the dated documents. What a session's files say (the folder `xeyes`, the formats `xeyes-…`, `system: xeyes`) becomes `xgaze` with version 2 of the files, before the first real session; version 1 stays frozen as it is | 6; 2026-12-23 |
 | Open code, documented and validated well enough to publish | 6 |
 | Built in parallel with the lab's other work. On a real animal, training at least, in spring 2027 | 7, 10 |
 
@@ -34,6 +34,16 @@ A new decision is added here in the commit that acts on it, with its date.
 | One eye alone is an option, for true alignment. Normal days use both eyes | 6 |
 | A voltage copy: "yes, if it is not a lot of work. but it is low priority" | 5 |
 
+## When a sample is good (welfare item 3, and item 2's warning)
+| Decision | Date |
+|---|---|
+| **Approved as built:** the fine signal is kept under an upper lid at rest while P1 and P4 are clearly seen; a lid that falls fast, covers the pupil's middle or is within 0.15 mm of P4 is still a blink (the blink wait and XY-110) | 2026-12-23 |
+| **Approved as built:** samples in fast eye movements count (A1); a P1 without full pixels is used if it is where P1 just was or has its own P4 (A2); a P4 of two peaks is refused (A7); after a blink or a loss of 10 ms one more image must agree (A8). Asked with its risk named: a wrong spot taken for a hidden P1 (XY-123) | 2026-12-23 |
+| **No signal with two spots that could both be P1 (A3):** "confirm, note for later as a potential place to improve/adjust" (XY-135) | 2026-12-23 |
+| **While images keep coming 10 ms or more apart, no signal is given:** "Give no eye position". Asked because A8 had been told as one image more for every loss, and that holds only if the next image comes less than 10 ms later. Such gaps mean that something is wrong with the rig. The program stays as it was approved | 2026-12-24 |
+
+These were tried on simulated eyes only. An animal's first hour of video is still to be checked (XY-008).
+
 ## Light, lamp and positions
 | Decision | Round |
 |---|---|
@@ -49,6 +59,8 @@ A new decision is added here in the commit that acts on it, with its date.
 ## Cameras
 | Decision | Round |
 |---|---|
+| **The eye cameras are a Teledyne Blackfly S pair, BFS-U3-04S2M-CS, at 500 images a second** (2026-12-19). A 1000/s pair's cost and fans ruled it out. Not ordered. *Replaces "i dont want to commit yet" (15) and the fast pair with a Blackfly pair beside it (12)* | 2026-12-19 |
+| Each camera leaves the booth on fiber, through one Newnex FireNEX-5000H+: "Newnex extender". Its booth unit runs on 12 to 24 V, the camera on 12 V at its GPIO plug | 2026-12-19 |
 | **No camera is chosen:** "cameras, i dont want to commit yet." *Replaces "Buy two now" (12) and "baumer is our standard at the moment" (13)* | 15 |
 | A Blackfly pair beside the fast one, as the live backup and for the same-video comparison. wl-xeyes must read Blackfly video too. Not ordered | 12 |
 | The PI buys. Agents never order | 12 |

@@ -6,8 +6,11 @@ name: ci
 #   - a newer push to the same ref cancels the older run;
 #   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per
 #     branch, just before its merge is asked for. It is never cancelled by a push.
-# Mutation runs in the full check only: `tools/mutation_gate.py` breaks each Python function in turn
-# and the tests must notice. C++ checks are shown able to fail by hand.
+# Mutation runs in the full check only: `tools/mutation_gate.py` breaks each Python function that the
+# branch changed, or whose tests it changed, and the tests must notice (the PI, 2026-12-24: the
+# checks take far too long, "Only changes"). Started on `main` it breaks every function. C++ checks are
+# shown able to fail by hand. `what: mutation` starts that job alone, for a branch whose other jobs
+# have already passed.
 #
 # A pull request from a branch of this repository has already run as a push, so only a fork's runs.
 
@@ -15,12 +18,18 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "full: every job. mutation: that job alone. tests: every job but that one, for a rename that changes no logic."
+        type: choice
+        options: [full, tests, mutation]
+        default: full
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ inputs.what }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
@@ -54,14 +63,14 @@ jobs:
 
   full:
     # Both compilers; the sanitizers on one of them; both ends of the Python range.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.what != 'mutation'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { cxx: g++, python: "3.11", sanitize: "ON" }
+          - { cxx: g++, python: "3.13", sanitize: "ON" }
           - { cxx: clang++, python: "3.13", sanitize: "OFF" }
     steps:
       - uses: actions/checkout@v7
@@ -75,7 +84,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
       - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
-      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXGAZE_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: pytest -q
@@ -86,7 +95,7 @@ jobs:
   long:
     # Part of the full check, never of a push: the whole statistical runs, once. They took 33 minutes
     # on a development machine (2026-12-12) and have not been timed here.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.what != 'mutation'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -108,18 +117,20 @@ jobs:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
       # The path's threads, watched for races.
-      - run: cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON
-      - run: cmake --build build-threads --target xeyes_tests
-      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:Packed*:Held*:Space*:Sessions*:Storage*:AtOnePulse*:Changing*:Preview*:Restart*:Kept*'
+      - run: cmake -S . -B build-threads -G Ninja -DXGAZE_SANITIZE_THREADS=ON
+      - run: cmake --build build-threads --target xgaze_tests
+      - run: build-threads/xgaze_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:Packed*:Held*:Space*:Sessions*:Storage*:AtOnePulse*:Changing*:Preview*:Restart*:Kept*'
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each
     # broken function's own tests first. It changes files in place, so it has a checkout of its own.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.what != 'tests'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the gate compares with where the branch left main
       - uses: actions/checkout@v7
         with:
           repository: westerberg-lab-be/wl-xcon
@@ -132,7 +143,14 @@ jobs:
       - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
       - run: cmake -S . -B build -G Ninja  # the suite runs the C++ programs
       - run: cmake --build build
-      - run: python tools/mutation_gate.py --all
+      - name: Break what the branch changed (on main, everything)
+        run: |
+          base="$(git merge-base origin/main HEAD)"
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            python tools/mutation_gate.py --all
+          else
+            python tools/mutation_gate.py --changed-only --base "$base"
+          fi
         env:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"

@@ -11,14 +11,14 @@
 #include <string>
 #include <thread>
 
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
 /// Who is at a recording now. **A lock that the system holds for a program, and lets go when the program is gone,
 /// however it went**: a killed recorder leaves none behind, which no word in a file could promise.
 ///
 /// A recorder shares the lock of its recording's storage folder, and of the storage root, from before the recording's
 /// first file until after its last. Whoever copies a recording has its folder's lock alone.
-namespace xeyes {
+namespace xgaze {
 
 enum class Held { nobody, recorder, copier };
 
@@ -57,4 +57,4 @@ inline Descriptor held_by_recorder(const std::filesystem::path& folder) {
   return Descriptor(out.release());
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

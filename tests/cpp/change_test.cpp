@@ -1,6 +1,7 @@
 // Settings and recordings that change while images come: at one pulse, for both eyes, the samples and the files alike.
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,9 +11,9 @@
 #include "hand_rig.hpp"
 #include "plain_eye.hpp"
 #include "rows.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Mark;
@@ -202,32 +203,39 @@ TEST_F(Changing, the_rows_carry_the_number_from_the_same_pulse) {
   EXPECT_EQ(numbers, (std::vector<std::uint32_t>{0, 0, 4, 4}));
 }
 
-/// Free running, with the two eyes as far apart as their threads bring them: the message's number and the marks agree.
+/// Free running, with the two eyes as far apart as their threads bring them: the message's number and the marks agree. It goes on until
+/// enough was seen of both settings, however slow the machine: on a slow one most images are passed over, and most of those with a P4
+/// come 10 ms or more after the last, so that they wait for the next to agree. One that waits has a P4 as a good one has, and so tells
+/// its settings as well.
 TEST(ChangingFast, no_sample_is_measured_with_one_and_says_the_other) {
   SocketPair cable;
   const std::vector<Picture> pictures{eye()};
-  const auto camera = [&] { return std::make_unique<SimCamera>(at_rate(500), pictures, 500, Faults{.die_at = 600}); };
+  const auto camera = [&] { return std::make_unique<SimCamera>(at_rate(500), pictures, 500); };
   Tracker tracker({camera(), {}, {}}, {camera(), {}, {}}, std::make_unique<Sender>(cable.give(), live::Message{}), kRun, {});
   tracker.start();
   std::uint32_t changes = 0;
-  std::size_t seen = 0, wrong = 0;
-  while (!tracker.wait(1ms)) {
+  std::size_t with_p4 = 0, without = 0, wrong = 0;
+  const auto enough = [&] { return with_p4 > 100 && without > 100 && changes > 10; };
+  const auto limit = std::chrono::steady_clock::now() + 120s;  // to end a test that has gone wrong, and no claim about speed
+  while (!enough() && std::chrono::steady_clock::now() < limit && !tracker.wait(1ms)) {
     Tracker::Change to = blind(changes + 1);
     if (changes % 2 == 1) to.judge = {};  // odd numbers are blind
     if (tracker.change(to)) ++changes;
     while (const auto message = cable.take(0)) {
       const live::Sample& s = message->samples[0];
       for (const live::EyeSample* one : {&s.left, &s.right}) {
-        if (one->fine_mark != Mark::good && one->fine_mark != Mark::p4_lost) continue;
-        ++seen;
-        wrong += (one->fine_mark == Mark::good) != (message->settings % 2 == 0);
+        const bool lost = one->fine_mark == Mark::p4_lost;
+        if (!lost && one->fine_mark != Mark::good && one->fine_mark != Mark::not_believable) continue;
+        ++(lost ? without : with_p4);
+        wrong += lost != (message->settings % 2 == 1);
       }
     }
   }
+  tracker.stop();
+  EXPECT_TRUE(tracker.wait(30s));
   EXPECT_EQ(wrong, 0U);
-  EXPECT_GT(seen, 200U);
-  EXPECT_GT(changes, 10U);
+  EXPECT_TRUE(enough()) << with_p4 << " with P4, " << without << " without, " << changes << " changes";
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

@@ -13,10 +13,10 @@
 #include "feed.hpp"
 #include "folder.hpp"
 #include "roomy.hpp"
-#include "xeyes/lab_clock.hpp"
-#include "xeyes/record.hpp"
+#include "xgaze/lab_clock.hpp"
+#include "xgaze/record.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -218,4 +218,4 @@ TEST(LabClock, says_unknown_where_nobody_can_tell) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

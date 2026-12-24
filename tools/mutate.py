@@ -18,9 +18,9 @@ direction reports a **false pass** -- the mutation never actually ran, and a vac
 test is pronounced sound. That is the failure this exists to prevent, so it cannot
 depend on anyone remembering to clear a cache.
 
-    python3 tools/mutate.py wl_xeyes/check.py _unbounded_waits
-    python3 tools/mutate.py --all wl_xeyes/check.py
-    python3 tools/mutate.py --all --only detect,_saccade wl_xeyes/saccade.py
+    python3 tools/mutate.py wl_xgaze/check.py _unbounded_waits
+    python3 tools/mutate.py --all wl_xgaze/check.py
+    python3 tools/mutate.py --all --only detect,_saccade wl_xgaze/saccade.py
 
 `--only` narrows `--all` to the names given, in `--all`'s own order, with the same
 baseline before and restored suite after. It exists so `tools/mutation_gate.py
@@ -31,9 +31,9 @@ never run must not read as one that was.
 **The map** (`--build-map PATH`; CI-time design §4.1, approved by the PI 2026-11-21). One
 run of the whole suite under coverage.py (`tools/suite_progress/coverage.ini`), with the
 progress plugin filing each test's lines under its pytest node id, writes a JSON file:
-every test id in run order, for each function of each `wl_xeyes/*.py` the tests whose
+every test id in run order, for each function of each `wl_xgaze/*.py` the tests whose
 context reached a line of its body (`_body_lines`), and a hash of every file under
-`wl_xeyes/` and `tests/` (`tree_hash`), so a map read against another tree is refused
+`wl_xgaze/` and `tests/` (`tree_hash`), so a map read against another tree is refused
 (`load_map`). Its run is a baseline -- it must be green, and the plugin must have recorded
 its tests -- so a test that is red only under coverage refuses the map, by name.
 
@@ -64,7 +64,7 @@ map's run is the call's baseline (Q2, "In this build"): no baseline and no resto
 run here, and the map is refused unless the tree still hashes as it did when the map was
 built. The caller runs the one restored suite:
 
-    python3 tools/mutate.py --all --map .mutation-map.json wl_xeyes/check.py
+    python3 tools/mutate.py --all --map .mutation-map.json wl_xgaze/check.py
     python3 tools/mutate.py --restored
 
 How much this saves is an estimate; the closing tally prints each kind's count and
@@ -108,7 +108,7 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 #: The package the map covers, every `*.py` directly in it (Call 8 of the CI-time plan).
-PACKAGE_DIR = "wl_xeyes"
+PACKAGE_DIR = "wl_xgaze"
 
 #: Written before a file is mutated and removed after it is restored. A `finally`
 #: cannot survive SIGKILL, and a timeout kills -- which once left a neutered
@@ -242,7 +242,7 @@ SELECT_ENV = "WLX_SUITE_SELECT"
 #: The map's coverage configuration (CI-time design §4.1).
 COVERAGE_RC = PROGRESS_PLUGIN_DIR / "coverage.ini"
 #: What the map's hash covers (`tree_hash`): what a test can import or read.
-MAP_DIRS = ("wl_xeyes", "tests")
+MAP_DIRS = ("wl_xgaze", "tests")
 
 #: `-rfE` makes pytest end with one line per failed or errored test. **Keeping only
 #: the last line is how the 2026-09-25 nightly went red on a flaky test without once
@@ -1310,7 +1310,7 @@ class SuiteMap(NamedTuple):
     """Which tests reach each function, from one green run under coverage.
 
     `tests` is every test the run started, in its order; `functions` maps a module's
-    path (`"wl_xeyes/x.py"`) and a function's name to indices into `tests`; `unmatched`
+    path (`"wl_xgaze/x.py"`) and a function's name to indices into `tests`; `unmatched`
     counts the labels that were not a recorded node id, which select nothing. `seconds`
     and `started` are the run's, so a later call can take its baseline from the map;
     `took` is each test's own time in it, start to teardown, in `tests` order, so a

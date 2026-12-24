@@ -1,4 +1,4 @@
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
 #include <sys/stat.h>
 
@@ -21,9 +21,9 @@
 #include "record_files.hpp"
 #include "record_row.hpp"
 #include "setting_names.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -91,6 +91,8 @@ struct NoteWord {
   Eye eye = Eye::not_stated;
   std::optional<std::uint64_t> pulse;
   std::optional<std::uint32_t> number;  // of the settings
+  std::optional<std::uint64_t> count;   // of an event that stands for several
+  std::optional<std::uint32_t> start;   // the count its pulse is of (`Counting::start`), where the run is to be found from it
   std::int64_t at_ns = 0;
 };
 
@@ -262,6 +264,14 @@ class Rows {
   /// The session's length, in pulses.
   std::int64_t end() const noexcept { return started_ ? place(next()) : 0; }
   std::uint32_t run() const noexcept { return run_; }
+  /// The run of pulses of count `start`: this count's, or the one before's; none for a count the rows have not come to yet.
+  std::optional<std::uint32_t> run_of(std::uint32_t start) const noexcept {
+    if (started_ && start == start_) return run_;
+    if (previous_ && start == previous_->first) return previous_->second;
+    return std::nullopt;
+  }
+  /// Whether a count is ahead of the rows: none of its images has been told of yet.
+  bool ahead_of(std::uint32_t start) const noexcept { return !started_ || start > start_; }
   std::uint32_t restarts() const noexcept { return restarts_; }
   std::uint64_t newest() const noexcept { return started_ && next() > 0 ? next() - 1 : 0; }
 
@@ -276,6 +286,7 @@ class Rows {
       const char* const why = started_ ? "the pulse count started over" : "the recording began";
       finish();
       if (started_) ++restarts_;
+      if (started_) previous_ = {start_, run_};
       started_ = true, wrote_ = false, start_ = counting.start, run_ = counting.run, first_ = told_ = pulse;
       ahead_ = at - static_cast<std::int64_t>(pulse);
       padded_to_ = {};
@@ -364,6 +375,7 @@ class Rows {
   std::deque<Open> rows_;
   bool started_ = false, wrote_ = false, no_patches_ = false;
   std::uint32_t start_ = 0, run_ = 0, restarts_ = 0, settings_ = 0;
+  std::optional<std::pair<std::uint32_t, std::uint32_t>> previous_;  // the count before this one, and its run
   std::uint64_t first_ = 0;  // the first open row's pulse
   std::uint64_t told_ = 0;   // the first pulse of this count whose loss, if it is one, is still to be told
   std::uint64_t measured_to_ = 0;  // after the newest pulse of this count that was measured
@@ -879,7 +891,7 @@ struct Recorder::Work final : RowsTell {
     out.for_now = pulses(limits.for_now_s);
     out.last_part = pulses(limits.end_s);
     out.retry_s = limits.retry_s;
-    out.about = {{"format", "xeyes-video"}, {"version", 0}, {"recording", id}};
+    out.about = {{"format", "xeyes-video"}, {"version", 1}, {"recording", id}};
     out.lab = lab;
     out.at_thread_start = limits.at_thread_start;
     out.refuse = limits.refuse_video;
@@ -908,10 +920,10 @@ struct Recorder::Work final : RowsTell {
   void describe(const Places& places, const Setup& setup, Keep keep) {
     const LabTime now = lab(clock.now());
     const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
-    const Json program = program_of(xeyes::program());
+    const Json program = program_of(xgaze::program());
     about = {
         {"format", "xeyes-files"},
-        {"version", 0},
+        {"version", 1},
         {"recording", id},
         {"session", text_or_null(places.session_id)},
         {"animal", text_or_null(places.animal)},
@@ -970,7 +982,7 @@ struct Recorder::Work final : RowsTell {
     const BoxReport box = hardware.box ? hardware.box->report() : NoEyeBox().report();
     about["eye_box"] = {{"read", box.read}, {"maker", or_null(box.maker)}, {"model", or_null(box.model)}, {"serial", or_null(box.serial)},
                         {"firmware", or_null(box.firmware)}};
-    stored = {{"format", "xeyes-storage"}, {"version", 0},          {"recording", id},
+    stored = {{"format", "xeyes-storage"}, {"version", 1},          {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")}, {"closed", nullptr}};
@@ -987,7 +999,7 @@ struct Recorder::Work final : RowsTell {
 
   /// A word for the events or the settings, from any thread. Too long for its place, it is refused whole.
   bool hand_over(NoteWord& note, bool fits) noexcept {
-    note.at_ns = clock.now();
+    if (note.at_ns == 0) note.at_ns = clock.now();
     if (fits && !closing.load(std::memory_order_relaxed) && notes.put(note)) return true;
     ++notes_refused;
     return false;
@@ -1200,13 +1212,31 @@ struct Recorder::Work final : RowsTell {
   }
 
   bool take_notes() {
-    bool any = false;
+    bool any = let_notes_go(false);
     NoteWord note;
     while (notes.take(note)) {
       any = true;
+      if (note.start && rows.ahead_of(*note.start) && held_notes < held_back.size()) {
+        held_back[held_notes++] = note;  // a camera's thread tells of a count before its rows come: it waits for them, here
+        continue;
+      }
       take(note);
     }
-    return any;
+    return let_notes_go(false) || any;
+  }
+  /// The notes held for a count the rows have now come to, or held `kHeldNs` (a count the rows never come to: the pairing thread
+  /// numbered it otherwise, review New-3), or all of them. One let go for its age has the rows' run of that moment.
+  static constexpr std::int64_t kHeldNs = 2'000'000'000;
+  bool let_notes_go(bool all) {
+    std::size_t kept = 0;
+    const std::size_t had = held_notes;
+    const std::int64_t now = clock.now();
+    for (std::size_t k = 0; k < had; ++k) {
+      if (all || !rows.ahead_of(*held_back[k].start) || now - held_back[k].at_ns > kHeldNs) take(held_back[k]);
+      else held_back[kept++] = held_back[k];
+    }
+    held_notes = kept;
+    return kept != had;
   }
 
   void take(const NoteWord& note) {
@@ -1226,11 +1256,13 @@ struct Recorder::Work final : RowsTell {
       return;
     }
     Json line = stamp(note.at_ns, note.pulse);
+    if (note.start) line["run"] = rows.run_of(*note.start).value_or(rows.run());
     line["event"] = note.name.text();
     if (note.eye != Eye::not_stated) line["eye"] = name_of(note.eye);
     if (note.who.size > 0) line["who"] = note.who.text();
     if (note.why.size > 0) line["why"] = note.why.text();
     if (!std::isnan(note.value)) line["value"] = note.value;
+    if (note.count) line["count"] = *note.count;
     if (note.kind == NoteWord::Kind::condense) {
       if (keeper.condensed()) return;
       keeper.condense();
@@ -1363,6 +1395,7 @@ struct Recorder::Work final : RowsTell {
   /// Everything to its file, and each file closed: the storage's first, so that what it lost is still told of.
   void finish() {
     let_in();
+    let_notes_go(true);
     rows.finish();
     keeper.end(rows.end());
     storage_files->finish();
@@ -1412,6 +1445,8 @@ struct Recorder::Work final : RowsTell {
   Queue<Word, kWords> words;
   Queue<TimeExchange, kExchanges> met;
   Notes notes;
+  std::array<NoteWord, 16> held_back{};  // notes of a count ahead of the rows (`take_notes`)
+  std::size_t held_notes = 0;
   const bool deep_patches;  // u16 in patches.bin, for a camera of more than 8 bits
   Log live_bin, events, settings, exchanges, patches;
   Video left, right;
@@ -1487,7 +1522,8 @@ void Recorder::not_noted() noexcept { ++work_->unheard; }
 
 bool Recorder::event(const Note& given) noexcept {
   NoteWord note;
-  note.value = given.value, note.eye = given.eye, note.pulse = given.pulse;
+  note.value = given.value, note.eye = given.eye, note.pulse = given.pulse, note.count = given.count, note.at_ns = given.at_ns;
+  note.start = given.start;
   return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why) && note.who.set(given.who));
 }
 
@@ -1575,4 +1611,4 @@ bool Recorder::behind() const noexcept {
   return w.words.size() > kWords / 2 || w.left.crowded() || w.right.crowded() || w.live_bin.crowded() || w.patches.crowded();
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -4,8 +4,8 @@ The tracker's PC and the rig's PC each have a clock of their own. The tracker as
 over the cable the samples take, and puts every sample on the rig's clock with an error. **While a sample says its clock
 is trusted, the middle of its exposure is inside that error.** What that rests on is below, and so is when it fails.
 
-- The tracker asks; **the rig only answers**. In C++ `include/xeyes/clock.hpp`; a stand-in for the rig is
-  `wl_xeyes/timepeer.py`, until wl-xcon answers (`docs/asks/wl-xcon.md`).
+- The tracker asks; **the rig only answers**. In C++ `include/xgaze/clock.hpp`; a stand-in for the rig is
+  `wl_xgaze/timepeer.py`, until wl-xcon answers (`docs/asks/wl-xcon.md`).
 - The table and the example are read by `tests/test_timepeer.py`.
 - **Everything here was tried on simulated clocks and a simulated cable.** No two PCs have been measured.
 
@@ -99,7 +99,7 @@ error again within about a second, for the error looks no further back. So:
 
 - **On line,** use the flag as it comes.
 - **For an analysis,** do not count as promised the second before the trust ends or the run number changes. `promised` in
-  `wl_xeyes.files` is that, from the recorded files alone (`docs/contracts/xeyes-files.md`).
+  `wl_xgaze.files` is that, from the recorded files alone (`docs/contracts/xeyes-files.md`).
 
 ## Changing it
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, simeyes, simmotion
+from wl_xgaze import cameras, simeyes, simmotion
 
 CAMERA = cameras.load(Path(__file__).resolve().parent.parent / "cameras" / "example.toml")
 EYE = simeyes.Eye()

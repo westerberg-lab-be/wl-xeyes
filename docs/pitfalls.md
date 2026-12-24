@@ -20,7 +20,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   pixel of the picture at hand, so at one `p4_snr` the light differs a little from place to place.
 - **P16. The pupil moves without the eye.** Its center shifts as it changes size, about 0.6° of gaze for 1 mm in an
   average person and 1.4° in the worst of ten. *We:* coarse is marked coarse, its shift is set at the moment fine
-  goes, and holds use fine only.
+  goes, and holds use fine only. The joining reference takes the shift out once it is told the pupil's size, which wl-xcon does not do yet (XY-118).
 - **P18. An uneven iris moves the pupil's edge.** On simulated eyes the iris's own pattern, not the camera's noise,
   sets how well the pupil's center is placed: about 0.06 pixel against 0.01, and at worst 0.16. Averaging more images
   does not help, since the pattern moves with the eye. *We:* the precise signal has no pupil in it.
@@ -54,7 +54,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   sum says: 76% of the screen against 83%. *We:* both numbers are written side by side, and an animal
   gives the real one.
 - **P44. A trace whose numbers are too small looks quiet.** In pixels, and in degrees by one shared map, a program that gives 5% less for the same movement
-  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xeyes/compare.py`).
+  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xgaze/compare.py`).
 
 ## In time
 - **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time
@@ -123,7 +123,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the
-  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xeyes-copy --mark`), and the mark and the folder
+  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xgaze-copy --mark`), and the mark and the folder
   are looked at again before each removal.
 - **P36. A copy read back at once comes from this PC's memory,** whatever became of it on the way. *We:* it is synced, let go of, and then
   read. What a storage's own memory holds cannot be let go from here.
@@ -137,7 +137,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   is told since when none came.
 
 ## When something stops
-- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xeyes-run` has no camera, opens no
+- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xgaze-run` has no camera, opens no
   file, asks no drive, and writes a line only where it would not wait; the tracker has a process group of its own; what must outlive it is in memory that both share.
 - **P41. "Ended" is not "gone".** A program told to end may still hold its cameras: a drive that stands still keeps it for ever, and not even the system can end it.
   *We:* another is started only after the system has said that this one is gone, and each tracker holds a lock on its cameras' names besides.
@@ -158,8 +158,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P51. libstdc++'s `deque` allocates where libc++'s does not.** It takes a new block every few `push_back`s, and libc++ keeps a spare one: a
   count of allocations that was exact on a Mac was off on Linux, in the test's own helper and not in the code it measured. *We:* a helper that
   sits inside a counted stretch holds its things in a `list`, or in room taken before the count begins.
-- **P52. An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
-  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI runs 3.11. *We:* no backslash and no
+- **P52. (No longer applies, 2026-12-20: the lab runs Python 3.13 only, so 3.11 is gone.) An f-string that Python 3.12 takes, 3.11 refuses.** From 3.12 (PEP 701) an f-string's braces may hold a backslash or the same quote
+  as the string; before, that is a `SyntaxError` at import, so the whole module is gone, not one test. CI ran 3.11. *We:* no backslash and no
   reused quote inside braces: the value goes into a name first.
 - **P53. On GitHub's runners the clock is synchronized; on a Mac it is unknown, and in Docker's Linux on one, not synchronized.**
   The lab's time and its error are this PC's own even under a stepped test clock. A test that took an unknown error for granted passed on
@@ -209,3 +209,10 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   `Log.a_refused_write_goes_again_row_by_row_to_the_last_of_the_room`). Lines (`events.jsonl`, `settings.jsonl`) have no size of
   their own and are left as before; video already writes one image's record at a time. `test_the_disk_filling` keeps its bound
   of one write and 2 blocks.
+- **P58. A simulated late image moved its exposure with its arrival.** `tests/sessions.py` drew a late image with its camera's time half a period
+  later too, since a paced file camera times arrivals by camera time, and the golden sessions carried it: a camera clock that stepped 1.5 and then
+  0.5 periods. wl-xpreproc set the tolerances of its reader on those steps (its question (b), 2026-12-21), and once the tracker placed images by
+  their camera's clock, each such step was a `trigger_unsure`. A triggered camera's exposure begins at the trigger whatever the image does after.
+  *We:* `tests/sessions.draw` keeps every late image's exposure on its trigger, and a paced file camera takes its turns by the arrivals the
+  file records (by camera time only where it records none), so a late image is late in arrival alone, played either way (2026-12-21). `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
+  had been taken, 2 to 3 ms apart at a stated 1000/s, and read as missed triggers: they are triggered at 200/s now.

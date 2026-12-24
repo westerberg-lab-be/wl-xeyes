@@ -1,4 +1,4 @@
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>
@@ -28,7 +28,7 @@
 namespace {
 
 using namespace std::chrono_literals;
-using namespace xeyes;
+using namespace xgaze;
 using Bytes = std::vector<std::byte>;
 using Pixels = std::vector<std::uint8_t>;
 namespace fs = std::filesystem;
@@ -80,7 +80,7 @@ Bytes records(int count) {
 class Folder {
  public:
   Folder() {
-    std::string name = (fs::temp_directory_path() / "xeyes-XXXXXX").string();
+    std::string name = (fs::temp_directory_path() / "xgaze-XXXXXX").string();
     path_ = mkdtemp(name.data());
   }
   ~Folder() { fs::remove_all(path_); }
@@ -141,10 +141,12 @@ const T* as(const Next& next) {
 
 /// What `next` said, in words, so a failure reads as one.
 std::string said(const Next& next) {
-  if (const auto* image = as<Image>(next)) return "image " + std::to_string(image->header.frame);
-  if (const auto* lost = as<Lost>(next)) return "lost: " + std::string(lost->why);
-  if (const auto* ended = as<Ended>(next)) return "ended: " + std::string(ended->why);
-  return "waited";
+  return std::visit(Answers{[](const Image& image) { return "image " + std::to_string(image.header.frame); },
+                            [](const Waited&) { return std::string("waited"); },
+                            [](const Broken& broken) { return "broken " + std::to_string(broken.header.frame) + ": " + std::string(broken.why); },
+                            [](const Lost& lost) { return "lost: " + std::string(lost.why); },
+                            [](const Ended& ended) { return "ended: " + std::string(ended.why); }},
+                    next);
 }
 
 /// The record of the image `next` gave; a failure if it gave none.
@@ -632,6 +634,81 @@ TEST(SimCamera, ASeedPicksLateAndDroppedApart) {
   }
 }
 
+/// What a camera with these faults said of its first `asked` frames, by frame: 'i' an image, 'b' a broken one, '-' nothing.
+std::string told(const Faults& faults, std::uint64_t asked) {
+  SteppedClock clock;
+  SimCamera camera(facts(), pictures(1), 1000, faults, clock);
+  camera.open();
+  camera.arm();
+  std::string all(asked, '-');
+  for (;;) {
+    const Next next = camera.next(kLong);
+    const auto* broken = as<Broken>(next);
+    const auto* image = as<Image>(next);
+    if (!broken && !image) return all;
+    const ImageHeader& h = broken ? broken->header : image->header;
+    if (h.frame >= asked) return all;
+    const auto k = static_cast<std::int64_t>(h.frame);
+    // The header its image would have had, at the moment it would have come.
+    EXPECT_EQ(h.pulse, h.frame);
+    EXPECT_EQ(h.camera_ns, k * kMs);
+    EXPECT_EQ(h.arrived_ns, k * kMs + (faults.delays(h.frame) ? std::llround(faults.late_ms * 1e6) : 0)) << k;
+    EXPECT_EQ(clock.now(), h.arrived_ns);
+    EXPECT_EQ(h.width, 64);
+    all[h.frame] = broken ? 'b' : 'i';
+  }
+}
+
+TEST(SimCamera, BreaksTheImagesAskedForAndGoesOn) {
+  EXPECT_EQ(told({.broken_every = 4}, 12), "iiibiiibiiib");
+  EXPECT_EQ(told({.broken_every = 1}, 5), "bbbbb") << "every one";
+  EXPECT_EQ(told({}, 5), "iiiii");
+  SteppedClock clock;
+  SimCamera camera(facts(), pictures(3), 1000, {.broken_every = 2}, clock);
+  camera.open();
+  camera.arm();
+  EXPECT_EQ(said(camera.next(kLong)), "image 0");
+  EXPECT_EQ(said(camera.next(kLong)), "broken 1: incomplete, as asked");
+  const Next next = camera.next(kLong);
+  ASSERT_EQ(said(next), "image 2") << "it is not remembered, as the end is";
+  EXPECT_EQ(as<Image>(next)->pixels[0], picture(2)[0]);
+}
+
+TEST(SimCamera, ASeedPicksBrokenDroppedAndLateApart) {
+  const Faults faults{.drop_every = 10, .late_every = 10, .late_ms = 0.5, .broken_every = 10, .rng_seed = 3};
+  const std::string all = told(faults, 10'000);
+  std::set<std::uint64_t> places;
+  std::uint64_t breaks = 0, dropped_too = 0, late_too = 0;
+  for (std::uint64_t k = 0; k < 10'000; ++k) {
+    ASSERT_EQ(all[k], faults.drops(k) ? '-' : faults.breaks(k) ? 'b' : 'i') << k << ": one that never comes is not broken";
+    if (!faults.breaks(k)) continue;
+    ++breaks, places.insert(k % 10);
+    dropped_too += faults.drops(k), late_too += faults.delays(k);
+  }
+  EXPECT_EQ(breaks, 1'000U) << "one in every ten";
+  EXPECT_EQ(places.size(), 10U) << "and not always the same one";
+  EXPECT_GT(dropped_too, 0U);
+  EXPECT_LT(dropped_too, 200U) << "by a place of its own";
+  EXPECT_GT(late_too, 0U);
+  EXPECT_LT(late_too, 200U);
+  Faults other = faults;
+  other.rng_seed = 4;
+  EXPECT_NE(told(other, 10'000), all);
+}
+
+TEST(SimCamera, DeathAndTheFreezeGoBeforeABrokenImage) {
+  for (const bool dies : {true, false}) {
+    Faults faults{.broken_every = 1};
+    (dies ? faults.die_at : faults.freeze_at) = 2;
+    SteppedClock clock;
+    SimCamera camera(facts(), pictures(1), 1000, faults, clock);
+    camera.open();
+    camera.arm();
+    for (int k = 0; k < 2; ++k) EXPECT_TRUE(as<Broken>(camera.next(kLong)));
+    EXPECT_EQ(said(camera.next(kLong)), dies ? "lost: died, as asked" : "waited");
+  }
+}
+
 TEST(SimCamera, DiesWhenAskedAndStaysDead) {
   SteppedClock clock;
   SimCamera camera(facts(), pictures(2), 1000, {.die_at = 4}, clock);
@@ -801,15 +878,18 @@ TEST(FileCamera, PlaysTheRecordsUnchanged) {
   EXPECT_EQ(clock.now(), 123);
 }
 
-TEST(FileCamera, InTimeEachImageWaitsItsTurn) {
+/// `by_arrival`: the file says when each image arrived, and the images take their turns by that; the camera's clock, set back
+/// before the fourth and forward 7 ms before the fifth, moves nothing. Otherwise the file says no arrival (0), and they go by the
+/// camera's clock, whose start over before the fourth counts as no step, and the next as itself.
+void each_waits_its_turn(bool by_arrival) {
   const Folder folder;
   Bytes all;
-  // The camera's clock starts over before the fourth: that step counts as none, and the next as itself.
-  const std::array<std::int64_t, 5> camera_ns{9'000, 9'000 + 2 * kMs, 9'000 + 5 * kMs, 100, 100 + kMs};
+  const std::array<std::int64_t, 5> camera_ns{9'000, 9'000 + 2 * kMs, 9'000 + 5 * kMs, 100, 100 + (by_arrival ? 8 : 1) * kMs};
   const std::array<std::int64_t, 5> ready{50, 50 + 2 * kMs, 50 + 5 * kMs, 50 + 5 * kMs, 50 + 6 * kMs};
   for (std::size_t n = 0; n < 5; ++n) {
     ImageHeader h = header(n);
     h.camera_ns = camera_ns[n];
+    h.arrived_ns = by_arrival ? 3'000'000'000 + ready[n] : 0;
     const Bytes one = record(h, picture(n));
     all.insert(all.end(), one.begin(), one.end());
   }
@@ -838,12 +918,50 @@ TEST(FileCamera, InTimeEachImageWaitsItsTurn) {
   EXPECT_EQ(said(camera.next(0ns)), "image 9");
 }
 
+TEST(FileCamera, InTimeEachImageWaitsItsTurn) { each_waits_its_turn(false); }
+TEST(FileCamera, InTimeEachImageWaitsItsTurnByWhenItCame) { each_waits_its_turn(true); }
+
+/// Where the file says no arrival and its camera gave no time, nothing says when: that image and the next come at once.
+TEST(FileCamera, ATimeThatIsNotKnownSaysNothingOfWhen) {
+  for (const std::int64_t none : {kCameraTimeUnknown, kNoCameraTimeFrom, std::numeric_limits<std::int64_t>::max()}) {
+    const Folder folder;
+    const std::array<std::int64_t, 7> camera_ns{5 * kMs, none, none, -9 * kMs, -7 * kMs, none, 0};
+    const std::array<std::int64_t, 7> ready{50, 50, 50, 50, 50 + 2 * kMs, 50 + 2 * kMs, 50 + 2 * kMs};
+    Bytes all;
+    for (std::size_t n = 0; n < camera_ns.size(); ++n) {
+      ImageHeader h = header(n);
+      h.camera_ns = camera_ns[n], h.arrived_ns = 0;
+      const Bytes one = record(h, picture(n));
+      all.insert(all.end(), one.begin(), one.end());
+    }
+    write_file(folder / "video", all);
+    SteppedClock clock(50);
+    FileCamera camera(folder / "video", true, facts(), clock);
+    camera.open();
+    camera.arm();
+    for (std::size_t n = 0; n < camera_ns.size(); ++n) {
+      const Next next = camera.next(kLong);
+      ASSERT_EQ(said(next), "image " + std::to_string(n)) << none;
+      EXPECT_EQ(as<Image>(next)->header.arrived_ns, ready[n]) << n << ", " << none;
+      EXPECT_EQ(as<Image>(next)->header.camera_ns, camera_ns[n]) << "handed on as it is";
+    }
+  }
+}
+
+TEST(CameraTime, IsKnownWithin73YearsAnd0IsATime) {
+  static_assert(knows_time(0) && knows_time(-1) && knows_time(kNoCameraTimeFrom - 1) && knows_time(1 - kNoCameraTimeFrom));
+  static_assert(!knows_time(kNoCameraTimeFrom) && !knows_time(-kNoCameraTimeFrom) && !knows_time(kCameraTimeUnknown));
+  static_assert(kNoCameraTimeFrom == std::int64_t{1} << 61, "docs/contracts/xeyes-files.md has it so, and is frozen");
+  const std::array<std::int64_t, 3> known{0, kNoCameraTimeFrom - 1, 1 - kNoCameraTimeFrom};
+  EXPECT_TRUE(std::all_of(known.begin(), known.end(), knows_time));
+}
+
 TEST(FileCamera, TimesFarApartWaitAndNeverWrap) {
   const Folder folder;
   ImageHeader first = header(0);
-  first.camera_ns = std::numeric_limits<std::int64_t>::min();
+  first.camera_ns = first.arrived_ns = std::numeric_limits<std::int64_t>::min();
   ImageHeader far = header(1);
-  far.camera_ns = std::numeric_limits<std::int64_t>::max();
+  far.camera_ns = far.arrived_ns = std::numeric_limits<std::int64_t>::max();
   Bytes all = record(first, picture(0));
   const Bytes second = record(far, picture(1));
   all.insert(all.end(), second.begin(), second.end());
@@ -1018,7 +1136,7 @@ TEST(PushCamera, NeverTakesTheNameOfAFile) {
 
 // The camera files -------------------------------------------------------------------------------------
 
-const std::string kExample = XEYES_TESTS "/../cameras/example.toml";
+const std::string kExample = XGAZE_TESTS "/../cameras/example.toml";
 
 std::string text_of(const std::string& path) {
   std::ifstream in(path);

@@ -152,6 +152,30 @@
      "usual": 0.06
     },
     {
+     "setting": "p4_narrowest_mm",
+     "label": "Narrowest fine reflection",
+     "means": "P4 counts as lost when it is narrower than any real one can be: a hot pixel or a speck of noise.",
+     "unit": "mm",
+     "low": 0.005,
+     "high": 0.03,
+     "step": 0.001,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.015
+    },
+    {
+     "setting": "p4_longest_mm",
+     "label": "Longest fine reflection",
+     "means": "P4 counts as lost when it is longer one way than the other by more than this, beyond what noise does: two peaks. Two alike count as half the distance between them.",
+     "unit": "mm",
+     "low": 0.005,
+     "high": 0.1,
+     "step": 0.001,
+     "whole": false,
+     "numbers": 1,
+     "usual": 0.016
+    },
+    {
      "setting": "p4_worst_misfit",
      "label": "Worst fit of the fine reflection",
      "means": "P4 counts as lost when it looks less like a round spot than this.",
@@ -385,7 +409,7 @@
     {
      "setting": "covered",
      "label": "Blink: pupil covered",
-     "means": "or when the upper lid hides this part of the pupil's edge.",
+     "means": "or when the upper lid hides this part of the pupil's edge. The fine signal stays while P1 and P4 are clearly seen.",
      "unit": "",
      "low": 0.05,
      "high": 0.95,
@@ -444,7 +468,7 @@
     "no image"
    ],
    "pictures": {
-    "port": 51007,
+    "port": 62079,
     "per_second": 5.0,
     "topics": [
      "left/small",
@@ -473,10 +497,10 @@
    "running": "running",
    "reason": "",
    "restarts": 0,
-   "run": 2842689049,
+   "run": 2333810936,
    "rate_hz": 500.0,
-   "newest_pulse": 1,
-   "newest_age_ms": 1.375,
+   "newest_pulse": 14,
+   "newest_age_ms": 0.303,
    "clock": {
     "trusted": false,
     "error_us": null,
@@ -486,19 +510,19 @@
    "eyes": {
     "left": {
      "camera": "running",
-     "images": 3,
+     "images": 15,
      "signal": "coarse",
      "precise_lost_percent": 100.0,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "coarse_lost_percent": 13.33,
+     "dropped_percent": 13.33,
      "p1_percent": null,
      "lost": {
       "precise": {
        "blink": 0,
        "P1 lost": 0,
-       "P4 lost": 2,
+       "P4 lost": 13,
        "pupil lost": 0,
-       "late": 0,
+       "late": 2,
        "not believable": 0,
        "no image": 0
       },
@@ -507,28 +531,28 @@
        "P1 lost": 0,
        "P4 lost": 0,
        "pupil lost": 0,
-       "late": 0,
+       "late": 2,
        "not believable": 0,
        "no image": 0
       }
      },
-     "images_late": 0
+     "images_late": 2
     },
     "right": {
      "camera": "running",
-     "images": 3,
+     "images": 15,
      "signal": "coarse",
      "precise_lost_percent": 100.0,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "coarse_lost_percent": 6.67,
+     "dropped_percent": 6.67,
      "p1_percent": null,
      "lost": {
       "precise": {
        "blink": 0,
        "P1 lost": 0,
-       "P4 lost": 2,
+       "P4 lost": 14,
        "pupil lost": 0,
-       "late": 0,
+       "late": 1,
        "not believable": 0,
        "no image": 0
       },
@@ -537,12 +561,12 @@
        "P1 lost": 0,
        "P4 lost": 0,
        "pupil lost": 0,
-       "late": 0,
+       "late": 1,
        "not believable": 0,
        "no image": 0
       }
      },
-     "images_late": 0
+     "images_late": 1
     }
    },
    "pulses_without_sample": 0,
@@ -564,6 +588,8 @@
      "p4_search_mm": 0.3,
      "p4_min_snr": 8.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -606,6 +632,8 @@
      "p4_search_mm": 0.3,
      "p4_min_snr": 8.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -645,10 +673,10 @@
    "recording": null,
    "last_recording": null,
    "storage": {
-    "free_gb": 322.5,
+    "free_gb": 255.6,
     "hours_left": {
-     "full": 0.59,
-     "condensed": 2.03
+     "full": 0.47,
+     "condensed": 1.58
     },
     "step": "enough",
     "waiting_for_nas": 0
@@ -658,7 +686,9 @@
     "lamp_dim_band": 0.05
    },
    "warnings": [
-    "the rig's clock is not asked for: every sample carries this PC's time of arrival"
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 13.3% of its images did not come, or came too late",
+    "the right eye: 6.7% of its images did not come, or came too late"
    ]
   }
  },
@@ -818,7 +848,7 @@
         0.498,
         -0.4,
         0.0,
-        -0.071,
+        -0.072,
         0.0,
         -0.4
        ],
@@ -842,14 +872,14 @@
         -0.4
        ],
        "is": [
-        0.46,
+        0.461,
         -0.4,
         0.0,
-        -0.073,
+        -0.072,
         0.0,
         -0.4
        ],
-       "why": "the fine reflection (P4) lay 0.74 mm from where it is looked for, in 25 images. The eye looked to too few places to learn how it moves along, so only its place is corrected"
+       "why": "the fine reflection (P4) lay 0.73 mm from where it is looked for, in 24 images. The eye looked to too few places to learn how it moves along, so only its place is corrected"
       }
      ]
     }
@@ -874,26 +904,26 @@
    "left": {
     "images": 25,
     "open": 25,
-    "noise_dn": 2.06,
-    "p1_dn": 6294.8,
-    "p4_dn": 3.2,
-    "p4_snr": 1.5,
+    "noise_dn": 2.05,
+    "p1_dn": 7146.3,
+    "p4_dn": 3.5,
+    "p4_snr": 1.7,
     "p4_width_um": 14.0,
     "pupil_mm": 5.01,
     "precise_lost_percent": 100.0,
-    "coarse_lost_percent": 0.0
+    "coarse_lost_percent": 22.52
    },
    "right": {
-    "images": 25,
-    "open": 25,
-    "noise_dn": 2.04,
-    "p1_dn": 7261.2,
-    "p4_dn": 2.5,
-    "p4_snr": 1.2,
-    "p4_width_um": 55.4,
+    "images": 24,
+    "open": 24,
+    "noise_dn": 2.06,
+    "p1_dn": 6751.1,
+    "p4_dn": 4.1,
+    "p4_snr": 2.0,
+    "p4_width_um": 19.9,
     "pupil_mm": 5.01,
     "precise_lost_percent": 100.0,
-    "coarse_lost_percent": 0.0
+    "coarse_lost_percent": 21.23
    }
   }
  },
@@ -934,12 +964,12 @@
     "condensed": false
    },
    "hours_left": {
-    "full": 0.29,
-    "condensed": 0.98
+    "full": 0.23,
+    "condensed": 0.75
    },
    "waiting_for_nas": 0,
    "warnings": [
-    "video fits for only 0.9 h even if condensed, and 2 h are planned. When video stops, measurements go on"
+    "video fits for only 0.7 h even if condensed, and 2 h are planned. When video stops, measurements go on"
    ]
   }
  },
@@ -988,7 +1018,7 @@
       0.498,
       -0.4,
       0.0,
-      -0.071,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1006,10 +1036,10 @@
       -0.4
      ],
      "is": [
-      0.46,
+      0.461,
       -0.4,
       0.0,
-      -0.073,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1046,7 +1076,7 @@
       0.498,
       -0.4,
       0.0,
-      -0.071,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1064,10 +1094,10 @@
       -0.4
      ],
      "is": [
-      0.46,
+      0.461,
       -0.4,
       0.0,
-      -0.073,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1075,7 +1105,7 @@
     }
    ],
    "number": 15,
-   "from": 1031
+   "from": 1122
   }
  },
  {
@@ -1112,7 +1142,7 @@
    "ok": true,
    "why": "",
    "recording": 1,
-   "from": 1078
+   "from": 1175
   }
  },
  {
@@ -1130,10 +1160,10 @@
    "running": "running",
    "reason": "",
    "restarts": 0,
-   "run": 73762290,
+   "run": 3458923585,
    "rate_hz": 1000.0,
-   "newest_pulse": 1496,
-   "newest_age_ms": 0.538,
+   "newest_pulse": 1591,
+   "newest_age_ms": 0.824,
    "clock": {
     "trusted": false,
     "error_us": null,
@@ -1143,11 +1173,11 @@
    "eyes": {
     "left": {
      "camera": "running",
-     "images": 1497,
+     "images": 1593,
      "signal": "coarse",
-     "precise_lost_percent": 68.87,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "precise_lost_percent": 70.48,
+     "coarse_lost_percent": 14.26,
+     "dropped_percent": 14.26,
      "p1_percent": null,
      "lost": {
       "precise": {
@@ -1173,11 +1203,11 @@
     },
     "right": {
      "camera": "running",
-     "images": 1498,
+     "images": 1593,
      "signal": "coarse",
-     "precise_lost_percent": 68.87,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "precise_lost_percent": 70.48,
+     "coarse_lost_percent": 13.44,
+     "dropped_percent": 13.44,
      "p1_percent": null,
      "lost": {
       "precise": {
@@ -1214,13 +1244,15 @@
       0.498,
       -0.4,
       0.0,
-      -0.071,
+      -0.072,
       0.0,
       -0.4
      ],
      "p4_search_mm": 0.3,
      "p4_min_snr": 8.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -1253,16 +1285,18 @@
       9.0
      ],
      "p4_model": [
-      0.46,
+      0.461,
       -0.4,
       0.0,
-      -0.073,
+      -0.072,
       0.0,
       -0.4
      ],
      "p4_search_mm": 0.3,
      "p4_min_snr": 8.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -1307,7 +1341,7 @@
       0.498,
       -0.4,
       0.0,
-      -0.071,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1325,10 +1359,10 @@
       -0.4
      ],
      "is": [
-      0.46,
+      0.461,
       -0.4,
       0.0,
-      -0.073,
+      -0.072,
       0.0,
       -0.4
      ],
@@ -1346,20 +1380,20 @@
     "session": "example-1",
     "animal": "simulated",
     "recording": 1,
-    "from": 1078,
+    "from": 1175,
     "video": "condensed",
     "given_up": [],
-    "rows": 111,
+    "rows": 109,
     "could_not_write": 0,
     "trouble": "",
     "closing": false
    },
    "last_recording": null,
    "storage": {
-    "free_gb": 322.5,
+    "free_gb": 255.4,
     "hours_left": {
-     "full": 0.29,
-     "condensed": 0.98
+     "full": 0.23,
+     "condensed": 0.75
     },
     "step": "enough",
     "waiting_for_nas": 0
@@ -1369,7 +1403,9 @@
     "lamp_dim_band": 0.05
    },
    "warnings": [
-    "the rig's clock is not asked for: every sample carries this PC's time of arrival"
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 14.3% of its images did not come, or came too late",
+    "the right eye: 13.4% of its images did not come, or came too late"
    ]
   }
  },
@@ -1443,7 +1479,7 @@
     }
    ],
    "number": 16,
-   "from": 1527
+   "from": 1621
   }
  },
  {
@@ -1559,7 +1595,7 @@
    "ok": true,
    "why": "",
    "recording": 1,
-   "until": 1529
+   "until": 1625
   }
  },
  {
@@ -1577,10 +1613,10 @@
    "running": "running",
    "reason": "",
    "restarts": 0,
-   "run": 73762290,
+   "run": 3458923585,
    "rate_hz": 1000.0,
-   "newest_pulse": 1599,
-   "newest_age_ms": 0.556,
+   "newest_pulse": 1717,
+   "newest_age_ms": 0.217,
    "clock": {
     "trusted": false,
     "error_us": null,
@@ -1590,19 +1626,19 @@
    "eyes": {
     "left": {
      "camera": "running",
-     "images": 1601,
+     "images": 1718,
      "signal": "coarse",
-     "precise_lost_percent": 64.44,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "precise_lost_percent": 65.31,
+     "coarse_lost_percent": 13.21,
+     "dropped_percent": 13.21,
      "p1_percent": null,
      "lost": {
       "precise": {
        "blink": 0,
        "P1 lost": 0,
-       "P4 lost": 1031,
+       "P4 lost": 895,
        "pupil lost": 0,
-       "late": 0,
+       "late": 147,
        "not believable": 0,
        "no image": 0
       },
@@ -1611,28 +1647,28 @@
        "P1 lost": 0,
        "P4 lost": 0,
        "pupil lost": 0,
-       "late": 0,
+       "late": 147,
        "not believable": 0,
        "no image": 0
       }
      },
-     "images_late": 0
+     "images_late": 227
     },
     "right": {
      "camera": "running",
-     "images": 1601,
+     "images": 1719,
      "signal": "coarse",
-     "precise_lost_percent": 64.44,
-     "coarse_lost_percent": 0.0,
-     "dropped_percent": 0.0,
+     "precise_lost_percent": 65.31,
+     "coarse_lost_percent": 12.46,
+     "dropped_percent": 12.46,
      "p1_percent": null,
      "lost": {
       "precise": {
        "blink": 0,
        "P1 lost": 0,
-       "P4 lost": 1031,
+       "P4 lost": 908,
        "pupil lost": 0,
-       "late": 0,
+       "late": 134,
        "not believable": 0,
        "no image": 0
       },
@@ -1641,15 +1677,15 @@
        "P1 lost": 0,
        "P4 lost": 0,
        "pupil lost": 0,
-       "late": 0,
+       "late": 134,
        "not believable": 0,
        "no image": 0
       }
      },
-     "images_late": 0
+     "images_late": 214
     }
    },
-   "pulses_without_sample": 0,
+   "pulses_without_sample": 80,
    "settings": {
     "number": 16,
     "left": {
@@ -1661,13 +1697,15 @@
       0.498,
       -0.4,
       0.0,
-      -0.071,
+      -0.072,
       0.0,
       -0.4
      ],
      "p4_search_mm": 0.3,
      "p4_min_snr": 9.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -1700,16 +1738,18 @@
       9.0
      ],
      "p4_model": [
-      0.46,
+      0.461,
       -0.4,
       0.0,
-      -0.073,
+      -0.072,
       0.0,
       -0.4
      ],
      "p4_search_mm": 0.3,
      "p4_min_snr": 8.0,
      "p4_widest_mm": 0.06,
+     "p4_narrowest_mm": 0.015,
+     "p4_longest_mm": 0.016,
      "p4_worst_misfit": 3.0,
      "p4_edge_mm": 0.15,
      "p4_from_p1_mm": 0.4,
@@ -1759,19 +1799,19 @@
     "session": "example-1",
     "animal": "simulated",
     "recording": 1,
-    "from": 1078,
+    "from": 1175,
     "video": "condensed",
     "given_up": [],
-    "rows": 451,
+    "rows": 450,
     "could_not_write": 0,
     "trouble": "",
     "whole": true
    },
    "storage": {
-    "free_gb": 322.3,
+    "free_gb": 255.4,
     "hours_left": {
-     "full": 0.29,
-     "condensed": 0.98
+     "full": 0.23,
+     "condensed": 0.75
     },
     "step": "enough",
     "waiting_for_nas": 3
@@ -1781,7 +1821,9 @@
     "lamp_dim_band": 0.1
    },
    "warnings": [
-    "the rig's clock is not asked for: every sample carries this PC's time of arrival"
+    "the rig's clock is not asked for: every sample carries this PC's time of arrival",
+    "the left eye: 13.2% of its images did not come, or came too late",
+    "the right eye: 12.5% of its images did not come, or came too late"
    ]
   }
  },
@@ -1844,8 +1886,8 @@
    "reason": "asked for by a tester",
    "restarts": 0,
    "run": null,
-   "newest_pulse": 1600,
-   "newest_age_ms": 0.941,
+   "newest_pulse": 1719,
+   "newest_age_ms": 0.313,
    "recording": null,
    "warnings": [
     "the tracker is being started, and gives no positions yet: asked for by a tester"

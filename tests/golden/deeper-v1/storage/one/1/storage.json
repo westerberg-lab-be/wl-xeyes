@@ -1,17 +1,17 @@
 {
  "format": "xeyes-storage",
- "version": 0,
- "recording": "beaabf99a8a45658",
+ "version": 1,
+ "recording": "4ce2a27cbe3d6116",
  "session": null,
  "number": 1,
  "program": {
   "name": "wl-xeyes",
   "version": "0.0.1",
-  "commit": "c2a8657ff35e8c5c014c2e84049a8be40a17eaee",
+  "commit": "c0a3f9d3e6fabe06e3def9fb3335d54e8d9b6442",
   "dirty": true,
   "build": {
-   "type": "Release",
-   "compiler": "AppleClang 21.0.0.21000401",
+   "type": "RelWithDebInfo",
+   "compiler": "AppleClang 21.0.0.21000503",
    "sanitizers": null
   },
   "libraries": {
@@ -165,10 +165,10 @@
  "closed": {
   "lab_ns": 1800000001829499840,
   "patches.bin": {
-   "bytes": 608888,
-   "crc32": "0xd17766cf"
+   "bytes": 223104,
+   "crc32": "0x8310b999"
   },
-  "patches": 131,
+  "patches": 48,
   "patches_lost": 0,
   "images": {
    "left": 680,
@@ -181,15 +181,15 @@
  },
  "copied": {
   "whole": true,
-  "lab_ns": 1797178751728533000,
+  "lab_ns": 1797823487151224000,
   "program": {
    "name": "wl-xeyes",
    "version": "0.0.1"
   },
   "patches.bin": {
-   "bytes": 608888,
-   "crc32": "0xd17766cf",
-   "blake3": "47787ee2616b2252037888ed2e1c4cc2e485ce64abe910fd3374eb296737920a",
+   "bytes": 223104,
+   "crc32": "0x8310b999",
+   "blake3": "b5e2b2184224d5c44043c580b1654b18c847ecd0f39b4118c68ce827f2eb807a",
    "sum_taken": "while it was recorded"
   }
  }

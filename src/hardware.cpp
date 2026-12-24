@@ -1,4 +1,4 @@
-#include "xeyes/hardware.hpp"
+#include "xgaze/hardware.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -11,7 +11,7 @@
 
 #include "record_files.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -93,4 +93,4 @@ std::uint32_t optical_setup(const Setup& setup) {
   return std::max<std::uint32_t>(crc.value(), 1);  // 0 says "not stated"
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

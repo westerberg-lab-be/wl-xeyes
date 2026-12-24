@@ -5,7 +5,7 @@
 
 /// What the console may set, and in what words it says so. The finder and the judge have limits of their own, which
 /// hold for a settings file too; these are narrower: what makes sense at an eye.
-namespace xeyes {
+namespace xgaze {
 
 struct SettingFact {
   std::string_view name;   ///< as in `setting_names.hpp`
@@ -17,13 +17,15 @@ struct SettingFact {
   std::string_view means;
 };
 
-inline constexpr std::array<SettingFact, 27> kSettingFacts{{
+inline constexpr std::array<SettingFact, 29> kSettingFacts{{
     {"pupil_mm", "Pupil size", "mm", 0.5, 12, 0.1, false, "The smallest and the largest pupil to look for, across."},
     {"p4_model", "Place of the fine reflection", "mm", -3, 3, 0.005, false,
      "Where P4, the dim reflection from the back of the lens, lies from the pupil's center, and how it moves with P1. Learned from images."},
     {"p4_search_mm", "Search around it", "mm", 0.1, 1, 0.01, false, "How far from that place P4 is looked for."},
     {"p4_min_snr", "Dimmest fine reflection", "x noise", 5, 40, 0.5, false, "P4 counts as lost when it is dimmer than this many times the noise."},
     {"p4_widest_mm", "Widest fine reflection", "mm", 0.03, 0.15, 0.002, false, "P4 counts as lost when it is blurred wider than this."},
+    {"p4_narrowest_mm", "Narrowest fine reflection", "mm", 0.005, 0.03, 0.001, false, "P4 counts as lost when it is narrower than any real one can be: a hot pixel or a speck of noise."},
+    {"p4_longest_mm", "Longest fine reflection", "mm", 0.005, 0.1, 0.001, false, "P4 counts as lost when it is longer one way than the other by more than this, beyond what noise does: two peaks. Two alike count as half the distance between them."},
     {"p4_worst_misfit", "Worst fit of the fine reflection", "x noise", 1, 10, 0.1, false, "P4 counts as lost when it looks less like a round spot than this."},
     {"p4_edge_mm", "Distance from the pupil's edge", "mm", 0.02, 0.5, 0.01, false, "P4 counts as lost when it is nearer than this to the pupil's edge, where it is cut."},
     {"p4_from_p1_mm", "Distance from the bright reflection", "mm", 0.2, 1, 0.01, false, "P4 counts as lost when it is nearer than this to P1, whose glare moves it."},
@@ -43,7 +45,7 @@ inline constexpr std::array<SettingFact, 27> kSettingFacts{{
     {"speed_mm_per_ms", "Fastest believable movement", "mm/ms", 0.02, 1, 0.01, false, "A signal that moved faster than this is not believed."},
     {"lid_drop", "Blink: lid falls by", "", 0.05, 0.95, 0.05, false, "A blink begins when the opening between the lids shrinks by this part of its usual size,"},
     {"lid_drop_ms", "Blink: within", "ms", 1, 200, 1, false, "within this time,"},
-    {"covered", "Blink: pupil covered", "", 0.05, 0.95, 0.05, false, "or when the upper lid hides this part of the pupil's edge."},
+    {"covered", "Blink: pupil covered", "", 0.05, 0.95, 0.05, false, "or when the upper lid hides this part of the pupil's edge. The fine signal stays while P1 and P4 are clearly seen."},
     {"blink_ends_ms", "Blink: ends after", "ms", 1, 500, 1, false, "It ends when the lids have been open for this long."},
     {"blink_longest_ms", "Blink: longest", "ms", 100, 10'000, 100, false, "An eye shut for longer than this is lost, not blinking."},
 }};
@@ -55,4 +57,4 @@ constexpr const SettingFact* fact_of(std::string_view name) noexcept {
   return nullptr;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

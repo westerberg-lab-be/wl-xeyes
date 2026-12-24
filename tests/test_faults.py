@@ -1,4 +1,4 @@
-"""What happens when something fails, each on the running program, with `xeyes-run` in front of it (`docs/contracts/faults.md`).
+"""What happens when something fails, each on the running program, with `xgaze-run` in front of it (`docs/contracts/faults.md`).
 
 When one is started again, and when not, is tried case by case on a stepped clock in tests/cpp/restarter_test.cpp."""
 
@@ -22,9 +22,9 @@ from consoles import CAMERA, WHO, Console, Hand, videos, wait_for
 from pictures import ROOT, program
 from sessions import Listener
 
-from wl_xeyes import files, simeyes, simmotion
-from wl_xeyes.live import Mark, Message
-from wl_xeyes.rawvideo import Record
+from wl_xgaze import files, simeyes, simmotion
+from wl_xgaze.live import Mark, Message
+from wl_xgaze.rawvideo import Record
 
 IN_STEP, CLOCK_TRUSTED, ARRIVAL_TIME = 1, 2, 4
 #: A test gives the images itself, so that no second without any is a fault.
@@ -40,7 +40,7 @@ def folder(tmp_path_factory):
 
 def process(console: Console) -> int:
     """The tracker that runs now."""
-    return [int(found[1]) for line in console.said if (found := re.search(r"xeyes-track, process (\d+)", line))][-1]
+    return [int(found[1]) for line in console.said if (found := re.search(r"xgaze-track, process (\d+)", line))][-1]
 
 
 def back(console: Console, restarts: int = 1) -> dict:
@@ -330,6 +330,115 @@ def lamp_dim(folder: Path) -> None:
     assert [e["value"] for e in events if e["event"] == "lamp_level"] == [40], "asked for once, by a person"
 
 
+def p1_fills_no_pixel(folder: Path) -> None:
+    """P1 no longer saturates and is still measured: said in words, before it is lost, and no event is made of it: version 1 has none."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("unfilled")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "no longer fills the camera's range" in w]
+
+        assert not warned()
+        state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+        for times in (28, 16, 9, 5, 3, 2):  # P4's brightness: P1 dims by less than half at each step, as a lamp does that fails slowly
+            dim = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(p1_over_p4=float(times)), state), np.random.default_rng(6)).tobytes()
+            hand.images[0] = replace(hand.images[0], pixels=dim)
+            hand.to(hand.at + 5)
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection") and "It is still measured there" in words
+        hand.to(hand.at + 20)
+        messages = console.messages()
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+    assert messages[-1].samples[-1].left.fine_mark == messages[-1].samples[-1].left.coarse_mark == Mark.GOOD
+    whole = files.open(folder / "unfilled" / "xeyes" / "1", folder / "storage")
+    assert all(e["event"] for e in whole.events)
+    assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
+
+
+def p1_is_held_too_dim(folder: Path) -> None:
+    """P1 dims to a small part at once while P4 does not. No signal, for good (XY-124): the console says why, and `restart` ends it."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("too-dim")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "less than half as bright as the one last followed" in w]
+
+        def good() -> bool:
+            hand.to(hand.at + 20)
+            return console.messages()[-1].samples[-1].left.fine_mark == Mark.GOOD
+
+        assert good() and not warned()
+        hand.images[0] = replace(hand.images[0], pixels=another_eye(p1_over_p4=2.0))
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection is not taken in") and "press restart, between two trials" in words
+        assert not good()
+        before = process(console)
+        console.do("restart", who=WHO)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        wait_for(good)
+        wait_for(lambda: not warned())
+
+
+def another_eye(az_deg: float = 0.0, down_px: int = 0, **changed) -> bytes:
+    """The usual image of an eye that looks elsewhere, is otherwise made, or lies so many pixels lower in the image."""
+    state = simeyes.State(az_deg, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+    image = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(**changed), state), np.random.default_rng(8))
+    return np.roll(image, down_px, 0).tobytes()
+
+
+def the_image_softens_and_the_head_slips(folder: Path) -> None:
+    """Weaknesses A4 and A5: each is said in words while both signals are still good, and held across a restart, with what the session
+    began with. No event is made of either: version 1 has none."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("softer")
+        usual = hand.images[0]
+
+        def warned() -> str:
+            hand.to(hand.at + 20)
+            return " | ".join(w for w in console.state()["warnings"] if "getting softer" in w or "place in the image" in w)
+
+        def goes_on(seconds: float) -> list[str]:
+            until, out = time.monotonic() + seconds, []
+            while time.monotonic() < until:
+                out.append(warned())
+            return out
+
+        assert not any(goes_on(4)), "nothing has changed"  # and what is usual has been learned
+        hand.images[0] = replace(usual, pixels=another_eye(az_deg=7.0))
+        assert not any(goes_on(2.5)), "the eye only looks elsewhere"
+        hand.images[0] = replace(usual, pixels=another_eye(p1_sigma_um=46.0, p4_sigma_um=39.0))
+        words = wait_for(warned)
+        assert words.startswith("the left eye's image is getting softer: the bright reflection is 0.04"), words
+        hand.images[0] = replace(usual, pixels=another_eye(down_px=20))
+        wait_for(lambda: "0.6 mm down" in (w := warned()) and "softer" not in w)
+        good = console.messages()[-1].samples[-1].left
+        before = process(console)
+        os.kill(before, signal.SIGKILL)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        hand.to(hand.at + 50)
+        back(console)
+        assert "0.6 mm down" in wait_for(warned)
+        hand.images[0] = usual
+        wait_for(lambda: not warned())
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+    assert good.fine_mark == good.coarse_mark == Mark.GOOD
+    whole = files.open(folder / "softer" / "xeyes" / "1", folder / "storage")
+    assert whole.rows["left_found_p1_sigma_px"].max() * CAMERA.um_per_px > 44, "the rows have it"
+
+
 def in_light(one: Record, part: float) -> Record:
     """The same eye, with so much of the light from everything in it."""
     state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
@@ -425,7 +534,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, p1_fills_no_pixel, p1_is_held_too_dim, the_image_softens_and_the_head_slips, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 
@@ -490,11 +599,11 @@ def test_a_session_can_be_closed_while_the_tracker_is_down(folder):
 
 
 def copied_with_done(folder: Path, name: str) -> subprocess.CompletedProcess:
-    """`xeyes-copy` of that session, its storage to a lab's storage of its own, with its DONE."""
+    """`xgaze-copy` of that session, its storage to a lab's storage of its own, with its DONE."""
     lab = folder / f"lab-{name}"
     lab.mkdir()
-    subprocess.run([program("xeyes-copy"), "--mark", lab], check=True, capture_output=True)
-    run = subprocess.run([program("xeyes-copy"), "--from", folder / "storage" / name, "--to", lab / name, "--session", folder / name / "xeyes"],
+    subprocess.run([program("xgaze-copy"), "--mark", lab], check=True, capture_output=True)
+    run = subprocess.run([program("xgaze-copy"), "--from", folder / "storage" / name, "--to", lab / name, "--session", folder / name / "xeyes"],
                          capture_output=True, text=True, timeout=120)
     assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout + run.stderr
     assert files.check_done(folder / name / "xeyes", lab) == []
@@ -597,7 +706,7 @@ def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_
             storage.chmod(0o755)
     [written] = (folder / "owedshut" / "xeyes").glob("lamp_dim_band.*.json")
     kept = json.loads(written.read_text(encoding="utf-8"))
-    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 0, "lamp_dim_band", 1)
+    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 1, "lamp_dim_band", 1)
     assert (kept["value"], kept["who"], kept["asks"]) == (0.15, WHO, 2)
     assert 0 < kept["first_lab_ns"] <= kept["last_lab_ns"] <= kept["lab_ns"]
     copied_with_done(folder, "owedshut")
@@ -650,10 +759,10 @@ def test_every_request_is_answered_whatever_happens_to_the_tracker(folder):
 
 
 def test_never_two_trackers_on_one_camera(folder):
-    """Another xeyes-run on the same cameras ends at once, and says who has them. And one left behind ends by itself."""
+    """Another xgaze-run on the same cameras ends at once, and says who has them. And one left behind ends by itself."""
     with Console(folder, run=()) as console:
         has = process(console)
-        args = [program("xeyes-run"), "--", "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}", "--settings",
+        args = [program("xgaze-run"), "--", "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}", "--settings",
                 console.settings, "--to", "127.0.0.1:9", "--control", "127.0.0.1:0"]
         second = subprocess.run(args, capture_output=True, text=True, timeout=60)
         assert second.returncode == 1 and f"another tracker has this camera, process {has}" in second.stderr
@@ -668,15 +777,15 @@ def test_never_two_trackers_on_one_camera(folder):
 
 
 def test_what_is_wrong_at_the_first_start_is_not_tried_again(folder):
-    for args, code, says in ((["--", "--left", "x"], 2, "xeyes-run \\["), (["--nonsense", "1", "--"], 2, "xeyes-run \\["),
-                             (["--", "--control", "127.0.0.1:0"], 2, "xeyes-track --left"),
+    for args, code, says in ((["--", "--left", "x"], 2, "xgaze-run \\["), (["--nonsense", "1", "--"], 2, "xgaze-run \\["),
+                             (["--", "--control", "127.0.0.1:0"], 2, "xgaze-track --left"),
                              (["--still", "x", "--", "--control", "127.0.0.1:0"], 1, "--still is a number"),
-                             (["--program", "/nowhere/xeyes-track", "--", "--control", "127.0.0.1:0"], 1, "could not be started"),
+                             (["--program", "/nowhere/xgaze-track", "--", "--control", "127.0.0.1:0"], 1, "could not be started"),
                              (["--", "--left", "sim:/nowhere", "--right", "sim:/nowhere", "--settings", "/nowhere", "--to", "127.0.0.1:9", "--control",
                                "127.0.0.1:0"], 1, "nowhere")):
-        done = subprocess.run([program("xeyes-run"), *args], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([program("xgaze-run"), *args], capture_output=True, text=True, timeout=60)
         assert done.returncode == code and re.search(says, done.stderr), (args, done)
-        assert done.stderr.count("xeyes-track, process") <= 1
+        assert done.stderr.count("xgaze-track, process") <= 1
 
 
 def test_after_a_restart_one_camera_that_cannot_be_opened_leaves_the_other_eye(tmp_path):
@@ -703,7 +812,7 @@ def test_after_a_restart_one_camera_that_cannot_be_opened_leaves_the_other_eye(t
 
 def test_a_lone_tracker_cannot_be_restarted(folder):
     with Console(folder) as console:
-        assert "xeyes-run does that" in console.no("restart", who=WHO)
+        assert "xgaze-run does that" in console.no("restart", who=WHO)
         state = console.state()
         assert (state["running"], state["reason"], state["restarts"]) == ("running", "", 0)
 
@@ -714,10 +823,10 @@ def test_a_lone_tracker_cannot_be_restarted(folder):
 def test_wl_xcon_loses_the_signal_and_gets_it_back(xcon):
     """Task 5's session, and the tracker is killed in its third trial: wl-xcon's own rule ends that trial, no position is read in
     the gap, and the trials after it are scored."""
-    sim = importlib.import_module("wl_xeyes.xconsim")
+    sim = importlib.import_module("wl_xgaze.xconsim")
     tries = runpy.run_path(str(ROOT / "tools" / "try_session.py"))
     trial, values = tries["search"](xcon)
-    with sim.ImagedEye(ROOT / "cameras" / "example.toml", 7, program=program("xeyes-track"), restarter=program("xeyes-run"),
+    with sim.ImagedEye(ROOT / "cameras" / "example.toml", 7, program=program("xgaze-track"), restarter=program("xgaze-run"),
                        accuracy=1.0, rt_median_s=0.2, early_rate=0.0) as eye:
         mapping = sim.calibrate(eye)
         played = sim.Played()

@@ -1,5 +1,5 @@
 // The path with its threads: images in, samples on a socket. What each piece does alone is tested beside it.
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
 #include <gtest/gtest.h>
 
@@ -17,7 +17,7 @@
 #include "rows.hpp"
 #include "socket_pair.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -107,12 +107,7 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
              if (eye == Eye::right) std::this_thread::sleep_for(3ms);
            }});
   const Picture picture = eye();
-  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
-    if (pulse != 7) rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture, live::Barcode::high);
-    // Image 12 of the right eye takes half a millisecond longer to come, which is too long.
-    if (pulse != 15) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs + (pulse == 12 ? kMs / 2 : 0), picture);
-  }
-  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
+  const auto read = [&](std::uint64_t pulse) {
     const auto message = rig.message();
     ASSERT_TRUE(message) << pulse;
     const Sample& sample = message->samples[0];
@@ -123,11 +118,48 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
     EXPECT_EQ(sample.left.fine_mark, pulse == 7 ? Mark::no_image : Mark::good) << pulse;
     EXPECT_EQ(sample.right.fine_mark, pulse == 12 ? Mark::late : pulse == 15 ? Mark::no_image : Mark::good) << pulse;
     EXPECT_EQ(sample.barcode, pulse == 7 ? live::Barcode::unknown : live::Barcode::high);
+  };
+  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
+    if (pulse != 7) rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture, live::Barcode::high);
+    // Image 12 of the right eye takes half a millisecond longer to come, which is too long.
+    if (pulse != 15) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs + (pulse == 12 ? kMs / 2 : 0), picture);
+    if (pulse > 1) {
+      ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    }
   }
+  ASSERT_NO_FATAL_FAILURE(read(20));
   rig.end();
   const auto counts = rig.tracker->counts();
   EXPECT_EQ(counts.eyes[0].late, 0U);
   EXPECT_EQ(counts.eyes[1].late, 1U);
+}
+
+/// From image 11 on nothing in the images says which of two spots is P1. The eye that missed no image follows it by its place in the image
+/// before; the one that missed image 11 has no such place, and says so rather than follow either (`Judge::p1_held`).
+TEST(Tracker, p1_s_place_is_not_carried_over_a_missed_image) {
+  SteppedClock clock;
+  Rig rig({.in_step = true, .clock = clock});
+  const Picture one = eye(), two = two_alike();
+  const auto read = [&](std::uint64_t pulse) {
+    const auto message = rig.message();
+    ASSERT_TRUE(message) << pulse;
+    const Sample& sample = message->samples[0];
+    EXPECT_EQ(sample.pulse, pulse);
+    EXPECT_EQ(sample.right.coarse_mark, Mark::good) << pulse;
+    EXPECT_EQ(sample.left.coarse_mark, pulse < 11 ? Mark::good : pulse == 11 ? Mark::no_image : Mark::p1_lost) << pulse;
+  };
+  for (std::uint64_t pulse = 1; pulse <= 16; ++pulse) {
+    const auto at = static_cast<std::int64_t>(pulse) * kMs;
+    if (pulse != 11) rig.left->give(pulse, at, pulse < 11 ? one : two);
+    rig.right->give(pulse, at, pulse < 11 ? one : two);
+    if (pulse > 1) {
+      ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
+    }
+  }
+  ASSERT_NO_FATAL_FAILURE(read(16));
+  rig.end();
+  EXPECT_EQ(rig.tracker->counts().eyes[0].p1_two, 5U);
+  EXPECT_EQ(rig.tracker->counts().eyes[1].p1_two, 0U);
 }
 
 TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
@@ -287,7 +319,8 @@ TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
     const auto message = rig.message();
     ASSERT_TRUE(message) << k;
     const Sample& sample = message->samples[0];
-    EXPECT_EQ(sample.left.fine_mark, Mark::good);
+    // From count 3 to 903 is a gap to the left eye's judge: its first value after it waits for the next to agree.
+    EXPECT_EQ(sample.left.fine_mark, sample.pulse == 903 ? Mark::not_believable : Mark::good) << sample.pulse;
     if (sample.right.fine_mark == Mark::good) {
       ++both;
     } else {
@@ -369,4 +402,4 @@ TEST(Tracker, refuses_two_rates) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

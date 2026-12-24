@@ -1,10 +1,10 @@
 # Raw video, byte by byte (format version 2)
 
-One image and what is known about it, the same on disk and pushed through a socket. wl-xeyes writes it
+One image and what is known about it, the same on disk and pushed through a socket. wl-xgaze writes it
 and reads it; this file governs.
 
-- Written by `pack` and read by `unpack_image_header` in C++ (`include/xeyes/camera.hpp`), by
-  `wl_xeyes/rawvideo.py` in Python. Both accept and refuse the same bytes.
+- Written by `pack` and read by `unpack_image_header` in C++ (`include/xgaze/camera.hpp`), by
+  `wl_xgaze/rawvideo.py` in Python. Both accept and refuse the same bytes.
 - Examples: `tests/golden/raw-v2/` holds three images in each of `mono8`, `mono10p` and `mono16` (12 bits), and the same
   by name in a `.json` beside each, which also says how each pixel was made (`tools/make_golden_raw_v2.py`). Version 1 is `tests/golden/raw-v1/`.
 - The table below is read by `tests/test_rawvideo.py`. The table and the code cannot disagree.
@@ -28,7 +28,7 @@ padding.
 | 7 | u8 | `barcode` | barcode line: 0 low, 1 high, 2 unknown |
 | 8 | u64 | `frame` | the camera's frame number |
 | 16 | u64 | `pulse` | pulse count |
-| 24 | i64 | `camera_ns` | the camera's time at the start of the exposure, ns, on its own clock |
+| 24 | i64 | `camera_ns` | the camera's time at the start of the exposure, ns, on its own clock; −2^63 not known, and any from 2^61 on, either way, is read as not known ("The camera's clock") |
 | 32 | u32 | `exposure_ns` | exposure, ns |
 | 36 | u16 | `width` | px |
 | 38 | u16 | `height` | px |
@@ -47,7 +47,17 @@ list, a width or height of 0, a `pixel_format` outside its list or `bits` it doe
 are not as many bytes as "Pixels" says. Every other number is taken as it is.
 
 **The camera's clock is not the PC's.** Only differences between two `camera_ns` of one camera mean
-anything here. A frame number left out is an image that was lost; `triggers` tells a trigger the camera took
+anything here. **A camera may give no time at all.** Then −2^63 is written (`kCameraTimeUnknown`,
+`CAMERA_TIME_UNKNOWN`). Whoever reads takes every `camera_ns` of 2^61 or more, or of −2^61 or less, as no time
+(`knows_time`), as the session's files do. 0 is a time. A step to or from no time says nothing of when: ask before
+taking a difference, which could also overflow. A file whose records have neither a camera's time nor an `arrived_ns`
+says nothing of when its images came, and is played all at once.
+
+**An image that came incomplete is never a record.** A camera back end says so in place of the image (`Broken` in
+`include/xgaze/camera.hpp`), with no pixels, and nothing of it is written or pushed. In a file it is a pulse left out, as a
+lost one is.
+
+A frame number left out is an image that was lost; `triggers` tells a trigger the camera took
 and sent no image for from one it never took (XY-002 fills it in from a real camera).
 
 The extra 24 bytes against version 1 cost 24 × 2000 × 3600 ≈ 173 MB an hour of full video at 1000 images a second an eye,
@@ -57,7 +67,7 @@ arithmetic and not a measurement.
 
 48 bytes: offsets 0 to 47 as above, with 1 at offset 4. Its pixels are `width` × `height` bytes, one a pixel. It reads as
 `bits` 8, `mono8`, `lines` and `lines_read` 0, and `triggers` and `gain_mdb` not known. A version-1 record is never
-written by the tracker; `wl_xeyes.rawvideo.pack(record, version=1)` writes one for tests.
+written by the tracker; `wl_xgaze.rawvideo.pack(record, version=1)` writes one for tests.
 
 ## Pixels
 

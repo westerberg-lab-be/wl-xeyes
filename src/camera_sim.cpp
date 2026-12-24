@@ -2,10 +2,10 @@
 #include <cmath>
 #include <utility>
 
-#include "xeyes/camera.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/camera.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 bool above_zero(double value) { return std::isfinite(value) && value > 0; }
@@ -51,6 +51,7 @@ std::vector<std::vector<std::uint8_t>> as_sent(std::vector<std::vector<std::uint
 
 bool Faults::drops(std::uint64_t frame) const noexcept { return falls_on(frame, drop_every, rng_seed, 1); }
 bool Faults::delays(std::uint64_t frame) const noexcept { return falls_on(frame, late_every, rng_seed, 2); }
+bool Faults::breaks(std::uint64_t frame) const noexcept { return falls_on(frame, broken_every, rng_seed, 3); }
 
 SimCamera::SimCamera(CameraFacts facts, std::vector<std::vector<std::uint8_t>> images, double rate_hz,
                      Faults faults, Clock& clock)
@@ -106,10 +107,11 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
       ++frame_;
       continue;
     }
-    const std::int64_t camera_ns = std::llround(static_cast<double>(frame_) * 1e9 / facts_.rate_hz);
+    const std::int64_t on_time = std::llround(static_cast<double>(frame_ + faults_.missed_first) * 1e9 / facts_.rate_hz);
+    const std::int64_t camera_ns = on_time + (faults_.clock_step_at && frame_ >= *faults_.clock_step_at ? faults_.clock_step_ns : 0);
     const std::int64_t late = !dies && faults_.delays(frame_) ? std::llround(faults_.late_ms * 1e6) : 0;
     // In memory the moment its exposure ends, never before: no image comes before its light is in (pitfall P46).
-    const std::int64_t ready = std::max<std::int64_t>(last_ready_, start_ + camera_ns + std::llround(facts_.exposure_ms * 1e6) + late);
+    const std::int64_t ready = std::max<std::int64_t>(last_ready_, start_ + on_time + std::llround(facts_.exposure_ms * 1e6) + late);
     if (ready > until) return waited();
     clock_.wait_until(ready);
     if (dies) return Lost{"died, as asked"};
@@ -124,6 +126,10 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     header.bits = static_cast<std::uint8_t>(facts_.bits), header.format = facts_.pixel_format;
     header.triggers = frame_;  // every trigger made a frame, the dropped ones too
     header.gain_mdb = 0;       // as its model has it
+    if (faults_.breaks(frame_)) {
+      ++frame_;
+      return Broken{header, "incomplete, as asked"};
+    }
     return Image{images_[frame_++ % images_.size()], header};
   }
 }
@@ -151,4 +157,4 @@ CameraReport SimCamera::report() const { return simulated_report(facts_); }
 
 std::optional<CameraHeat> SimCamera::heat() const noexcept { return simulated_heat(static_cast<double>(clock_.now() - made_ns_) / 1e9); }
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,5 +1,5 @@
 // The small pictures: what is in them, and that they cost the path nothing.
-#include "xeyes/preview.hpp"
+#include "xgaze/preview.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,7 +15,7 @@
 #include "hand_rig.hpp"
 #include "plain_eye.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Json = nlohmann::json;
@@ -167,6 +167,14 @@ TEST_P(PicturesStandStill, pictures_never_slow_the_path) {
   } else {
     ASSERT_TRUE(comes([&] { return holds.load(); }));
   }
+  // ZeroMQ's own thread asks for memory while the reader connects, and on a busy machine did so after the first image. So nothing starts
+  // before it has asked for none for 0.1 s.
+  auto asked = allocations();
+  auto since = std::chrono::steady_clock::now();
+  ASSERT_TRUE(comes([&] {
+    if (const auto now = allocations(); now != asked) asked = now, since = std::chrono::steady_clock::now();
+    return std::chrono::steady_clock::now() - since > 100ms;
+  }));
   SteppedClock clock(1'000'000'000);
   UdpEnd listener;
   const std::vector<Picture> pictures{eye(), eye(203, 168)};
@@ -218,4 +226,4 @@ TEST(Preview, refuses_what_it_cannot_do) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

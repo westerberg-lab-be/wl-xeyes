@@ -1,6 +1,6 @@
 // The finder's and the judge's C++ side alone. What they find, and that they agree with Python, is
-// tests/test_finder.py's, test_validity.py's and test_agreement.py's, through xeyes-find.
-#include "xeyes/finder.hpp"
+// tests/test_finder.py's, test_validity.py's and test_agreement.py's, through xgaze-find.
+#include "xgaze/finder.hpp"
 
 #include <gtest/gtest.h>
 
@@ -13,9 +13,9 @@
 
 #include "allocations.hpp"
 #include "plain_eye.hpp"
-#include "xeyes/validity.hpp"
+#include "xgaze/validity.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 bool nothing(const Found& f) {
@@ -134,9 +134,7 @@ TEST(Finder, LearnsOneAnimalsModel) {
 
 /// Two spots that nothing tells apart are refused, unless the last picture says which is P1: a new finder must know it too.
 TEST(Finder, FollowsAnotherFromItsLastPicture) {
-  Picture two = eye();
-  for (int y = 140; y < 175; ++y) std::fill_n(two.begin() + y * kWide + 205, 30, std::uint8_t{40});  // no P4
-  for (int y = 185; y < 211; ++y) std::copy_n(two.begin() + y * kWide + 182, 26, two.begin() + (y - 60) * kWide + 182);
+  const Picture two = two_alike();
   Finder first(Settings{}, kWide, kHigh, kUm);
   EXPECT_TRUE(std::isnan(first.find(two).p1[0]));
   first.find(eye());
@@ -144,7 +142,53 @@ TEST(Finder, FollowsAnotherFromItsLastPicture) {
   other.p4_search_mm = 0.4;
   Finder next(other, kWide, kHigh, kUm);
   next.follow(first);
-  EXPECT_NEAR(next.find(two).p1[1], 197.5, 0.2);
+  EXPECT_NEAR(next.find(two, true).p1[1], 197.5, 0.2);
+}
+
+/// One missed image, and where P1 was says nothing: a place carried over a gap is what called the wrong spot good after a blink.
+/// `test_validity.py` asks the same of the Python.
+TEST(Judge, P1sPlaceIsGoodForTheVeryNextImageOnly) {
+  Judge judge(Limits{}, 500);
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  Found lost = well, jumped = well;
+  lost.p1 = {kNotFound, kNotFound}, jumped.p1 = {100, 100};
+  const auto only = [&](std::uint64_t which) {
+    for (std::uint64_t pulse = 0; pulse < 2000; ++pulse) EXPECT_EQ(judge.p1_held(pulse), pulse == which) << pulse;
+  };
+  constexpr std::uint64_t kNone = 5000;
+  only(kNone);
+  judge.judge(well, kUm, 7);
+  only(8);
+  judge.judge(lost, kUm, 8);
+  only(kNone);
+  judge.judge(well, kUm, 9);
+  only(10);
+  EXPECT_EQ(judge.judge(jumped, kUm, 10).coarse_mark, live::Mark::not_believable);
+  only(kNone);
+  judge.judge(well, kUm, 3);  // the count starts over
+  only(4);
+}
+
+/// While images keep coming 10 ms or more apart there is no signal: "Give no eye position" (the PI, 2026-12-24; docs/decisions.md).
+TEST(Judge, ImagesThatKeepComing10MsApartGiveNoSignal) {
+  using enum live::Mark;
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  for (const std::uint64_t apart : {9, 10, 50}) {
+    Judge judge(Limits{}, 1000);
+    std::uint64_t pulse = 0;
+    const auto next = [&](std::uint64_t later, live::Mark mark) {
+      const live::EyeSample sample = judge.judge(well, kUm, pulse += later);
+      EXPECT_EQ(sample.fine_mark, mark) << apart << " ms apart, at " << pulse;
+      EXPECT_EQ(sample.coarse_mark, mark) << apart << " ms apart, at " << pulse;
+    };
+    next(1, good);  // the very first value of all
+    for (int k = 0; k < 200; ++k) next(apart, apart < 10 ? good : not_believable);
+    // They come in time again after one more such gap: one image, and then good.
+    next(20, not_believable);
+    for (int k = 0; k < 20; ++k) next(1, good);
+  }
 }
 
 TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {
@@ -182,6 +226,36 @@ TEST(Judge, RefusesLimitsThatCannotWork) {
   refused([](Limits& l) { l.lid_drop_ms = 2000; });
   refused([](Limits&) {}, 0);
   refused([](Limits&) {}, kNotFound);
+}
+
+/// Welfare item 3 (XY-020). A lid at rest over part of the pupil leaves fine good; over the pupil's middle never, not even where
+/// P4 is lower still, which no simulated picture shows. And no memory is asked for.
+TEST(Judge, KeepsFineUnderALidAtRestAndNeverWithTheMiddleHidden) {
+  Found f;
+  f.pupil = {200, 170}, f.axes_px = {167, 137}, f.angle_rad = 0, f.rays_used = 64, f.noise_dn = 2;
+  f.p1 = {194.6, 197.5}, f.p1_height = 7200, f.p1_sigma_px = 1.33, f.p1_misfit = 1.1;
+  f.p4 = {218.9, 156.5}, f.p4_height = 90, f.p4_sigma_px = 1.07, f.p4_misfit = 1;
+  f.lid_upper_mm = 3.6, f.lid_lower_mm = -4;
+  Judge judge(Limits{}, 1000);
+  std::uint64_t pulse = 0;
+  live::EyeSample last;
+  const std::size_t before = allocations();
+  for (int k = 0; k < 100; ++k) last = judge.judge(f, kUm, ++pulse);
+  EXPECT_EQ(last.coarse_mark, live::Mark::good);
+  f.lid_upper_mm = 0.7;  // 0.295 mm above P4
+  for (int k = 0; k < 60; ++k) last = judge.judge(f, kUm, ++pulse);
+  EXPECT_EQ(last.fine_mark, live::Mark::good);
+  EXPECT_EQ(last.coarse_mark, live::Mark::pupil_lost);
+  EXPECT_NEAR(last.fine[0], -24.3, 1e-4);
+  EXPECT_GT(last.fine_confidence, 0);
+  EXPECT_TRUE(std::isnan(last.coarse[0]));
+  f.lid_upper_mm = -0.1, f.p4 = {230, 180};  // 0.2 mm above P4, and past the middle
+  for (int k = 0; k < 60; ++k) {
+    last = judge.judge(f, kUm, ++pulse);
+    ASSERT_EQ(last.fine_mark, live::Mark::blink);
+    ASSERT_EQ(last.coarse_mark, live::Mark::blink);
+  }
+  EXPECT_EQ(allocations(), before);
 }
 
 /// Both lids in view, or the upper alone: half open ends no blink, until a second has made that the rest.
@@ -230,4 +304,4 @@ TEST(Pad, MarksBeforeAndAfterABlink) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

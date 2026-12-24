@@ -1,4 +1,4 @@
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
 #include <unistd.h>
 
@@ -10,7 +10,7 @@
 
 #include "bytes.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'I'}, std::byte{'M'}, std::byte{'G'}};
@@ -217,7 +217,7 @@ Camera::Camera(CameraFacts facts) : facts_(std::move(facts)) {
     throw CameraError(facts_.name + ": an image of " + std::to_string(facts_.width) + " x " +
                       std::to_string(facts_.height) + " fits no record");
   }
-  if (facts_.bits < 8 || facts_.bits > 16 || !xeyes::fits(facts_.pixel_format, static_cast<std::uint8_t>(facts_.bits))) {
+  if (facts_.bits < 8 || facts_.bits > 16 || !xgaze::fits(facts_.pixel_format, static_cast<std::uint8_t>(facts_.bits))) {
     throw CameraError(facts_.name + ": " + std::to_string(facts_.bits) + " bits in " + std::string(name_of(facts_.pixel_format)) +
                       ", which a record cannot hold: mono8 is 8, mono10p 10, mono12p 12, mono16 10, 12 or 16");
   }
@@ -242,7 +242,9 @@ void Camera::arm() {
 Next Camera::next(std::chrono::nanoseconds wait) noexcept {
   if (!std::holds_alternative<Waited>(over_)) return over_;
   const Next next = do_next(wait);
-  if (std::holds_alternative<Lost>(next) || std::holds_alternative<Ended>(next)) over_ = next;
+  const bool goes_on = std::visit(Answers{[](const Image&) { return true; }, [](const Waited&) { return true; }, [](const Broken&) { return true; },
+                                          [](const Lost&) { return false; }, [](const Ended&) { return false; }}, next);
+  if (!goes_on) over_ = next;
   return next;
 }
 
@@ -265,4 +267,4 @@ std::int64_t Camera::until(std::int64_t now, std::chrono::nanoseconds wait) noex
   return now > kEnd - wait.count() ? kEnd : now + wait.count();
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

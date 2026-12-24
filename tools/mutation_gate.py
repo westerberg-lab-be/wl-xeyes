@@ -26,7 +26,7 @@ mutant took in full sweeps' logs (`SWEEP_WEIGHTS`, written by `tools/sweep_weigh
 and the same contiguous order is cut where the weight, not the count, reaches each
 shard's share. Every by-time shard builds its map, whatever its count (`run`).
 
-**A new module cannot silently escape the gate.** Every file in `wl_xeyes/`
+**A new module cannot silently escape the gate.** Every file in `wl_xgaze/`
 must appear in `RETURNS` or in `EXEMPT` with a reason, and this script fails if one
 does not. That is the actual hazard here -- `findings.py` was added earlier today and
 was never added to the workflow's hand-maintained module list, so it would have gone
@@ -102,7 +102,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = "wl_xeyes"
+PACKAGE = "wl_xgaze"
 
 #: Module -> what a neutered body returns, which decides how sharp the answer is.
 #: `[]` for modules whose functions return lists that callers concatenate: it fails
@@ -248,7 +248,7 @@ def select(changed: list[str], *, changed_only: bool = False) -> tuple[list[str]
             if stem in RETURNS:
                 chosen.add(stem)
         elif path.startswith("tests/test_") and path.endswith(".py"):
-            # `tests/test_gaze.py` covers `wl_xeyes/gaze.py`. A test file with
+            # `tests/test_gaze.py` covers `wl_xgaze/gaze.py`. A test file with
             # no module of that name -- `test_reference_tasks.py` -- selects nothing,
             # and the nightly is what covers the gap that leaves.
             stem = Path(path).stem[len("test_") :]
@@ -277,7 +277,7 @@ def _load_mutate():
 
 
 def module_functions(module: str) -> list[str]:
-    """What `tools/mutate.py --all wl_xeyes/<module>.py` would mutate, in its order.
+    """What `tools/mutate.py --all wl_xgaze/<module>.py` would mutate, in its order.
 
     `mutate._function_names` itself: every `def`, module-level or a method, read
     with `ast` and never a pattern (CLAUDE.md: "a tool that reasons about code asks
@@ -297,7 +297,7 @@ def shard_targets(
 
     Sorted here rather than trusted from the caller, so the order -- and with it
     every shard -- depends only on which modules were selected. `functions`, when
-    given, is used instead of reading `wl_xeyes/*.py`, which is what lets a test
+    given, is used instead of reading `wl_xgaze/*.py`, which is what lets a test
     prove the chunking without depending on the package's current shape.
     """
     if functions is None:
@@ -509,7 +509,7 @@ def given_map(own: str | None, reuse: str | None) -> tuple[str, Path | None, str
     """`(OWN | ADOPT | NONE, the map's path, the line saying so)` for the `--map` or
     `--reuse-map` the job was handed. `OWN` only for `--map` of a map whose tree hashes as
     this one's (`tree_hash`). What that map's run proves is narrower than "this job's tree is
-    green": it saw the same files under `wl_xeyes/` and `tests/` pass, on another runner, at
+    green": it saw the same files under `wl_xgaze/` and `tests/` pass, on another runner, at
     another time, with the neighbor heads its key names and whatever pip dependencies and
     Rust toolchain that job installed, possibly days before (a kept key is reused). This
     runner, today's floating dependencies and the toolchain are checked here only by the
@@ -825,7 +825,7 @@ def narrow(
     left out; and a line for each saying why.
 
     **The functions it changed** (the PI, 2026-12-07: a push mutates "only the functions it
-    changed", "not whole changed modules"): of a changed `wl_xeyes/<module>.py`, those
+    changed", "not whole changed modules"): of a changed `wl_xgaze/<module>.py`, those
     `touched_functions` names. **And those its changed tests reached**: of a changed
     `tests/test_<module>.py`, the functions of that module the map says the touched tests
     reached (`touched_tests`, `reached`), so a test weakened or deleted on a push still has

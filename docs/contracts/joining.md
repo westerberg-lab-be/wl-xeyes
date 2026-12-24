@@ -1,10 +1,10 @@
 # Joining fine and coarse gaze, and the fast saccade rule (version 1)
 
 How one eye's two signals become one gaze without a jump, and the rule that says quickly that a saccade has
-started. **These rules run in wl-xcon**, which holds the maps (the design, §4.5). wl-xeyes sends both signals
+started. **These rules run in wl-xcon**, which holds the maps (the design, §4.5). wl-xgaze sends both signals
 and joins nothing. wl-xcon owns this contract once it adopts it; until then this file governs.
 
-- The reference is `wl_xeyes/join.py`: `Joiner`, `Fast`, `Crossed`. It fixes the answers, not the method.
+- The reference is `wl_xgaze/join.py`: `Joiner`, `Fast`, `Crossed`. It fixes the answers, not the method.
 - Examples: `tests/golden/join-v1/`, each trace with the reference's answers.
 - **Everything here was set and tried on simulated eyes only.** What that gave is in
   `docs/measurements/simulation/`, the `joining` record. It claims no precision and no speed for a rig.
@@ -41,6 +41,17 @@ and joins nothing. wl-xcon owns this contract once it adopts it; until then this
 shifts in the eye as it opens and closes, and coarse cannot tell that from the eye turning. The shift stands
 still, so all of it goes into gaze: about 0.6° for 1 mm of pupil in an average person, 1.4° in the worst of ten,
 by arithmetic from a published figure. Coming back to fine puts it right **in one step of that size**.
+
+**Told the pupil's size as well, it can: `step(t, fine, coarse, pupil_mm)`** (added 2026-12-23, weakness A6; not told, no answer changes, so this is
+still version 1). `pupil_mm` is the sample's own. **wl-xcon does not send it yet**, and each step it is left out of is as above.
+
+- While fine is in use and both signals are good, least squares of fine − coarse on the pupil's size, for this eye, since the joiner began; a sample at a time
+  ([Welford 1962](https://doi.org/10.1080/00401706.1962.10490022), its title checked on 2026-12-23), so in a fixed amount of work.
+- When fine goes, that slope is set, with the mean size over the same 0.5 s as `shift`. Coarse is then moved by the slope for every mm that the pupil
+  has changed since. Both stand still until fine has come back and gone again. A step without a size has the last one's.
+- **No slope is used** (`slope` is None) before 10 s of both signals good, or while the sizes seen spread by less than 0.15 mm (SD), or if it comes out
+  steeper than 3° for 1 mm, about twice the worst of ten people.
+- It is a straight line fitted to one session. How straight a macaque's is has not been measured.
 
 **A P4 missed in one image costs 50 ms of fine.** At 1000/s, misses scattered over 1% of images leave about 40%
 of samples on coarse. So scattered misses matter far more than their number says.

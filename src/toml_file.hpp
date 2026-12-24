@@ -5,9 +5,9 @@
 #include <sstream>
 #include <string>
 
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// The file's values. Throws `CameraError`, naming the file and the line.
 inline toml::table parsed_toml(const std::string& path) {
@@ -21,4 +21,4 @@ inline toml::table parsed_toml(const std::string& path) {
   }
 }
 
-}  // namespace xeyes
+}  // namespace xgaze
