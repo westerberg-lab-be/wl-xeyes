@@ -313,7 +313,7 @@ struct Faults {
   std::optional<std::uint64_t> clock_step_at = std::nullopt;  ///< from this frame on, the camera's clock is `clock_step_ns` off
   std::int64_t clock_step_ns = 0;
   /// One image in so many comes incomplete: `Broken`, at the moment and with the header its image would have had. 1 is every one, 0 none.
-  /// Where several fall on one frame, death goes first, then the freeze, then the drop: a frame that never comes is not broken. A late one
+  /// Where several fall on one frame, the freeze goes first, then death, then the drop, then this: a frame that never comes is not broken. A late one
   /// can be broken, and is as late.
   std::uint64_t broken_every = 0;
   /// The camera misses the first so many triggers, as one armed late does: its first frame is a later trigger's, and its count
