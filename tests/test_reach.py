@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import reach
+from wl_xgaze import reach
 
 RECORDS = Path(__file__).resolve().parent.parent / "docs" / "measurements" / "simulation"
 SCREEN = reach.Screen()

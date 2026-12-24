@@ -17,9 +17,9 @@
 
 #include "plain_eye.hpp"
 #include "socket_pair.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 using namespace std::chrono_literals;
 
@@ -134,4 +134,4 @@ struct AtTheEnd {
   ~AtTheEnd() { gate.open(); }
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

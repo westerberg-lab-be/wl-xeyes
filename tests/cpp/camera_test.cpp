@@ -1,4 +1,4 @@
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>
@@ -28,7 +28,7 @@
 namespace {
 
 using namespace std::chrono_literals;
-using namespace xeyes;
+using namespace xgaze;
 using Bytes = std::vector<std::byte>;
 using Pixels = std::vector<std::uint8_t>;
 namespace fs = std::filesystem;
@@ -80,7 +80,7 @@ Bytes records(int count) {
 class Folder {
  public:
   Folder() {
-    std::string name = (fs::temp_directory_path() / "xeyes-XXXXXX").string();
+    std::string name = (fs::temp_directory_path() / "xgaze-XXXXXX").string();
     path_ = mkdtemp(name.data());
   }
   ~Folder() { fs::remove_all(path_); }
@@ -1024,7 +1024,7 @@ TEST(PushCamera, NeverTakesTheNameOfAFile) {
 
 // The camera files -------------------------------------------------------------------------------------
 
-const std::string kExample = XEYES_TESTS "/../cameras/example.toml";
+const std::string kExample = XGAZE_TESTS "/../cameras/example.toml";
 
 std::string text_of(const std::string& path) {
   std::ifstream in(path);

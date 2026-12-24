@@ -1,12 +1,12 @@
-# wl-xeyes, created 2026-12-12 on the PI's approval of its design that day. It
-# was "P10" inside wl-xcon. It takes the eye cameras from wl-xcamacq, which
+# wl-xgaze, created 2026-12-12 on the PI's approval of its design that day. It
+# was "P10" inside wl-xcon, and wl-xeyes until 2026-12-23. It takes the eye cameras from wl-xcamacq, which
 # keeps the behavior cameras only.
 schema: 1
-slug: wl-xeyes
+slug: wl-xgaze
 class: application
 lifecycle: scaffolded
 visibility: public
-remote: https://github.com/westerberg-lab-be/wl-xeyes.git
+remote: https://github.com/westerberg-lab-be/wl-xgaze.git
 
 summary: >-
   The lab's own dual-Purkinje eye tracker. On its own Linux PC it runs two eye
@@ -77,7 +77,7 @@ third_party:
   - name: blake3
     constraint: "==1.8.7"
     why: >-
-      The sums in a session's DONE, written by xeyes-copy. Fetched by hash; its
+      The sums in a session's DONE, written by xgaze-copy. Fetched by hash; its
       reference C implementation built from three of its sources, under CC0 1.0.
   - name: python
     constraint: ">=3.13"
@@ -170,7 +170,7 @@ publishes:
     what: >-
       What wl-xcon sees when the eye tracker, a camera, the link, the lamp or a
       drive fails, and what it does: the pause between trials is wl-xcon's, the
-      restart is xeyes-run's. Version 1. Welfare item 1: the PI reviews both
+      restart is xgaze-run's. Version 1. Welfare item 1: the PI reviews both
       halves, as built, before any animal. Tried on simulated cameras only.
   - name: eye-time-messages
     kind: document
@@ -179,7 +179,7 @@ publishes:
     what: >-
       How the eye tracker asks the rig the time and what wl-xcon answers, 32
       bytes over UDP, and when the time and error in a live sample are a
-      promise. Version 1. A stand-in for the rig is wl_xeyes/timepeer.py. Tried
+      promise. Version 1. A stand-in for the rig is wl_xgaze/timepeer.py. Tried
       on simulated clocks and on one machine only.
   - name: gaze-joining
     kind: document
@@ -189,5 +189,5 @@ publishes:
       How wl-xcon joins an eye's fine gaze (P1 - P4) and its coarse gaze (pupil
       - P1) without a jump, and the fast rules that say a saccade has started.
       Version 1, with golden traces in tests/golden/join-v1/ and a reference in
-      wl_xeyes/join.py. Tried on simulated eyes only. wl-xcon owns it once it
+      wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns it once it
       adopts it (docs/asks/wl-xcon.md); provisional until then.

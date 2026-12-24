@@ -13,8 +13,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, simeyes
-from wl_xeyes.simeyes import Eye, State
+from wl_xgaze import cameras, simeyes
+from wl_xgaze.simeyes import Eye, State
 
 CAMERA = cameras.load(Path(__file__).resolve().parent.parent / "cameras" / "example.toml")
 SMALL = replace(CAMERA, width_px=200, height_px=160)

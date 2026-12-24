@@ -1,5 +1,5 @@
 // The lamp points into an animal's eyes, and the slides move in front of its head: what may be asked of either.
-#include "xeyes/lamp.hpp"
+#include "xgaze/lamp.hpp"
 
 #include <gtest/gtest.h>
 
@@ -8,9 +8,9 @@
 #include <string>
 #include <type_traits>
 
-#include "xeyes/motors.hpp"
+#include "xgaze/motors.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 static_assert(!std::is_default_constructible_v<LampLevel>);
@@ -91,4 +91,4 @@ TEST(Motors, move_for_a_person_at_the_rig_and_never_in_a_session) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

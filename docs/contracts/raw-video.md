@@ -1,10 +1,10 @@
 # Raw video, byte by byte (format version 2)
 
-One image and what is known about it, the same on disk and pushed through a socket. wl-xeyes writes it
+One image and what is known about it, the same on disk and pushed through a socket. wl-xgaze writes it
 and reads it; this file governs.
 
-- Written by `pack` and read by `unpack_image_header` in C++ (`include/xeyes/camera.hpp`), by
-  `wl_xeyes/rawvideo.py` in Python. Both accept and refuse the same bytes.
+- Written by `pack` and read by `unpack_image_header` in C++ (`include/xgaze/camera.hpp`), by
+  `wl_xgaze/rawvideo.py` in Python. Both accept and refuse the same bytes.
 - Examples: `tests/golden/raw-v2/` holds three images in each of `mono8`, `mono10p` and `mono16` (12 bits), and the same
   by name in a `.json` beside each, which also says how each pixel was made (`tools/make_golden_raw_v2.py`). Version 1 is `tests/golden/raw-v1/`.
 - The table below is read by `tests/test_rawvideo.py`. The table and the code cannot disagree.
@@ -57,7 +57,7 @@ arithmetic and not a measurement.
 
 48 bytes: offsets 0 to 47 as above, with 1 at offset 4. Its pixels are `width` × `height` bytes, one a pixel. It reads as
 `bits` 8, `mono8`, `lines` and `lines_read` 0, and `triggers` and `gain_mdb` not known. A version-1 record is never
-written by the tracker; `wl_xeyes.rawvideo.pack(record, version=1)` writes one for tests.
+written by the tracker; `wl_xgaze.rawvideo.pack(record, version=1)` writes one for tests.
 
 ## Pixels
 

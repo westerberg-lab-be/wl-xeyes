@@ -1,7 +1,7 @@
 """What the finder's tests share: small pictures of the example camera, and both finders run alike.
 
 A statistical test comes in two sizes (`sizes`): every day on fewer pictures, and `long`, with the plan's
-numbers, in the full check. The C++ side runs as `xeyes-find`: build it first (README).
+numbers, in the full check. The C++ side runs as `xgaze-find`: build it first (README).
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, finder, simeyes, validity
-from wl_xeyes.finder import Found, Settings
-from wl_xeyes.live import Mark
+from wl_xgaze import cameras, finder, simeyes, validity
+from wl_xgaze.finder import Found, Settings
+from wl_xgaze.live import Mark
 
 ROOT = Path(__file__).resolve().parent.parent
 CAMERA = cameras.load(ROOT / "cameras" / "example.toml")
@@ -47,7 +47,7 @@ def count(engine: str, full: bool, whole: int, cpp: int, numpy: int) -> int:
 
 
 def program(name: str) -> Path:
-    path = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / name
+    path = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / name
     assert path.is_file(), f"{name} is not built: cmake -S . -B build -G Ninja && cmake --build build"
     return path
 
@@ -66,7 +66,7 @@ class Judged:
 
 
 def settings_text(*parts) -> str:
-    """Settings and limits as the file `xeyes-find --settings` reads."""
+    """Settings and limits as the file `xgaze-find --settings` reads."""
     lines = []
     for part in parts:
         for f in fields(part):
@@ -98,7 +98,7 @@ def look(
 
 
 def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
-    command = [program("xeyes-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz)] + ["--alone"] * alone
+    command = [program("xgaze-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz)] + ["--alone"] * alone
     if (settings, limits) != (Settings(), validity.Limits()):
         file = tmp / "settings.toml"
         file.write_text(settings_text(settings, limits), encoding="utf-8")
@@ -150,7 +150,7 @@ def judge(found, engine="numpy", um: float = UM, rate_hz: float = 1000.0, pulses
             f.p4_misfit, f.noise_dn, f.lid_upper_mm, f.lid_lower_mm, f.p1_smear_px, f.p4_smear_px, f.p4_stretch_px, f.p1_dim, f.p1_two))
         for f, k in zip(found, pulses, strict=True)
     ]
-    command = [program("xeyes-find"), "--judge", "--um-per-px", repr(um), "--rate-hz", repr(float(rate_hz))]
+    command = [program("xgaze-find"), "--judge", "--um-per-px", repr(um), "--rate-hz", repr(float(rate_hz))]
     run = subprocess.run(command, input="\n".join(lines) + "\n", capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     rows = list(csv.DictReader(io.StringIO(run.stdout)))
@@ -193,7 +193,7 @@ def p1_at_peak(cam, eye, state, peak_dn: float):
 
 
 def cpp_defaults() -> dict:
-    run = subprocess.run([program("xeyes-find"), "--print-settings"], check=True, capture_output=True, text=True)
+    run = subprocess.run([program("xgaze-find"), "--print-settings"], check=True, capture_output=True, text=True)
     return tomllib.loads(run.stdout)
 
 

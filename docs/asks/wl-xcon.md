@@ -1,4 +1,4 @@
-# What wl-xeyes asks of wl-xcon
+# What wl-xgaze asks of wl-xcon
 
 Nothing here is done in wl-xcon by us. Each part names the contract it rests on. Later tasks of the plan
 add their parts to this file.
@@ -9,7 +9,7 @@ add their parts to this file.
 `tests/golden/live-v1/`. Until then this repository governs it, and a change wanted there is a change
 made here first.
 
-**A reader of its own,** judged by the golden files and against `wl_xeyes.live.Reader`, which is the
+**A reader of its own,** judged by the golden files and against `wl_xgaze.live.Reader`, which is the
 reference for which samples are given and what is counted:
 - It empties the queue once each refresh, at most 32 samples, without allocating. The reference does
   allocate: it fixes the answers, not the method.
@@ -41,7 +41,7 @@ over. It never says blink: the format refuses one that was inferred. `from_openi
 ## 2. Joining fine and coarse, and the fast saccade rule (the design's §4.5)
 
 Not sent yet. **Adopt the rules, then own them:** [the contract](../contracts/joining.md), judged by the golden traces in
-`tests/golden/join-v1/`. The reference, `wl_xeyes/join.py`, allocates; a session's version must not. All of it has been
+`tests/golden/join-v1/`. The reference, `wl_xgaze/join.py`, allocates; a session's version must not. All of it has been
 tried on simulated eyes only.
 
 What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-12-12.
@@ -69,7 +69,7 @@ any animal**. Nothing of it is here.
 
 ## 3. Answering time messages (the design's §5)
 
-Not sent yet. [The contract](../contracts/time-messages.md), with an example in bytes. `wl_xeyes/timepeer.py` is a whole answerer in
+Not sent yet. [The contract](../contracts/time-messages.md), with an example in bytes. `wl_xgaze/timepeer.py` is a whole answerer in
 about 30 lines and may be copied. What was read there first: `gaze.py`, `run.py`, `welfare.py` and ADR-0009, on 2026-12-12.
 
 1. **Say which clock `poll(at)` is on, and make it the rig PC's `CLOCK_MONOTONIC`**, in Python `time.monotonic()`. Today `at` is

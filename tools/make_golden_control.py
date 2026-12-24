@@ -3,7 +3,7 @@
     python tools/make_golden_control.py
 
 Each pair is `NN-name.request.msgpack` and `NN-name.reply.msgpack`, the bytes as they went, and all of them are in
-`pairs.json` for people. They come from one run of `xeyes-track`, started by `xeyes-run`, with two simulated eyes, in this order; the numbers in the
+`pairs.json` for people. They come from one run of `xgaze-track`, started by `xgaze-run`, with two simulated eyes, in this order; the numbers in the
 answers are that run's. For whoever writes a console (`docs/contracts/control.md`), and for `tests/test_control.py`.
 """
 

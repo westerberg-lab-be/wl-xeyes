@@ -25,13 +25,13 @@
 
 #include "feed.hpp"
 #include "roomy.hpp"
-#include "xeyes/record.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/record.hpp"
+#include "xgaze/track.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
-using namespace xeyes;
+using namespace xgaze;
 
 int ended(Recorder& recorder) {
   recorder.close();
@@ -218,7 +218,7 @@ int path(const std::vector<std::string>& given) {
     else a.push_back(given[k]);
   }
   Setup setup = load_setup(a[2]);
-  for (auto& eye : setup.eyes) eye.camera.image_delay = ImageDelay{0, 0};  // as `xeyes-track` has a file's images: at the exposure's end
+  for (auto& eye : setup.eyes) eye.camera.image_delay = ImageDelay{0, 0};  // as `xgaze-track` has a file's images: at the exposure's end
   constexpr std::int64_t kStart = 5'000'000'000;  // the first image's arrival, in `tests/sessions.py`'s videos
   constexpr std::int64_t kLab = 1'797'000'000'000'000'000;
   std::int64_t start = 0;  // and in this one
@@ -241,7 +241,7 @@ int path(const std::vector<std::string>& given) {
                     .box = no_box ? nullptr : &box};
   Recorder recorder({a[3], a[4], a[5], a[6], "example-" + a[6], "simulated", "both"}, setup, Keep::full, limits, clock,
                     [](std::int64_t ns) { return LabTime{kLab - kStart + ns}; }, std::move(hardware));
-  if (restarts > 0) {  // as `xeyes-track` begins a recording that goes on with a session after its program stopped
+  if (restarts > 0) {  // as `xgaze-track` begins a recording that goes on with a session after its program stopped
     recorder.event({.event = "restarted", .why = "it was killed (signal 9)", .value = static_cast<double>(restarts)});
   }
   const std::string session = own(a[3], recorder);

@@ -1,5 +1,5 @@
 // What goes on the cable, and what is counted when it does not.
-#include "xeyes/send.hpp"
+#include "xgaze/send.hpp"
 
 #include <gtest/gtest.h>
 
@@ -9,7 +9,7 @@
 #include "allocations.hpp"
 #include "socket_pair.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Sample;
@@ -47,7 +47,7 @@ TEST(Sender, EachMessageRepeatsTheSamplesBeforeIt) {
   const auto first = ends.take();
   ASSERT_TRUE(first);
   EXPECT_EQ(pulses(*first), Pulses{1});
-  EXPECT_EQ(first->tracker, live::Tracker::wl_xeyes);
+  EXPECT_EQ(first->tracker, live::Tracker::wl_xgaze);
   EXPECT_EQ(first->version, (std::array<std::uint16_t, 3>{1, 2, 3}));
   EXPECT_EQ(first->setup, 4);
   EXPECT_EQ(first->settings, 5U);
@@ -162,4 +162,4 @@ TEST(Sender, RefusesWhatItCannotUse) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,6 +1,6 @@
 # Ours against OpenIris: the four tests, and who hands over what
 
-Until our tracker passes these tests, its data train animals and are not analyzed (the design's §8). `python -m wl_xeyes.compare report` works
+Until our tracker passes these tests, its data train animals and are not analyzed (the design's §8). `python -m wl_xgaze.compare report` works
 them out and writes one page for people, `compare.html`, and the same as `compare.json`. This page says what each test does, and what each
 person prepares. Ours, from the design's §8; nothing here comes from OpenIris, and its operator brings its results to **our** table.
 
@@ -14,14 +14,14 @@ data are trusted.
 
 1. **Record** 3 sessions of 30 minutes or more in one animal at 500 images a second, with **full** video, and dots to look at.
 2. **Write down, before anybody sees a result, when a sample of OpenIris counts as usable.** It goes in the head of its table.
-3. `xeyes-retrack SESSION STORAGE` for each recording (`docs/contracts/improved.md`), then `compare table` and `compare images`, below.
+3. `xgaze-retrack SESSION STORAGE` for each recording (`docs/contracts/improved.md`), then `compare table` and `compare images`, below.
 4. OpenIris's operator runs it on the same video and hands over its table. Two people label the images.
 5. `compare report`.
 
 ```sh
-python -m wl_xeyes.compare table  --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out ours.csv
-python -m wl_xeyes.compare images --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out images.csv
-python -m wl_xeyes.compare report --ours ours.csv --theirs theirs.csv --labels first.csv second.csv --dots dots.csv --out FOLDER
+python -m wl_xgaze.compare table  --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out ours.csv
+python -m wl_xgaze.compare images --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out images.csv
+python -m wl_xgaze.compare report --ours ours.csv --theirs theirs.csv --labels first.csv second.csv --dots dots.csv --out FOLDER
 ```
 
 The names (`one`, `two`) are the sessions' names in every file below. The command ends with 0 for a pass, 1 for any other answer and 2 if it could not be worked out.
@@ -122,5 +122,5 @@ Losing every twentieth image leaves 95% usable and no fine gaze at all.
 
 ## The limits
 
-`Limits` in `wl_xeyes/compare.py` holds each number, and the page lists them all, with whose they are: the design's, or ours. Ours only ever turn a pass into "not enough".
+`Limits` in `wl_xgaze/compare.py` holds each number, and the page lists them all, with whose they are: the design's, or ours. Ours only ever turn a pass into "not enough".
 `--set NAME=NUMBER` uses another one; the page then says so before anything else, and that it decides nothing.

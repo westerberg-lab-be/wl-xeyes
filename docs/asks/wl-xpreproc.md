@@ -1,4 +1,4 @@
-# What wl-xeyes asks of wl-xpreproc, and what it answered
+# What wl-xgaze asks of wl-xpreproc, and what it answered
 
 Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
 side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**
@@ -41,7 +41,7 @@ of `{1}` reads it; nothing was ever written as version 0 outside our tests. Your
 changed the files before the freeze: which trigger an image is, and two new events.
 
 The goldens, in `tests/golden/`, made by `tools/make_golden_session.py` (simulated; not the same bytes each time it runs: recording ids, lab times and the patches kept differ, XY-088) and each read by
-`wl_xeyes.files` in `tests/test_files.py` (`test_the_golden_*`):
+`wl_xgaze.files` in `tests/test_files.py` (`test_the_golden_*`):
 
 | Golden | What it holds | For your case |
 |---|---|---|
@@ -100,7 +100,7 @@ ms (XY-014); and plan on barcode and lab time to place the file, since the volta
 
 1. **Nothing in `xeyes/` changes after the session**, as agreed: what packing and copying add is written on the storage side only.
 2. **Video there is packed**: `video/left-0001.ximz` in place of `.ximg`, lossless, about half the size on simulated images. `docs/contracts/xeyes-files.md`,
-   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xeyes/packed.py` is 100 lines to copy, or
+   "Packed video", has the form (zstd frames, the mean picture of up to 32 images taken off); `wl_xgaze/packed.py` is 100 lines to copy, or
    `files.open(…)` reads both kinds alike. `patches.bin` is as it was.
 3. **Read a recording there only when `storage.json` says `copied.whole` is true.** Until then some of it is still on the recording PC. A name ending
    in `.part` is never a copy.
@@ -200,7 +200,7 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     0.5 s apart; `left-every-0001` holds pulses 300 to 1400; a blink of the left eye at pulses 700 to 709. With the defaults this is about 21% more video
     than condensed kept before at 1000/s, 25% at 500/s (sums, `xeyes-files.md`, "Size").
 11. **`DONE`** (`xeyes-files.md`, "DONE"): your DoneMarker, version 1 (Task 12c; Task 12b wrote another shape, which your watcher would have refused).
-    `xeyes-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
+    `xgaze-copy --session <session>/xeyes` writes it once wl-xcon's `session_over` is in the last recording and every recording is whole on the lab's
     storage, last and never again. It lists every file of `<session>/xeyes/` but itself, with `bytes` and `blake3`. The record Task 12b put in it is
     `recordings.json`, the first file written and listed in DONE: every number from 1 to the highest, `whole`, `missing` or `empty` with the reason, and the
     BLAKE3 of `patches.bin` and each packed `.ximz` as stored. A killed recording is listed like the others, with `closed` false.
@@ -215,7 +215,7 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
 ## After the whole-build review of build-1, not yet sent
 
 13. **`<session>/xeyes/session_over.json` may be there**, seldom: wl-xcon's word that the session is over where no recording could take it (the tracker
-    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xeyes-copy` takes it as it takes a `session_over`
+    restarted and had not recorded the session again, or none ran, or its recorder had no room left). `xgaze-copy` takes it as it takes a `session_over`
     line, for the recordings up to its `after`, and `DONE` lists it like any other file (`xeyes-files.md`, "DONE"). Nothing in it is a measurement.
 14. **`DONE` never lists an unfinished file**: a `DONE.<hex>.part` or `recordings.json.<hex>.part` that a killed copy left is taken away before the sums
     are taken, and one left beside a `DONE` that is there is taken away if it is the same file.
@@ -226,7 +226,7 @@ them. The examples below are from `1000/xeyes/1/` there, where all of the hardwa
     `event` "lamp_dim_band", `after` (the highest-numbered recording then), `lab_ns`, and the last band asked (`value`, `who`) with how many asks
     it stands for (`asks`) between `first_lab_ns` and `last_lab_ns`. Taken by a recording, it is a `lamp_dim_band` line after `restarted` instead.
     It says when the console's warning ends, never a measurement; `DONE` lists it like any other file, and never a half-written one
-    (`lamp_dim_band.<lab_ns>.json.<hex>.part`), which `xeyes-copy` takes away as in item 14.
+    (`lamp_dim_band.<lab_ns>.json.<hex>.part`), which `xgaze-copy` takes away as in item 14.
 
 ## Your question (b), answered case by case (2026-12-21, XY-087)
 

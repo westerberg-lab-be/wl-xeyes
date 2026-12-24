@@ -1,4 +1,4 @@
-# Working conventions — wl-xeyes
+# Working conventions — wl-xgaze
 
 These conventions bind every session (human- or AI-driven) working in this repository. They are
 wl-xcon's (its `CLAUDE.md`), as they apply to an eye tracker, plus the clean-room rule.

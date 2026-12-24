@@ -17,7 +17,7 @@ from pathlib import Path
 import cable
 import numpy as np
 
-from wl_xeyes import cameras, live, rawvideo, simeyes, simmotion
+from wl_xgaze import cameras, live, rawvideo, simeyes, simmotion
 
 CAMERA = cable.ROOT / "cameras" / "example.toml"
 PICTURES = 100

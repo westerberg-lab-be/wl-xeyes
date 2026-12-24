@@ -1,7 +1,7 @@
-"""A recording read again by `xeyes-retrack`: the same finder gives the same numbers, what a re-read cannot know is marked, and
+"""A recording read again by `xgaze-retrack`: the same finder gives the same numbers, what a re-read cannot know is marked, and
 nothing that was recorded is ever touched, whatever is asked and wherever it is killed. The format is `docs/contracts/improved.md`.
 
-The recordings are those of `tests/sessions.py`, made by `xeyes-track`, and golden ones."""
+The recordings are those of `tests/sessions.py`, made by `xgaze-track`, and golden ones."""
 
 from __future__ import annotations
 
@@ -21,10 +21,10 @@ import pytest
 import sessions
 from pictures import ROOT, p1_at_peak, program, two_p1s
 
-from wl_xeyes import files, improved, rawvideo, simeyes
-from wl_xeyes.improved import NOT_READ_AGAIN, Source
-from wl_xeyes.live import Mark
-from wl_xeyes.rawvideo import Eye
+from wl_xgaze import files, improved, rawvideo, simeyes
+from wl_xgaze.improved import NOT_READ_AGAIN, Source
+from wl_xgaze.live import Mark
+from wl_xgaze.rawvideo import Eye
 
 IMAGES = 240
 CONTRACT = ROOT / "docs" / "contracts" / "improved.md"
@@ -58,7 +58,7 @@ def copied(ran, tmp_path):
 
 
 def again(folder: Path, *more, session=None, storage=None, says=0, **how) -> subprocess.CompletedProcess:
-    run = subprocess.run([program("xeyes-retrack"), session or folder / "one" / "xeyes" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
+    run = subprocess.run([program("xgaze-retrack"), session or folder / "one" / "xeyes" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
                          capture_output=True, text=True, timeout=120, **how)
     assert run.returncode == says, run.stdout + run.stderr
     return run
@@ -254,8 +254,8 @@ def test_packed_video_is_read_alike(copied):
     again(copied)
     lab = copied / "lab"
     lab.mkdir()
-    subprocess.run([program("xeyes-copy"), "--mark", lab], check=True, capture_output=True)
-    subprocess.run([program("xeyes-copy"), "--from", copied / "storage" / "one" / "1", "--to", lab / "one" / "1"], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--mark", lab], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--from", copied / "storage" / "one" / "1", "--to", lab / "one" / "1"], check=True, capture_output=True)
     again(copied, storage=lab / "one" / "1")
     plain, packed = improved.open(copied / "storage" / "one" / "1"), improved.open(lab / "one" / "1")
     assert plain.rows.tobytes() == packed.rows.tobytes() and (packed.rows.left_source == Source.VIDEO).sum() == IMAGES - 1
@@ -416,7 +416,7 @@ def test_each_re_read_gets_its_own_number(copied):
         assert len(wrong) == 1 and whose in wrong[0], wrong
         path.write_bytes(was)
     # Two at once, each with its own.
-    here = [subprocess.Popen([program("xeyes-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    here = [subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             for _ in range(2)]
     said = [(one.communicate(timeout=60)[1], one.returncode) for one in here]
     assert all(code == 0 or "right now" in text for text, code in said) and len(improved.numbers(storage)) in (4, 5)
@@ -431,7 +431,7 @@ def test_killed_anywhere_it_leaves_no_result(copied):
     for part in np.tile(np.linspace(0.02, 0.99, 12), 5):
         if killed >= 12:
             break
-        one = subprocess.Popen([program("xeyes-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL)
+        one = subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL)
         time.sleep(took * part)
         one.send_signal(signal.SIGKILL)
         killed += one.wait() == -signal.SIGKILL
@@ -471,7 +471,7 @@ def test_folders_of_two_recordings_are_refused(copied):
 
 def test_a_recording_that_is_being_made_or_copied_is_left_alone(copied):
     storage = copied / "storage" / "one" / "1"
-    for how, said in ((fcntl.LOCK_SH, "being made"), (fcntl.LOCK_EX, "xeyes-copy")):
+    for how, said in ((fcntl.LOCK_SH, "being made"), (fcntl.LOCK_EX, "xgaze-copy")):
         fd = os.open(storage, os.O_RDONLY)
         try:
             fcntl.flock(fd, how)

@@ -84,7 +84,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
       - run: python -m playwright install --with-deps --only-shell chromium  # tests/test_mockups.py
-      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXEYES_SANITIZE=${{ matrix.sanitize }}
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXGAZE_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: pytest -q
@@ -117,9 +117,9 @@ jobs:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
       # The path's threads, watched for races.
-      - run: cmake -S . -B build-threads -G Ninja -DXEYES_SANITIZE_THREADS=ON
-      - run: cmake --build build-threads --target xeyes_tests
-      - run: build-threads/xeyes_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:Packed*:Held*:Space*:Sessions*:Storage*:AtOnePulse*:Changing*:Preview*:Restart*:Kept*'
+      - run: cmake -S . -B build-threads -G Ninja -DXGAZE_SANITIZE_THREADS=ON
+      - run: cmake --build build-threads --target xgaze_tests
+      - run: build-threads/xgaze_tests --gtest_filter='Pair*:Sender*:Tracker*:NoAlloc*:Record*:NewestMap*:RigClock*:Packed*:Held*:Space*:Sessions*:Storage*:AtOnePulse*:Changing*:Preview*:Restart*:Kept*'
 
   mutation:
     # Part of the full check, never of a push. One job: the suite is short, and the gate runs each

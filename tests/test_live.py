@@ -1,7 +1,7 @@
 """The live sample's format: the document, the golden files, Python and C++ all say the same.
 
 The offsets come from the tables in `docs/contracts/live-sample.md`, read here, so nothing in this file
-is checked against the code's own idea of the layout. The C++ side runs as `xeyes_live_echo`, which
+is checked against the code's own idea of the layout. The C++ side runs as `xgaze_live_echo`, which
 unpacks and re-packs whatever it is given: build it first (README)."""
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from wl_xeyes import live
-from wl_xeyes.live import Barcode, Flag, FormatError, Mark, SaidBy, Tracker
+from wl_xgaze import live
+from wl_xgaze.live import Barcode, Flag, FormatError, Mark, SaidBy, Tracker
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "live-sample.md"
@@ -100,7 +100,7 @@ def patched(data: bytes, at: int, kind: str, new) -> bytes:
 
 def through_cpp(buffers: list[bytes]) -> list[bytes]:
     """Each buffer unpacked and packed again by C++; empty where C++ refused it."""
-    echo = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes_live_echo"
+    echo = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / "xgaze_live_echo"
     assert echo.is_file(), f"{echo.name} is not built: cmake -S . -B build -G Ninja && cmake --build build"
     sent = b"".join(struct.pack("<I", len(b)) + b for b in buffers)
     got = subprocess.run([echo], input=sent, check=True, capture_output=True).stdout

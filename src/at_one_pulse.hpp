@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace xeyes {
+namespace xgaze {
 
 /// **One change that several threads go over to at one and the same pulse.** The two receiving threads ask, for each
 /// image, whether it comes before the change or after; one other thread makes changes. Nobody waits for anybody.
@@ -73,4 +73,4 @@ class AtOnePulse {
   std::array<std::atomic<Place>, 2> from_{};  // where the last two changes begin
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -3,13 +3,13 @@
 //  1. What was recorded is opened for reading, and nothing else ever is. Nobody may be recording it or taking it away meanwhile.
 //  2. `improved/<n>.part/` is made, n being the first number never used here. Everything is written in there.
 //  3. Each eye, on a thread of its own, goes through its rows in order. An image that the video has is found and judged as
-//     `xeyes-track` does it: the same `Finder`, the same `Judge`, every image in order. Where the video has none, the pixels kept
+//     `xgaze-track` does it: the same `Finder`, the same `Judge`, every image in order. Where the video has none, the pixels kept
 //     around P1 and P4 are put where they were in a drawn picture of the eye, and the same finder reads that (`StandIn`).
 //     What neither can say is marked `kNotReadAgain`.
 //  4. Every file is compared with the sum taken while it was recorded, as it is read. One that differs ends it without a result.
 //  5. The rows and their description are brought to the drive, and only then does the folder get its name, at once. So whatever has the
 //     name is whole, and whoever is killed leaves an `<n>.part`, whose number is not used again.
-#include "xeyes/record_again.hpp"
+#include "xgaze/record_again.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -38,12 +38,12 @@
 #include "record_files.hpp"
 #include "record_row.hpp"
 #include "setting_names.hpp"
-#include "xeyes/finder.hpp"
-#include "xeyes/setup.hpp"
-#include "xeyes/validity.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/finder.hpp"
+#include "xgaze/setup.hpp"
+#include "xgaze/validity.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -848,12 +848,12 @@ Descriptor held_to_read(const fs::path& storage, const Json& stored) {
   Descriptor folder(::open(storage.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (!folder) no(storage.string(), errno);
   if (stored.contains("copied")) {
-    if (!stored.at("copied").value("whole", false)) no("the copying to this storage has not come to its end. Run xeyes-copy again");
+    if (!stored.at("copied").value("whole", false)) no("the copying to this storage has not come to its end. Run xgaze-copy again");
     return Descriptor(folder.release());
   }
   const Held held = holder_of(folder.get());
-  if (held == Held::recorder) no("this recording is being made, or read again by another xeyes-retrack, right now");
-  if (held == Held::copier || !try_lock(folder.get(), LOCK_SH)) no("xeyes-copy is at this recording right now");
+  if (held == Held::recorder) no("this recording is being made, or read again by another xgaze-retrack, right now");
+  if (held == Held::copier || !try_lock(folder.get(), LOCK_SH)) no("xgaze-copy is at this recording right now");
   return Descriptor(folder.release());
 }
 
@@ -883,7 +883,7 @@ std::pair<std::vector<VideoFile>, Json> videos_of(const fs::path& storage, const
     if (ending == ".json") {
       if (about->value("kept", "") != "for now" && !fs::exists(beside(".ximg")) && !fs::exists(beside(".ximz"))) missing.push_back("video/" + stem);
     } else if (ending == ".ximg" || ending == ".ximz") {
-      if (ending == ".ximz" && !about) no("video/" + stem + ".ximz: a copy without its description: the copying was stopped. Run xeyes-copy again");
+      if (ending == ".ximz" && !about) no("video/" + stem + ".ximz: a copy without its description: the copying was stopped. Run xgaze-copy again");
       VideoFile file{path, std::nullopt, std::nullopt};
       if (about && about->contains("restarts")) file.restarts = about->at("restarts").get<std::uint32_t>();
       if (about) file.said = sum_in(*about);
@@ -1075,4 +1075,4 @@ RetrackCounts read_again(const RetrackOptions& options) {
   }
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

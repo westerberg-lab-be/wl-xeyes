@@ -18,9 +18,9 @@
 
 #include "bytes.hpp"
 #include "record_files.hpp"
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 // Higher levels are slower and pack noise no better (docs/measurements/dev-mac/2026-12-12-compress.md).
@@ -304,4 +304,4 @@ std::string Blake3::hex() const {
   return text;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

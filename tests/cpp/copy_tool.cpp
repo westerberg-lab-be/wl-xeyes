@@ -1,16 +1,16 @@
-// Stands between xeyes-copy and the system for tests/test_copy.py: each call that changes a drive is counted and noted,
-// and at the one the test names something goes wrong. xeyes-copy itself is built in unchanged.
+// Stands between xgaze-copy and the system for tests/test_copy.py: each call that changes a drive is counted and noted,
+// and at the one the test names something goes wrong. xgaze-copy itself is built in unchanged.
 //
-//   XEYES_TRACE=FILE  a line for each call: its number, its name, and the file
-//   XEYES_AT=N        the call before which it happens; XEYES_DO says what:
+//   XGAZE_TRACE=FILE  a line for each call: its number, its name, and the file
+//   XGAZE_AT=N        the call before which it happens; XGAZE_DO says what:
 //     kill                  the program is gone
 //     half                  half of what is being written is, and the program is gone
 //     flip                  one bit of what is being written is another by the time it lies there
 //     full                  from here on no write has room
-//     swap                  XEYES_ONE is taken away, and XEYES_OTHER comes in under its name (a storage that went and came back)
-//     touch                 one byte of XEYES_ONE is changed, and its times are set back
-//     misread               the first time XEYES_ONE is read, one bit comes wrong; at no call in particular
-//     lock                  the folder XEYES_ONE is being recorded to from now on
+//     swap                  XGAZE_ONE is taken away, and XGAZE_OTHER comes in under its name (a storage that went and came back)
+//     touch                 one byte of XGAZE_ONE is changed, and its times are set back
+//     misread               the first time XGAZE_ONE is read, one bit comes wrong; at no call in particular
+//     lock                  the folder XGAZE_ONE is being recorded to from now on
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -59,8 +59,8 @@ bool full = false;
 /// Whether this call is the one, and it is to go wrong in a way of its own; the rest is done here.
 bool now(const char* call, const std::string& file, const char* own = "") {
   static int count = 0;
-  static const std::string trace = word("XEYES_TRACE"), todo = word("XEYES_DO"), one = word("XEYES_ONE"), other = word("XEYES_OTHER");
-  static const int at = std::atoi(word("XEYES_AT").c_str());
+  static const std::string trace = word("XGAZE_TRACE"), todo = word("XGAZE_DO"), one = word("XGAZE_ONE"), other = word("XGAZE_OTHER");
+  static const int at = std::atoi(word("XGAZE_AT").c_str());
   ++count;
   if (!trace.empty()) {
     const int fd = open(trace.c_str(), O_CREAT | O_APPEND | O_WRONLY, 0644);
@@ -100,7 +100,7 @@ extern "C" {
 ssize_t write(int fd, const void* data, size_t size) {
   struct stat is;
   if (fstat(fd, &is) != 0 || !S_ISREG(is.st_mode) || fd <= 2) return real<Write>("write")(fd, data, size);
-  const std::string todo = word("XEYES_DO"), path = path_of(fd);
+  const std::string todo = word("XGAZE_DO"), path = path_of(fd);
   if (now("write", path, todo == "half" ? "half" : "flip")) {
     if (todo == "half") {
       real<Write>("write")(fd, data, size / 2);
@@ -119,8 +119,8 @@ ssize_t write(int fd, const void* data, size_t size) {
 
 ssize_t read(int fd, void* data, size_t size) {
   const ssize_t got = real<ssize_t (*)(int, void*, size_t)>("read")(fd, data, size);
-  static bool done = word("XEYES_DO") != "misread";
-  if (!done && got > 0 && path_of(fd) == word("XEYES_ONE")) {
+  static bool done = word("XGAZE_DO") != "misread";
+  if (!done && got > 0 && path_of(fd) == word("XGAZE_ONE")) {
     done = true;
     static_cast<char*>(data)[got / 2] = static_cast<char>(static_cast<char*>(data)[got / 2] ^ 4);
   }

@@ -12,9 +12,9 @@
 #include <optional>
 #include <span>
 
-#include "xeyes/live.hpp"
+#include "xgaze/live.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// The reading end of a datagram socket: each message as it came, or nothing.
 class ReadingEnd {
@@ -78,4 +78,4 @@ class UdpEnd : public ReadingEnd {
   std::optional<live::Message> take() { return ReadingEnd::take(10); }
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

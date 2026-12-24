@@ -3,7 +3,7 @@
 
     python tools/measure_clock.py --machine dev-mac [--cable HOST:PORT] [--seconds 120]
 
-`tools/cable.py` says how to run it between two PCs. Asks ten times a second, as `xeyes-track --time` does, and before taking in
+`tools/cable.py` says how to run it between two PCs. Asks ten times a second, as `xgaze-track --time` does, and before taking in
 each answer writes down what the answers so far say of the rig's clock. **On loopback both ends read one clock, so the true
 difference is 0 and the true error is known.** Between two PCs it is not; there each new answer, whose own four times prove
 limits for the rig's clock, is held against what was said before it came.

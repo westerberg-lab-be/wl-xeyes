@@ -23,7 +23,7 @@ from dataclasses import replace
 import cable
 import numpy as np
 
-from wl_xeyes import cameras, simeyes, simmotion
+from wl_xgaze import cameras, simeyes, simmotion
 
 try:
     from compression import zstd
@@ -69,7 +69,7 @@ def less_the_one_before(images: np.ndarray) -> Taken:
 
 
 def less_their_mean(images: np.ndarray) -> Taken:
-    """What `xeyes-copy` does: the mean goes along, and each image is what it differs from it by."""
+    """What `xgaze-copy` does: the mean goes along, and each image is what it differs from it by."""
     mean = np.rint(images.mean(axis=0)).astype(np.uint8)
     return np.concatenate([mean[None], images - mean]), lambda less: less[1:] + less[0]
 

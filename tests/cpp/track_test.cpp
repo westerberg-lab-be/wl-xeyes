@@ -1,5 +1,5 @@
 // The path with its threads: images in, samples on a socket. What each piece does alone is tested beside it.
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
 #include <gtest/gtest.h>
 
@@ -17,7 +17,7 @@
 #include "rows.hpp"
 #include "socket_pair.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -402,4 +402,4 @@ TEST(Tracker, refuses_two_rates) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

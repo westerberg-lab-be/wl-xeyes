@@ -13,11 +13,11 @@ import numpy as np
 import pytest
 from pictures import UM, both, camera, count, judge, look, sizes
 
-from wl_xeyes import simeyes, simmotion
-from wl_xeyes.finder import Found
-from wl_xeyes.live import EyeSample, Mark, SaidBy
-from wl_xeyes.simeyes import Eye, State
-from wl_xeyes.validity import Judge, Limits, pad
+from wl_xgaze import simeyes, simmotion
+from wl_xgaze.finder import Found
+from wl_xgaze.live import EyeSample, Mark, SaidBy
+from wl_xgaze.simeyes import Eye, State
+from wl_xgaze.validity import Judge, Limits, pad
 
 rates = pytest.mark.parametrize("rate", [500, 1000])
 

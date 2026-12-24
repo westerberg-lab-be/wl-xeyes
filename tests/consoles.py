@@ -1,4 +1,4 @@
-"""A console for the tests: starts `xeyes-track`, sends it commands and reads its pictures, by `docs/contracts/control.md`.
+"""A console for the tests: starts `xgaze-track`, sends it commands and reads its pictures, by `docs/contracts/control.md`.
 
 Its images come from simulated cameras that go round a short video, or one by one from the test (`Hand`).
 """
@@ -21,8 +21,8 @@ import zmq
 from pictures import camera, program
 from sessions import Listener, camera_file
 
-from wl_xeyes import live, rawvideo, simeyes, simmotion
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import live, rawvideo, simeyes, simmotion
+from wl_xgaze.rawvideo import Eye, Record
 
 WIDE, HIGH = 420, 360
 CAMERA = camera(WIDE, HIGH)
@@ -55,8 +55,8 @@ def videos(folder: Path, images: int = 24, eye: simeyes.Eye | None = None, snr: 
 
 
 class Console:
-    """`xeyes-track` with a control port. `ask` gives the answer, whatever it is; `do` insists on a yes. With `run`, it is started by
-    `xeyes-run` with those options. `delay_ms`: the cameras' `image_delay_ms`, if they have one."""
+    """`xgaze-track` with a control port. `ask` gives the answer, whatever it is; `do` insists on a yes. With `run`, it is started by
+    `xgaze-run` with those options. `delay_ms`: the cameras' `image_delay_ms`, if they have one."""
 
     def __init__(self, folder: Path, *more, settings: str = "", rate_hz: float = 500.0, kind: str = "sim",
                  clock: str = "real", storage: bool = True, left: str = "", right: str = "", run: tuple[str, ...] | None = None,
@@ -72,13 +72,13 @@ class Console:
             f'camera = "{facts.name}"\nsetup = 3\nnumber = 14\n{settings}{"" if "space_" in settings else ROOMY}', encoding="utf-8")
         self.samples = Listener()
         command = [
-            program("xeyes-track"), "--left", left or f"{kind}:{folder / 'left.ximg'}", "--right", right or f"{kind}:{folder / 'right.ximg'}",
+            program("xgaze-track"), "--left", left or f"{kind}:{folder / 'left.ximg'}", "--right", right or f"{kind}:{folder / 'right.ximg'}",
             "--settings", self.settings, "--to", "127.0.0.1:{}".format(self.samples.address[1]), "--clock", clock,
             "--control", "127.0.0.1:0", *more]
         if storage:
             command += ["--storage", f"eyes={folder / 'storage'}"]
         if run is not None:
-            command = [program("xeyes-run"), *run, "--", *command[1:]]
+            command = [program("xgaze-run"), *run, "--", *command[1:]]
         self.run = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
         self.said: list[str] = []
         self.address = ""

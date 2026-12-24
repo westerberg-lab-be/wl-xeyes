@@ -54,7 +54,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   sum says: 76% of the screen against 83%. *We:* both numbers are written side by side, and an animal
   gives the real one.
 - **P44. A trace whose numbers are too small looks quiet.** In pixels, and in degrees by one shared map, a program that gives 5% less for the same movement
-  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xeyes/compare.py`).
+  also jitters 5% less. *We:* when two programs' noise is compared, both are first brought to one scale by the looks at the dots (`wl_xgaze/compare.py`).
 
 ## In time
 - **P10. The middle of the exposure, not the arrival.** *We:* every sample carries mid-exposure time
@@ -123,7 +123,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the
-  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xeyes-copy --mark`), and the mark and the folder
+  original goes. *We:* the lab's storage carries a mark, made once by a person while it is mounted (`xgaze-copy --mark`), and the mark and the folder
   are looked at again before each removal.
 - **P36. A copy read back at once comes from this PC's memory,** whatever became of it on the way. *We:* it is synced, let go of, and then
   read. What a storage's own memory holds cannot be let go from here.
@@ -137,7 +137,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   is told since when none came.
 
 ## When something stops
-- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xeyes-run` has no camera, opens no
+- **P40. A watcher dies of what killed the watched.** A full memory, a drive that stands still, a terminal that is gone. *We:* `xgaze-run` has no camera, opens no
   file, asks no drive, and writes a line only where it would not wait; the tracker has a process group of its own; what must outlive it is in memory that both share.
 - **P41. "Ended" is not "gone".** A program told to end may still hold its cameras: a drive that stands still keeps it for ever, and not even the system can end it.
   *We:* another is started only after the system has said that this one is gone, and each tracker holds a lock on its cameras' names besides.

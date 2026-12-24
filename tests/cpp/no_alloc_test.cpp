@@ -12,9 +12,9 @@
 #include "plain_eye.hpp"
 #include "roomy.hpp"
 #include "socket_pair.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -160,4 +160,4 @@ TEST(NoAlloc, WithTheRigsClockWhileRecording) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,6 +1,6 @@
 // What the hardware says of itself reaches the files, and what it says nothing of is said to be unknown (the completeness
 // review of 2026-12-13: G1, G3, G4, G5, G9).
-#include "xeyes/hardware.hpp"
+#include "xgaze/hardware.hpp"
 
 #include <gtest/gtest.h>
 
@@ -17,12 +17,12 @@
 #include "folder.hpp"
 #include "roomy.hpp"
 #include "rows.hpp"
-#include "xeyes/eye_box.hpp"
-#include "xeyes/record.hpp"
-#include "xeyes/track.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/eye_box.hpp"
+#include "xgaze/record.hpp"
+#include "xgaze/track.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -345,7 +345,7 @@ bool is_dotted(std::string_view text) {
 }
 
 TEST(Version, the_program_says_its_build_and_every_library) {
-  const Program program = xeyes::program();
+  const Program program = xgaze::program();
   EXPECT_EQ(program.name, "wl-xeyes");
   EXPECT_EQ(program.version, version());
   if (program.commit) {
@@ -362,4 +362,4 @@ TEST(Version, the_program_says_its_build_and_every_library) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

@@ -9,9 +9,9 @@
 #include <vector>
 
 /// Raw video made smaller without loss, by `docs/contracts/xeyes-files.md` ("Packed video"): blocks of some images, each
-/// less the picture they have in common, and each block one zstd frame. `wl_xeyes/packed.py` reads it too.
+/// less the picture they have in common, and each block one zstd frame. `wl_xgaze/packed.py` reads it too.
 /// **Any bytes come back as they were**, whole records or not.
-namespace xeyes {
+namespace xgaze {
 
 /// A block's version: 0 holds raw video's records of version 1, 1 those of version 2. Bytes as they were are 0.
 inline constexpr std::uint16_t kPackedVersion = 0;
@@ -77,4 +77,4 @@ void forget_cached(int fd) noexcept;
 /// As many bytes as there are, up to all of `out`. Throws `PackError`.
 std::size_t read_from(int fd, std::span<std::byte> out);
 
-}  // namespace xeyes
+}  // namespace xgaze

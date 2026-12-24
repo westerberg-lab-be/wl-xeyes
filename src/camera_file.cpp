@@ -9,9 +9,9 @@
 #include <limits>
 #include <utility>
 
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 /// As many of `size` bytes as the file still has; -1 if it cannot be read.
@@ -107,4 +107,4 @@ Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
   return image;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

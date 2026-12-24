@@ -17,8 +17,8 @@ import pytest
 import sessions
 from test_mockups import FAULTS, MAGENTA, browser, open_page  # noqa: F401 (browser is a fixture)
 
-from wl_xeyes import compare, comparepage, improved, join
-from wl_xeyes.compare import Dot, Labels, Limits, Span, TableError, Trace, Track
+from wl_xgaze import compare, comparepage, improved, join
+from wl_xgaze.compare import Dot, Labels, Limits, Span, TableError, Trace, Track
 
 RATE = 500.0
 SESSIONS = ("a", "b", "c")
@@ -508,7 +508,7 @@ def test_our_table_comes_from_a_re_read_of_the_video(tmp_path):
     sessions.record(tmp_path, "one")
     storage, xeyes, out = tmp_path / "storage" / "one" / "1", tmp_path / "one" / "xeyes" / "1", tmp_path / "ours.csv"
     (storage / "video" / "right-0001.ximg").unlink()
-    subprocess.run([program("xeyes-retrack"), xeyes, storage], check=True, capture_output=True)
+    subprocess.run([program("xgaze-retrack"), xeyes, storage], check=True, capture_output=True)
     compare.main(["table", "--out", str(out), "--recording", "s1", str(xeyes), str(storage)])
     trace_, rows = compare.read_table(out), improved.open(storage).rows
     assert set(trace_.tracks) == {("s1", "left")} and trace_.program.startswith("wl-xeyes") and trace_.header["filter"] == "none"

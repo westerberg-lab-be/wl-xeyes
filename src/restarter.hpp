@@ -7,7 +7,7 @@
 
 /// When a tracker that stopped is started again, and when it is not. **Welfare item 1** (the design, §7), with the pause that
 /// wl-xcon builds. `docs/contracts/faults.md` says what is seen of it.
-namespace xeyes {
+namespace xgaze {
 
 /// Nothing here starts, ends or waits for anything itself, and time is what it is told: so every case can be tried.
 /// `look` is asked again and again, every few hundredths of a second.
@@ -80,4 +80,4 @@ class Restarter {
   std::deque<std::int64_t> faults_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

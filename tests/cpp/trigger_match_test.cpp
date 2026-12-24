@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Said = TriggerMatch::Said;
@@ -302,4 +302,4 @@ TEST(TriggerMatch, a_count_that_starts_over_begins_again_at_its_count) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,7 +1,7 @@
 """The raw video format: the document, the golden file, Python and C++ all say the same.
 
 The offsets come from the table in `docs/contracts/raw-video.md`, read here. The C++ side runs as
-`xeyes_raw_echo`, which gives back as records the images its cameras gave it: build it first (README)."""
+`xgaze_raw_echo`, which gives back as records the images its cameras gave it: build it first (README)."""
 
 from __future__ import annotations
 
@@ -20,9 +20,9 @@ import pytest
 
 import numpy as np
 
-from wl_xeyes import rawvideo
-from wl_xeyes.live import Barcode
-from wl_xeyes.rawvideo import CutShort, Eye, FormatError, PixelFormat, Record
+from wl_xgaze import rawvideo
+from wl_xgaze.live import Barcode
+from wl_xgaze.rawvideo import CutShort, Eye, FormatError, PixelFormat, Record
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "raw-video.md"
@@ -73,7 +73,7 @@ def table() -> list[tuple[int, str, str]]:
 
 
 def echo(how: str, path: Path, size=(64, 48), pixels: tuple[str, int] | None = None) -> subprocess.Popen:
-    program = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes_raw_echo"
+    program = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / "xgaze_raw_echo"
     assert program.is_file(), f"{program.name} is not built: cmake -S . -B build -G Ninja && cmake --build build"
     return subprocess.Popen([program, how, *map(str, size), path, *map(str, pixels or ())], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 

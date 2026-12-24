@@ -8,15 +8,15 @@
 #include <string_view>
 
 #include "bytes.hpp"
-#include "xeyes/camera.hpp"
-#include "xeyes/eye_box.hpp"
-#include "xeyes/finder.hpp"
-#include "xeyes/live.hpp"
-#include "xeyes/record.hpp"
+#include "xgaze/camera.hpp"
+#include "xgaze/eye_box.hpp"
+#include "xgaze/finder.hpp"
+#include "xgaze/live.hpp"
+#include "xgaze/record.hpp"
 
 /// One row of `live.bin`, and one record of `patches.bin` and of `exchanges.bin`. **The columns are listed once, here**: what writes a
 /// row and what describes it in `live.json` walk the same list, so they cannot disagree.
-namespace xeyes {
+namespace xgaze {
 
 inline constexpr float kNone = live::kNaN;
 
@@ -240,4 +240,4 @@ void pack_row(const R& row, std::span<std::byte> out) {
   columns([&](std::string_view, const Column&, const auto& value) { to.put(value); }, row);
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -42,11 +42,11 @@ def main() -> int:
     asked = parser.parse_args()
     if asked.xcon is None:
         parser.error("say where a checkout of wl-xcon is: --xcon PATH")
-    program = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes-track"
+    program = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / "xgaze-track"
     sys.path.insert(0, str(Path(asked.xcon).resolve()))
     from wl_xcon import simeye
 
-    from wl_xeyes import xconsim
+    from wl_xgaze import xconsim
 
     trial, values = search(Path(asked.xcon))
     own = xconsim.play(simeye.Eye(seed=asked.seed, **ANIMAL), trial, values, asked.trials)

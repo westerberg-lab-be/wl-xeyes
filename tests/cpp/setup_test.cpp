@@ -1,5 +1,5 @@
-// The settings file of `xeyes-track`.
-#include "xeyes/setup.hpp"
+// The settings file of `xgaze-track`.
+#include "xgaze/setup.hpp"
 
 #include <gtest/gtest.h>
 
@@ -7,15 +7,15 @@
 #include <fstream>
 #include <string>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
-const std::string kCamera = std::string(XEYES_TESTS) + "/../cameras/example.toml";
+const std::string kCamera = std::string(XGAZE_TESTS) + "/../cameras/example.toml";
 
 struct Setup loaded(const std::string& text) {
   // One file a test: ctest runs each in its own process, side by side, and a shared one is rewritten under another's feet.
   const std::filesystem::path path =
-      std::filesystem::path(testing::TempDir()) / ("xeyes_setup_test_" + std::string(testing::UnitTest::GetInstance()->current_test_info()->name()) + ".toml");
+      std::filesystem::path(testing::TempDir()) / ("xgaze_setup_test_" + std::string(testing::UnitTest::GetInstance()->current_test_info()->name()) + ".toml");
   std::ofstream(path) << text;
   return load_setup(path.string());
 }
@@ -151,9 +151,9 @@ TEST(Setup, SaysTheOpticsAndTheLampAsAPersonWroteThem) {
 }
 
 TEST(Setup, ACameraIsBesideTheFile) {
-  const auto beside = std::filesystem::path(testing::TempDir()) / "xeyes_beside.toml";
+  const auto beside = std::filesystem::path(testing::TempDir()) / "xgaze_beside.toml";
   std::filesystem::copy_file(kCamera, beside, std::filesystem::copy_options::overwrite_existing);
-  EXPECT_EQ(loaded("camera = \"xeyes_beside.toml\"").eyes[1].camera.name, load_camera(kCamera).name);
+  EXPECT_EQ(loaded("camera = \"xgaze_beside.toml\"").eyes[1].camera.name, load_camera(kCamera).name);
 }
 
 TEST(Setup, NamesWhatItCannotUse) {
@@ -176,4 +176,4 @@ TEST(Setup, NamesWhatItCannotUse) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

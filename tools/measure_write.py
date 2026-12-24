@@ -24,7 +24,7 @@ import cable
 import measure_path
 import numpy as np
 
-from wl_xeyes import cameras
+from wl_xgaze import cameras
 
 #: One eye's video file of the example camera, for each second in it.
 CAMERA = cameras.load(measure_path.CAMERA)

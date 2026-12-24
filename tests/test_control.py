@@ -1,4 +1,4 @@
-"""What a console can ask of `xeyes-track`, and what it can never make it do (`docs/contracts/control.md`)."""
+"""What a console can ask of `xgaze-track`, and what it can never make it do (`docs/contracts/control.md`)."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ import zmq
 import make_golden_control
 from consoles import WHO, Console, Hand, videos, wait_for
 
-from wl_xeyes import files
-from wl_xeyes.live import Mark
+from wl_xgaze import files
+from wl_xgaze.live import Mark
 
 LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 88]
 COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state", "restart", "warn"]
@@ -275,7 +275,7 @@ def test_a_setting_outside_its_limits_is_refused_and_named(running):
 
 def test_session_default_is_condensed(folder):
     """Real sessions record condensed video; full is for short bursts, chosen on the console (PI, 2026-12-13). An `open` that says nothing
-    of video gets condensed, and so does a `xeyes-track` that is not told."""
+    of video gets condensed, and so does a `xgaze-track` that is not told."""
     with Hand(folder) as hand, Console(folder, rate_hz=1000, clock="stepped", **hand.sources) as console:
         hand.connect()
         hand.to(100)

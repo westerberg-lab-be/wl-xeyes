@@ -10,11 +10,11 @@ import numpy as np
 import pytest
 from pictures import UM, camera, look, p1_at_peak, program, settings_text, sizes, smeared, two_p1s
 
-from wl_xeyes import simeyes, simmotion
-from wl_xeyes.finder import Settings
-from wl_xeyes.live import Mark
-from wl_xeyes.simeyes import Eye, Lashes, LidGlint, State, Tear
-from wl_xeyes.validity import Limits
+from wl_xgaze import simeyes, simmotion
+from wl_xgaze.finder import Settings
+from wl_xgaze.live import Mark
+from wl_xgaze.simeyes import Eye, Lashes, LidGlint, State, Tear
+from wl_xgaze.validity import Limits
 
 RUN = 100  # pictures in a row, but for one whole blink
 
@@ -161,14 +161,14 @@ def test_a_settings_file_that_is_wrong_is_refused(tmp_path, text, says):
     file = tmp_path / "settings.toml"
     file.write_text(text + "\n", encoding="utf-8")
     run = subprocess.run(
-        [program("xeyes-find"), "--width", "100", "--height", "100", "--um-per-px", str(UM), "--settings", file],
+        [program("xgaze-find"), "--width", "100", "--height", "100", "--um-per-px", str(UM), "--settings", file],
         input=b"", capture_output=True,
     )
     assert run.returncode == 1 and says in run.stderr.decode()
 
 
 def test_a_picture_cut_short_is_an_error_not_a_row():
-    command = [program("xeyes-find"), "--width", "100", "--height", "80", "--um-per-px", "30"]
+    command = [program("xgaze-find"), "--width", "100", "--height", "80", "--um-per-px", "30"]
     run = subprocess.run(command, input=bytes(8000 + 100), capture_output=True, text=False)
     assert run.returncode == 1 and b"cut short" in run.stderr and len(run.stdout.splitlines()) == 2
     assert "shrink = 4\n" in settings_text(Settings())

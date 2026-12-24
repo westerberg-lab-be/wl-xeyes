@@ -1,4 +1,4 @@
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -11,9 +11,9 @@
 #include "at_one_pulse.hpp"
 #include "trigger_match.hpp"
 #include "path.hpp"
-#include "xeyes/pair.hpp"
+#include "xgaze/pair.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::chrono::milliseconds kPatience(100);  // how long a camera is waited on before looking up
@@ -881,4 +881,4 @@ std::optional<CameraHeat> Tracker::heat(Eye eye) const noexcept {
   return side.not_opened.empty() ? side.camera->heat() : std::nullopt;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

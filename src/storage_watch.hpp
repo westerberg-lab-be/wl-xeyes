@@ -11,7 +11,7 @@
 
 #include "path.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// **The drive that video goes to, whether a session is recorded or not**: what still fits there, and how many files wait to be
 /// copied from it. A thread of its own looks. A drive that stands still keeps that thread, and nobody who asks here.
@@ -62,4 +62,4 @@ class StorageWatch {
   std::thread thread_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

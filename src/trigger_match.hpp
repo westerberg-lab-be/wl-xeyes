@@ -16,7 +16,7 @@
 /// or more sooner after its exposure than this camera's recent quickest was stamped by a clock that was set. Where nothing can
 /// say, the count is taken and that is said: never a guess. `docs/contracts/xeyes-files.md` ("Which pulse an image is") has the
 /// rules. One thread, the camera's receiving one; nothing allocates, every call is a few sums.
-namespace xeyes {
+namespace xgaze {
 
 // g++ 16 warns that `last_` may hold nothing where it is read. It cannot: each read is behind `if (last_ ...)`, `came_after` and
 // `arrival_periods` with it. The pragma changes no instruction.
@@ -217,4 +217,4 @@ class TriggerMatch {
 #pragma GCC diagnostic pop
 #endif
 
-}  // namespace xeyes
+}  // namespace xgaze

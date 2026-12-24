@@ -14,12 +14,12 @@ import numpy as np
 import pytest
 from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, p1_at_peak, sizes, smeared, two_p1s
 
-from wl_xeyes import finder, simeyes
-from wl_xeyes.finder import Found, Settings
-from wl_xeyes.fitbound import bound
-from wl_xeyes.live import Mark
-from wl_xeyes.simeyes import Eye, LidGlint, ModelEyeSpot, State, Tear
-from wl_xeyes.validity import Limits
+from wl_xgaze import finder, simeyes
+from wl_xgaze.finder import Found, Settings
+from wl_xgaze.fitbound import bound
+from wl_xgaze.live import Mark
+from wl_xgaze.simeyes import Eye, LidGlint, ModelEyeSpot, State, Tear
+from wl_xgaze.validity import Limits
 
 
 #: Just the pupil and what lies around it.

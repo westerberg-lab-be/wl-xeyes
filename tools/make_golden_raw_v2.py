@@ -18,8 +18,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xeyes import rawvideo  # noqa: E402
-from wl_xeyes.rawvideo import PixelFormat, Record  # noqa: E402
+from wl_xgaze import rawvideo  # noqa: E402
+from wl_xgaze.rawvideo import PixelFormat, Record  # noqa: E402
 
 OUT = ROOT / "tests" / "golden" / "raw-v2"
 RULE = "(37 x + 11 y + 50 n) mod 2^bits, n the image's place from 0"

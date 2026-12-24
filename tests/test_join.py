@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, join, simeyes, simmotion
+from wl_xgaze import cameras, join, simeyes, simmotion
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "try_joining.py"
