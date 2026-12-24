@@ -249,8 +249,8 @@ off joined gaze is at the end, with coarse noise of 0.05° and maps that differ 
 | 500 | **yes** | **no** | 4 (8 ms) | 1 (2 ms) |
 | 1000 | **yes** | **no** | 8 (8 ms) | 1 (1 ms) |
 
-**What it costs:** with no wrong value, the first true one after a gap of 10 ms or more was good and is now refused, so every blink and loss that long lasts
-one image more: 2 ms at 500 a second, 1 ms at 1000. Two wrong values in a row that agree with each other are still believed.
+**What it costs:** with no wrong value, the first true one after a gap of 10 ms or more was good and is now refused, so an ordinary blink or loss that long lasts
+one image more: 2 ms at 500 a second, 1 ms at 1000. (Until 2026-12-24 this said "every"; see the next tables.) Two wrong values in a row that agree with each other are still believed.
 
 **What a wl-xcon session sees of it.** A saccade of itself costs no sample: the wait begins only where a signal was gone for 10 ms or more. Eyes that look about, drawn as streaks while they turn, P4 in view, 16 eyes of 2.4 s a row, C++, by a script that is
 not in `tools/`; good samples, 9ef9b48 / now, within a saccade and one image on each side:
@@ -263,6 +263,28 @@ not in `tools/`; good samples, 9ef9b48 / now, within a saccade and one image on 
 
 Each of the eight is marked "not believable"; the three at 500 a second were looked at, and each is the one image after a loss of 120 to 564 ms. In wl-xcon's simulated session (12 trials, 2628 frames, 235 of them in saccades) the outcomes are the same, no frame of a saccade is without gaze, and 12 frames
 are, where none was: the first of each trial. **That is the simulation's own rest:** it sends no picture for a second between trials, and a camera goes on.
+
+**When losses follow each other.** The next image must come less than 10 ms later, or it waits in its turn. Every loss still costs one image, but if one follows
+each image, none is good. An eye that never moves, the judge alone, C++, by `tools/measure_gaps.py`; the times are counted, not measured:
+
+| Images measured, 1000 a second | Good of 120 | Longest without a good one |
+|---|---|---|
+| each 9 ms after the last | 120 | 9 ms |
+| each 10, 12, 20 or 50 ms after the last | **0** | **1200, 1440, 2400, 6000 ms: all of it** |
+| two, 2 ms apart, after each gap of 10 to 50 ms | 60 | the gap and 2 ms |
+| three | 80 | the same |
+| five | 96 | the same |
+
+| Of 5000 images, 500 a second, at random | Measured | Losses of 10 ms or more | Good | Not believable | Longest without a good one | The same without the rule |
+|---|---|---|---|---|---|---|
+| 50% | 2549 | 137 | 2412 (95%) | 137 | 34 ms | 24 ms |
+| 30% | 1577 | 343 | 1234 (78%) | 343 | 94 ms | 36 ms |
+| 20% | 1044 | 390 | 654 (63%) | 390 | 156 ms | 58 ms |
+| 10% | 496 | 328 | 168 (34%) | 328 | 460 ms | 108 ms |
+| 5% | 253 | 206 | 47 (19%) | 206 | 1042 ms | 164 ms |
+
+Without the rule (9ef9b48, all of `xeyes-track`, by a script that is not in `tools/`) every one of these was good. **The PI's choice, 2026-12-24: "Give no eye position"** while
+images come so far apart, because then something is wrong with the rig (`docs/decisions.md`).
 
 ## The finder's time, weaknesses A1 to A8 and XY-110 together
 

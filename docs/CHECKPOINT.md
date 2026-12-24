@@ -15,7 +15,8 @@ for where it last was first (XY-091), a camera that missed its first triggers is
 
 **So are its eight weaknesses, A1 to A8** (2026-12-23, the same branch and record; simulated eyes only). In the finder and the judge: P1 and P4 as streaks when the
 eye turns during the exposure; a P1 that fills no pixel; two spots that could each be P1: no signal while P4 does not tell them apart; a P4 of two peaks refused
-(`p4_longest_mm`, a new limit); no P4 on a lid (XY-110); the first value after a gap waits for the next to agree. On the console, in words only
+(`p4_longest_mm`, a new limit); no P4 on a lid (XY-110); the first value after a gap waits for the next to agree, so
+images that keep coming 10 ms or more apart give no signal (the PI, 2026-12-24). On the console, in words only
 (`src/watch.hpp`): P1 dim, two spots alike, or a P1 refused as too dim, the image getting softer, the eye moved in the image. The joining reference takes the pupil's size out of
 coarse, once wl-xcon tells it (XY-118). What they left: XY-111 to XY-119. **Streaks, two spots and P4's stretch are
 `Found` fields that no file holds**: version 1 is frozen.

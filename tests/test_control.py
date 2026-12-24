@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+from itertools import pairwise
 from pathlib import Path
 
 import msgpack
@@ -361,7 +362,7 @@ def test_a_suggestion_is_taken_up_by_a_person_and_by_nobody_else(folder):
     with Console(folder, settings=ELSEWHERE) as console:
         assert "nothing has been suggested" in console.no("accept", who=WHO, suggestion=1)
         wait_for(lambda: lost(console) > 90)
-        said = console.ready(seconds=1)["suggestion"]
+        said = console.ready(seconds=4)["suggestion"]  # 100 images on a quick machine, and 20 are enough
         left = {one["setting"]: one for one in said["left"]["settings"]}
         assert "p4_model" in left and left["p4_model"]["was"] == [0, -0.4, 0, 0.5, 0, -0.4]
         assert said["left"]["good_percent_now"] == 0 and said["left"]["good_percent_then"] >= 98
@@ -373,10 +374,19 @@ def test_a_suggestion_is_taken_up_by_a_person_and_by_nobody_else(folder):
         assert len(console.do("accept", who=WHO, suggestion=said["id"])["waiting"]) == len(left) + len(said["right"]["settings"])
         console.do("apply")
         console.messages()
-        # On a busy machine an image may come too late to be measured; of those that came in time, all are good.
-        marks = wait_for(lambda: [mark for m in console.messages() if m.settings == 15
-                                  and (mark := m.samples[0].left.fine_mark) not in (Mark.LATE, Mark.NO_IMAGE)])
-        assert set(marks) == {Mark.GOOD}
+        # On a busy machine an image may come too late to be measured, or not be measured at all. The first one measured after 10 ms or more
+        # without waits for the next to agree (weakness A8), as the first with the new settings does. All others are good.
+        seen, marks = [], []
+
+        def enough():
+            seen.extend((m.samples[0].pulse, m.samples[0].left.fine_mark) for m in console.messages() if m.settings == 15)
+            marks[:] = [(pulse, mark) for pulse, mark in seen if mark not in (Mark.LATE, Mark.NO_IMAGE)]
+            return sum(mark is Mark.GOOD for _, mark in marks) >= 20
+
+        wait_for(enough)
+        gaps_ms = [math.inf] + [2 * (now - was) for (was, _), (now, _) in pairwise(marks)]
+        assert [(gap, mark) for gap, (_, mark) in zip(gaps_ms, marks, strict=True)
+                if mark is not Mark.GOOD and not (mark is Mark.NOT_BELIEVABLE and gap >= 10)] == []
 
 
 def test_automatic_acts_only_at_a_boundary(folder):

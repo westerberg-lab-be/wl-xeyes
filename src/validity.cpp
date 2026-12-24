@@ -207,7 +207,8 @@ bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexce
 }
 
 /// Good if no farther from where it was last good than an eye can have moved since. After a gap that is almost anywhere, so there one value
-/// alone is not believed: the next must agree with it. Nor does the very first of all bind the next (wl_xeyes/validity.py, `_believed`).
+/// alone is not believed: the next must agree with it, less than `kGapMs` later. So images that keep coming farther apart than that give no
+/// signal (the PI, 2026-12-24). Nor does the very first of all bind the next (wl_xeyes/validity.py, `_believed`).
 Mark Judge::believed(const std::array<double, 2>& now, Trail& trail, double mm, std::uint64_t pulse) const noexcept {
   const auto reached = [&](const Last& at) {
     return std::hypot(now[0] - at.at[0], now[1] - at.at[1]) * mm <= limits_.speed_mm_per_ms * ms_since(at.pulse, pulse);

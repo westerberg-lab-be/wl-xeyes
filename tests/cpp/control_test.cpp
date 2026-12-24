@@ -40,8 +40,8 @@ TEST(Shape, one_whole_value_and_nothing_more) {
 }
 
 TEST(Shape, lists_in_lists_go_only_so_deep) {
-  Bytes deep(kDeepest, 0x91);
-  deep.push_back(0xC0);
+  Bytes deep(kDeepest + 1, 0x91);
+  deep.back() = 0xC0;
   EXPECT_TRUE(one_msgpack_value(deep));
   deep.insert(deep.begin(), 0x91);
   EXPECT_FALSE(one_msgpack_value(deep));

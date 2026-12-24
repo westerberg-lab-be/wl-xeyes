@@ -170,6 +170,27 @@ TEST(Judge, P1sPlaceIsGoodForTheVeryNextImageOnly) {
   only(4);
 }
 
+/// While images keep coming 10 ms or more apart there is no signal: "Give no eye position" (the PI, 2026-12-24; docs/decisions.md).
+TEST(Judge, ImagesThatKeepComing10MsApartGiveNoSignal) {
+  using enum live::Mark;
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  for (const std::uint64_t apart : {9, 10, 50}) {
+    Judge judge(Limits{}, 1000);
+    std::uint64_t pulse = 0;
+    const auto next = [&](std::uint64_t later, live::Mark mark) {
+      const live::EyeSample sample = judge.judge(well, kUm, pulse += later);
+      EXPECT_EQ(sample.fine_mark, mark) << apart << " ms apart, at " << pulse;
+      EXPECT_EQ(sample.coarse_mark, mark) << apart << " ms apart, at " << pulse;
+    };
+    next(1, good);  // the very first value of all
+    for (int k = 0; k < 200; ++k) next(apart, apart < 10 ? good : not_believable);
+    // They come in time again after one more such gap: one image, and then good.
+    next(20, not_believable);
+    for (int k = 0; k < 20; ++k) next(1, good);
+  }
+}
+
 TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {
   Judge judge(Limits{}, 1000);
   Finder finder(Settings{}, kWide, kHigh, kUm);

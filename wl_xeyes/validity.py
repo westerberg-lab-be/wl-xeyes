@@ -236,7 +236,8 @@ class Judge:
     def _believed(self, now, trail: _Trail, mm: float, pulse: int) -> Mark:
         """The mark for a signal at `now`, which `trail` then goes on from. It is good if it is no farther from where it was last good
         than an eye can have moved since. After a gap that is almost anywhere, so there one value alone is not believed: the next one
-        must agree with it (weakness A8). Nor does the very first of all bind the next."""
+        must agree with it (weakness A8), and less than `GAP_MS` later: images that keep coming farther apart give no signal (the PI,
+        2026-12-24). Nor does the very first of all bind the next."""
 
         def reached(at) -> bool:
             return math.hypot(now[0] - at[1], now[1] - at[2]) * mm <= self._limits.speed_mm_per_ms * (pulse - at[0]) * self._ms

@@ -71,6 +71,8 @@ in a row cost nothing.
 
 **Marks:** 0 good, 1 blink, 2 P1 lost, 3 P4 lost, 4 pupil lost, 5 late, 6 not believable, 7 no image.
 6 is a signal that moved faster than an eye can, or the first value after 10 ms or more without a good one, which the next image has yet to agree with.
+That next image must come less than 10 ms later, or it waits in its turn. So an ordinary blink or loss lasts one image longer; and while images
+keep coming 10 ms or more apart, every one is marked 6 and there is no signal (the PI, 2026-12-24).
 Fine 0 with coarse 4 can be a pupil not found, or one that a resting lid partly hides while P1 and P4 are clearly seen.
 
 ## What the values mean

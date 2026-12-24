@@ -40,6 +40,7 @@ A new decision is added here in the commit that acts on it, with its date.
 | **Approved as built:** the fine signal is kept under an upper lid at rest while P1 and P4 are clearly seen; a lid that falls fast, covers the pupil's middle or is within 0.15 mm of P4 is still a blink (the blink wait and XY-110) | 2026-12-23 |
 | **Approved as built:** samples in fast eye movements count (A1); a P1 without full pixels is used if it is where P1 just was or has its own P4 (A2); a P4 of two peaks is refused (A7); after a blink or a loss of 10 ms one more image must agree (A8). Asked with its risk named: a wrong spot taken for a hidden P1 (XY-123) | 2026-12-23 |
 | **No signal with two spots that could both be P1 (A3):** "confirm, note for later as a potential place to improve/adjust" (XY-135) | 2026-12-23 |
+| **While images keep coming 10 ms or more apart, no signal is given:** "Give no eye position". Asked because A8 had been told as one image more for every loss, and that holds only if the next image comes less than 10 ms later. Such gaps mean that something is wrong with the rig. The program stays as it was approved | 2026-12-24 |
 
 These were tried on simulated eyes only. An animal's first hour of video is still to be checked (XY-008).
 

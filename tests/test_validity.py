@@ -214,6 +214,16 @@ def test_a_gap_is_10_ms_and_more_than_one_image(engine):
 
 
 @both
+@pytest.mark.parametrize(("apart_ms", "mark"), [(9, Mark.GOOD), (10, Mark.NOT_BELIEVABLE), (50, Mark.NOT_BELIEVABLE)])
+def test_while_images_keep_coming_10_ms_apart_there_is_no_signal(engine, apart_ms, mark):
+    """"Give no eye position" (the PI, 2026-12-24; docs/decisions.md): each value waits, and the next comes too late to agree with it."""
+    late = [apart_ms * k for k in range(201)]
+    again = [late[-1] + 20 + k for k in range(20)]  # they come in time again: one image, and then good
+    marks = _marks(judge([WELL] * 221, engine, rate_hz=1000, pulses=late + again))
+    assert marks == [(Mark.GOOD,) * 2] + [(mark,) * 2] * 200 + [(Mark.NOT_BELIEVABLE,) * 2] + [(Mark.GOOD,) * 2] * 19
+
+
+@both
 def test_a_wrong_first_value_of_all_is_soon_left(engine):
     wrong = replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))
     assert _marks(judge([wrong, WELL, WELL, WELL], engine)) == [(Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2, (Mark.GOOD,) * 2]
