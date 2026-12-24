@@ -1,4 +1,4 @@
-#include "xeyes/suggest.hpp"
+#include "xgaze/suggest.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 
 #include "setting_names.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::size_t kEnough = 20;      // images with an eye, to say anything
@@ -238,4 +238,4 @@ Suggestion suggest(std::span<const std::vector<std::uint8_t>> images, const Came
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

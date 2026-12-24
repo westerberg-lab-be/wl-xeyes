@@ -1,4 +1,4 @@
-# What wl-xeyes asks of wl-stack
+# What wl-xgaze asks of wl-stack
 
 Nothing here is done in wl-stack by us. **Lab time is wl-time's since 2026-12-23,** which took this ask over and answered it in its
 design of that day; items 2 and 3 hold its values, which we accepted. Checked in its files on 2026-12-12: they name no

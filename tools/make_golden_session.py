@@ -1,6 +1,6 @@
 """Writes `tests/golden/files-v1/`: the same 2 simulated seconds as a session at 1000 images a second and at 500, and a session
 whose program was killed and started again. And `tests/golden/deeper-v1/`: a session of one condensed recording from cameras of 10 bits,
-copied to the lab's storage by `xeyes-copy --session`, with the `DONE` it wrote.
+copied to the lab's storage by `xgaze-copy --session`, with the `DONE` it wrote.
 
     python tools/make_golden_session.py
 
@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import sessions  # noqa: E402
 from pictures import program  # noqa: E402
 
-from wl_xeyes.rawvideo import Eye  # noqa: E402
+from wl_xgaze.rawvideo import Eye  # noqa: E402
 
 GOLDEN = ROOT / "tests" / "golden" / "files-v1"
 DEEPER = ROOT / "tests" / "golden" / "deeper-v1"
@@ -139,7 +139,7 @@ def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig
            more: tuple[str, ...] = ()) -> None:
     """`more`: the record tool's `box=none` and `over=WHO`."""
     run = subprocess.run([
-        program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, GOLDEN / name / "xeyes", "example",
+        program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, GOLDEN / name / "xeyes", "example",
         GOLDEN / "storage", name, str(VIDEO_IMAGES[name] - 1), str(patches), folder / "messages", str(LAB_CLOCK[name]["synchronized_until_ms"]), str(kill),
         str(restarts), *more, *map(str, rig)])
     if run.returncode != (-signal.SIGKILL if dies else 0):
@@ -166,15 +166,15 @@ def deeper() -> None:
         lines.insert(DEEP["patches_until"], "stop_patches")
         lines.append("over console")
         (at / "pc").mkdir()
-        run = subprocess.run([program("xeyes_record_tool"), "feed", at / "session" / "xeyes", "example-deeper", at / "pc", "one", "condensed",
+        run = subprocess.run([program("xgaze_record_tool"), "feed", at / "session" / "xeyes", "example-deeper", at / "pc", "one", "condensed",
                               str(DEEP["rate_hz"]), *map(str, DEEP["size"]), "60", *settings], input="\n".join(lines), text=True, capture_output=True)
         if run.returncode != 0:
             raise SystemExit(f"deeper: the recorder ended with {run.returncode}: {run.stderr}")
         (at / "lab").mkdir()
         for args in (["--mark", at / "lab"], ["--from", at / "pc" / "one", "--to", at / "lab" / "one", "--session", at / "session" / "xeyes"]):
-            run = subprocess.run([program("xeyes-copy"), *args], text=True, capture_output=True)
+            run = subprocess.run([program("xgaze-copy"), *args], text=True, capture_output=True)
             if run.returncode != 0:
-                raise SystemExit(f"deeper: xeyes-copy ended with {run.returncode}: {run.stdout} {run.stderr}")
+                raise SystemExit(f"deeper: xgaze-copy ended with {run.returncode}: {run.stdout} {run.stderr}")
         DEEPER.mkdir(parents=True)
         shutil.move(at / "session", DEEPER / "session")
         shutil.move(at / "lab", DEEPER / "storage")

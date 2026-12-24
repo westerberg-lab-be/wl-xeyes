@@ -8,9 +8,9 @@
 #include <string>
 #include <string_view>
 
-namespace xeyes {
+namespace xgaze {
 
-/// **What outlives a tracker that was killed**: memory that `xeyes-run` makes and each `xeyes-track` it starts shares with it.
+/// **What outlives a tracker that was killed**: memory that `xgaze-run` makes and each `xgaze-track` it starts shares with it.
 /// No drive has a part in it, for a drive that stands still may be why the tracker had to go.
 ///
 /// The tracker says in it that it lives and when its last sample went, and keeps there what the next one goes on with.
@@ -19,7 +19,7 @@ class Kept {
  public:
   static constexpr std::size_t kMost = 64 * 1024;  ///< bytes of what is kept
 
-  /// New and empty: `xeyes-run`'s. Throws `std::runtime_error`.
+  /// New and empty: `xgaze-run`'s. Throws `std::runtime_error`.
   static Kept made();
   /// The same one, in the tracker, by the descriptor it was given. Takes the descriptor over. Throws `std::runtime_error`.
   static Kept at(int fd);
@@ -32,7 +32,7 @@ class Kept {
   /// For the tracker that is started: it is closed in every other program.
   int fd() const noexcept { return fd_; }
 
-  /// The tracker's to write, `xeyes-run`'s to read. Times are on `real_clock()`, which both programs share. 0: none yet.
+  /// The tracker's to write, `xgaze-run`'s to read. Times are on `real_clock()`, which both programs share. 0: none yet.
   struct Signs {
     std::atomic<std::int64_t> alive_ns{0};  ///< its console's thread went round
     std::atomic<std::int64_t> sent_ns{0};   ///< its last sample was made, whether the cable took it or not
@@ -42,12 +42,12 @@ class Kept {
   };
   Signs& signs() const noexcept;
 
-  /// `xeyes-run`'s to write while no tracker is there.
+  /// `xgaze-run`'s to write while no tracker is there.
   struct Start {
     std::uint32_t restarts = 0;  ///< how many there were before this start
     std::string why = {};        ///< the last one's reason
     std::string who = {};        ///< who asked for it; empty: nobody did
-    std::int64_t by = 0;         ///< `xeyes-run`'s process
+    std::int64_t by = 0;         ///< `xgaze-run`'s process
   };
   /// Also clears `signs`, all but the pictures' port, which the next tracker takes again if it can.
   void starting(const Start& start) noexcept;
@@ -70,4 +70,4 @@ class Kept {
   Block* block_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

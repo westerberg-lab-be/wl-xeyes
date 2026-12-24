@@ -1,5 +1,5 @@
 // How the two eyes are joined (the design's §4.1): by pulse count, with at most 0.5 ms for the later one.
-#include "xeyes/pair.hpp"
+#include "xgaze/pair.hpp"
 
 #include <gtest/gtest.h>
 
@@ -10,7 +10,7 @@
 
 #include "allocations.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Barcode;
@@ -248,4 +248,4 @@ TEST(Pair, pulses_never_go_back) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

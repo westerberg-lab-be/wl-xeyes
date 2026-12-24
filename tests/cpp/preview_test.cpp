@@ -1,5 +1,5 @@
 // The small pictures: what is in them, and that they cost the path nothing.
-#include "xeyes/preview.hpp"
+#include "xgaze/preview.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,7 +15,7 @@
 #include "hand_rig.hpp"
 #include "plain_eye.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Json = nlohmann::json;
@@ -226,4 +226,4 @@ TEST(Preview, refuses_what_it_cannot_do) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

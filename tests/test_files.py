@@ -1,7 +1,7 @@
-"""What a session leaves, read by `wl_xeyes.files`: every image has its row, a refused number is kept and marked,
+"""What a session leaves, read by `wl_xgaze.files`: every image has its row, a refused number is kept and marked,
 and what is cut or missing is named. The format is `docs/contracts/xeyes-files.md`.
 
-The sessions here are the C++ recorder's own: `xeyes-track` on small videos, or `xeyes_record_tool`, which plays the
+The sessions here are the C++ recorder's own: `xgaze-track` on small videos, or `xgaze_record_tool`, which plays the
 path's part to a recorder pulse by pulse where a session must be long. Build them first (README)."""
 
 from __future__ import annotations
@@ -23,10 +23,10 @@ import sessions
 from pictures import ROOT, UM, look, program
 from sessions import HIGH, MS, WIDE, alone, record, same, sample_of
 
-from wl_xeyes import files, live, packed, rawvideo, timepeer
-from wl_xeyes.finder import Settings, _Look
-from wl_xeyes.live import Barcode, Flag, Mark
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import files, live, packed, rawvideo, timepeer
+from wl_xgaze.finder import Settings, _Look
+from wl_xgaze.live import Barcode, Flag, Mark
+from wl_xgaze.rawvideo import Eye, Record
 
 IMAGES = 240
 ROW, PATCH = 440, 2344  #: bytes
@@ -50,7 +50,7 @@ def ran(tmp_path_factory):
     return folder, messages, said
 
 
-def test_xeyes_track_records_condensed_unless_told_full(ran, tmp_path):
+def test_xgaze_track_records_condensed_unless_told_full(ran, tmp_path):
     """No `--video` is condensed (PI, 2026-12-13); the session in `ran` was told "full" and says so."""
     sessions.two_eyes(tmp_path, IMAGES)
     sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), "barcode_bit = 2\nbarcode_inverted = true\nbarcode_read_at_ns = 250\n"
@@ -78,7 +78,7 @@ class Fed:
         """`more`: settings of `tests/cpp/record_tool.cpp`'s feed, `lab_s=…` and the like."""
         (folder / "storage").mkdir(exist_ok=True)
         self.folder, self.lines = folder, []
-        self.args = [program("xeyes_record_tool"), "feed", folder / "one" / "xeyes", "eyes", folder / "storage", "one",
+        self.args = [program("xgaze_record_tool"), "feed", folder / "one" / "xeyes", "eyes", folder / "storage", "one",
                      video, str(rate), str(wide), str(high), str(minute_s), *(f"{k}={v}" for k, v in more.items())]
 
     def pulses(self, pulses, how=lambda pulse: "g g"):
@@ -138,11 +138,11 @@ def test_every_image_has_its_row(tmp_path):
 
 
 def triggered(folder, missed=None, clock=None, rate=1000, triggers=1200, count=None, late=None):
-    """Two cameras on one trigger, played by `xeyes-track`: `missed[eye]`, the triggers that camera did not see, so its back end
+    """Two cameras on one trigger, played by `xgaze-track`: `missed[eye]`, the triggers that camera did not see, so its back end
     counted no image for them; `clock[eye](t)`, ns added to that camera's clock at trigger t; `count(k)`, the back end's count of its
     k-th image (k by default); `late[eye]`, {trigger: ns} an image of that camera arrived late. Every other image arrives at once after
     its exposure, and each is played when it arrived. A file's camera has an
-    `image_delay` of 0 (`xeyes-track`), so `CameraClock` knows its clock from half a second on; before that, the tracker is as it is
+    `image_delay` of 0 (`xgaze-track`), so `CameraClock` knows its clock from half a second on; before that, the tracker is as it is
     with a camera whose delay nobody measured. Rows by `files`."""
     period = 1_000_000_000 // rate
     for name, eye in EYES:
@@ -309,7 +309,7 @@ def test_a_clock_note_is_timed_when_its_image_came(tmp_path):
             for k, t in enumerate(seen)))
     settings = sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=1000.0))
     (tmp_path / "storage").mkdir()
-    run = subprocess.run([program("xeyes_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
+    run = subprocess.run([program("xgaze_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
                           tmp_path / "one" / "xeyes", "eyes", tmp_path / "storage", "one", "5", "5", tmp_path / "messages", "0", "0", "0",
                           "100", "300"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
@@ -579,7 +579,7 @@ def timed(tmp_path_factory):
             for k in range(TIMED) if k not in dropped[eye]))
     settings = sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(RATE)))
     (folder / "storage").mkdir()
-    run = subprocess.run([program("xeyes_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
+    run = subprocess.run([program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
                           folder / "one" / "xeyes", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "0", "0", "0", "100", "300",
                           *(str(x) for pair in SET.items() for x in pair)], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
@@ -726,7 +726,7 @@ def test_a_new_run_ends_a_promise_though_the_trust_goes_on(timed):
 
 
 def test_the_whole_program_records_the_rigs_time(tmp_path):
-    """`xeyes-track --time`, on this PC's clock, against a rig that answers."""
+    """`xgaze-track --time`, on this PC's clock, against a rig that answers."""
     for name, eye in EYES:
         rawvideo.write(tmp_path / f"{name}.ximg", (
             Record(eye, Barcode.LOW, k, k, 5 * k * MS, 950_000, 64, 64, 1 + 5 * k * MS, bytes(4096)) for k in range(500)))
@@ -771,7 +771,7 @@ def optical_setup_of(about: dict) -> int:
 
 
 def test_the_whole_program_says_its_optics_which_eyes_see_and_what_the_cameras_said(tmp_path):
-    """`xeyes-track`: the optical setup's id in every sample and in `live.json`; the eyes that see the screen; and that a video file
+    """`xgaze-track`: the optical setup's id in every sample and in `live.json`; the eyes that see the screen; and that a video file
     says nothing of the camera that made it."""
     sessions.two_eyes(tmp_path, 60)
     sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), OPTICS)
@@ -1085,7 +1085,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
     for n in range(20):
         folder = tmp_path / f"{n}" / "xeyes" / "1"
         run = subprocess.Popen([
-            program("xeyes-track"), "--left", f"sim:{tmp_path / 'left.ximg'}",
+            program("xgaze-track"), "--left", f"sim:{tmp_path / 'left.ximg'}",
             "--right", f"sim:{tmp_path / 'right.ximg'}", "--settings", tmp_path / "settings.toml", "--to", "127.0.0.1:9",
             "--clock", "stepped", "--record", folder.parent, "--storage", f"eyes={tmp_path / 'storage'}", "--under", f"{n}",
         ], stderr=subprocess.DEVNULL)
@@ -1230,7 +1230,7 @@ def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     folder = ran[0]
     (tmp_path / "storage").mkdir()
     run = subprocess.Popen([
-        program("xeyes-track"), "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}",
+        program("xgaze-track"), "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}",
         "--settings", folder / "settings.toml", "--to", "127.0.0.1:9", "--clock", "stepped",
         "--record", tmp_path / "one" / "xeyes", "--storage", f"eyes={tmp_path / 'storage'}", "--under", "one",
     ], stderr=subprocess.PIPE, text=True)
@@ -1386,7 +1386,7 @@ def test_a_place_that_will_not_do_is_refused(ran, tmp_path, more, says):
             "--settings": folder / "settings.toml", "--to": "127.0.0.1:9", "--clock": "stepped",
             "--record": tmp_path / "session" / "xeyes", "--storage": f"eyes={tmp_path}", "--under": "videos/s"}
     args |= {more[0]: more[1]}
-    run = subprocess.run([program("xeyes-track"), *(str(x) for pair in args.items() for x in pair)], text=True,
+    run = subprocess.run([program("xgaze-track"), *(str(x) for pair in args.items() for x in pair)], text=True,
                          capture_output=True, timeout=60)
     assert run.returncode != 0 and says.lower() in run.stderr.lower(), run.stderr
     assert not list(tmp_path.iterdir())
@@ -1394,7 +1394,7 @@ def test_a_place_that_will_not_do_is_refused(ran, tmp_path, more, says):
 
 def test_recording_is_all_or_nothing_and_said(ran, tmp_path):
     folder = ran[0]
-    base = [program("xeyes-track"), "--left", f"file:{folder / 'left.ximg'}", "--right", f"file:{folder / 'right.ximg'}",
+    base = [program("xgaze-track"), "--left", f"file:{folder / 'left.ximg'}", "--right", f"file:{folder / 'right.ximg'}",
             "--settings", folder / "settings.toml", "--to", "127.0.0.1:9", "--clock", "stepped"]
     run = subprocess.run(base, capture_output=True, text=True, timeout=60)
     assert run.returncode == 0 and "nothing is recorded" in run.stderr

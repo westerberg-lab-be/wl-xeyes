@@ -7,7 +7,7 @@
 #include <random>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 
 inline constexpr int kWide = 400, kHigh = 340;
 inline constexpr float kUm = 30;
@@ -46,4 +46,4 @@ inline Picture two_alike() {
   return two;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

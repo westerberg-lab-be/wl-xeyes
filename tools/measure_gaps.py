@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """What it costs when images go missing or come too late to be measured: weakness A8's wait, on an eye that never moves.
 
-    python tools/measure_gaps.py [--program build/xeyes-find]
+    python tools/measure_gaps.py [--program build/xgaze-find]
 
 After 10 ms or more without a good value the first one waits for the next image to agree with it, and that one must come less than 10 ms
 later. So while images keep coming 10 ms or more apart there is no signal: "Give no eye position" (the PI, 2026-12-24; docs/decisions.md).
-The judge alone (`xeyes-find --judge`) is given the same finding again and again, at the pulses of the images that arrive. **No time here
+The judge alone (`xgaze-find --judge`) is given the same finding again and again, at the pulses of the images that arrive. **No time here
 was measured: each is the count of missing images times the time between two.** The record is
 `docs/measurements/simulation/2026-12-21-comparison-fixes.md`.
 """
@@ -21,7 +21,7 @@ from itertools import pairwise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-#: An eye with nothing wrong, 30 um a pixel, as `xeyes-find --judge` reads it after the pulse (tests/test_validity.py, `WELL`).
+#: An eye with nothing wrong, 30 um a pixel, as `xgaze-find --judge` reads it after the pulse (tests/test_validity.py, `WELL`).
 WELL = "200,170,167,137,0,64,194.6,197.5,7200,1.33,1.1,218.9,156.5,90,1.07,1.0,2.0,3.6,-4.0,0,0,0,0,0"
 
 
@@ -47,7 +47,7 @@ def tell(program: str, rate_hz: int, pulses: list[int]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--program", default=str(ROOT / "build" / "xeyes-find"))
+    parser.add_argument("--program", default=str(ROOT / "build" / "xgaze-find"))
     program = parser.parse_args().program
     print("120 images, 1000 images a second: after each gap this many, 2 ms apart")
     for gap in (9, 10, 12, 20, 50):

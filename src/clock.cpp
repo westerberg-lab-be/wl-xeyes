@@ -1,4 +1,4 @@
-#include "xeyes/clock.hpp"
+#include "xgaze/clock.hpp"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -15,7 +15,7 @@
 #include "bytes.hpp"
 #include "udp.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'E'}, std::byte{'T'}, std::byte{'M'}};
@@ -400,4 +400,4 @@ Onward::Given Onward::next(std::int64_t ours, std::int64_t wanted, std::int64_t 
   return {given_, given_ - wanted, false};
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

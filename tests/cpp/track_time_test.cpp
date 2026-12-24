@@ -12,9 +12,9 @@
 
 #include "plain_eye.hpp"
 #include "socket_pair.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -337,4 +337,4 @@ TEST(TrackerTime, a_camera_slower_than_the_other_is_apart_only_by_a_whole_period
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

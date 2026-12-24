@@ -8,13 +8,13 @@
 #include <iterator>
 #include <string>
 
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// A folder of its own for each test, gone afterward.
 struct Folder {
-  std::filesystem::path at = std::filesystem::temp_directory_path() / ("xeyes-record-" + std::to_string(getpid()) + "-" +
+  std::filesystem::path at = std::filesystem::temp_directory_path() / ("xgaze-record-" + std::to_string(getpid()) + "-" +
                                              ::testing::UnitTest::GetInstance()->current_test_info()->name());
   Folder() {
     std::filesystem::remove_all(at);
@@ -35,4 +35,4 @@ inline std::string text(const std::filesystem::path& path) {
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

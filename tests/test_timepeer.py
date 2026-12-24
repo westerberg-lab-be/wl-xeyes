@@ -19,9 +19,9 @@ from pathlib import Path
 import pytest
 from pictures import ROOT, program
 
-from wl_xeyes import cameras, live, rawvideo, timepeer
-from wl_xeyes.live import Flag
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import cameras, live, rawvideo, timepeer
+from wl_xgaze.live import Flag
+from wl_xgaze.rawvideo import Eye, Record
 
 ONE = live.unpack((ROOT / "tests" / "golden" / "live-v1" / "one_good.bin").read_bytes())
 CONTRACT = (ROOT / "docs" / "contracts" / "time-messages.md").read_text(encoding="utf-8")
@@ -60,7 +60,7 @@ def test_what_is_no_question_has_no_answer(data):
 
 
 def test_the_stand_in_runs_by_itself():
-    run = subprocess.Popen([sys.executable, "-m", "wl_xeyes.timepeer", "--listen", "127.0.0.1:0"], stdout=subprocess.PIPE, text=True,
+    run = subprocess.Popen([sys.executable, "-m", "wl_xgaze.timepeer", "--listen", "127.0.0.1:0"], stdout=subprocess.PIPE, text=True,
                            cwd=ROOT)
     try:
         port = int(run.stdout.readline().rsplit(":", 1)[1])
@@ -112,7 +112,7 @@ class Cameras:
 
 
 class Tracked:
-    """`xeyes-track` asking `peer` the time, its cameras, and every sample it sends."""
+    """`xgaze-track` asking `peer` the time, its cameras, and every sample it sends."""
 
     def __init__(self, folder, peer: timepeer.TimePeer) -> None:
         camera = cameras.load(ROOT / "cameras" / "example.toml")
@@ -130,7 +130,7 @@ class Tracked:
         self._end.settimeout(PATIENCE_S)
         self.log = open(folder / "log", "w+", encoding="utf-8")
         self.run = subprocess.Popen(
-            [program("xeyes-track"), "--left", f"push:{folder / 'l'}", "--right", f"push:{folder / 'r'}", "--settings", folder / "settings.toml",
+            [program("xgaze-track"), "--left", f"push:{folder / 'l'}", "--right", f"push:{folder / 'r'}", "--settings", folder / "settings.toml",
              "--to", "{}:{}".format(*self._end.getsockname()), "--time", "{}:{}".format(*peer.listen)], stderr=self.log)
         self.cameras = Cameras([self._connected(folder / name) for name in "lr"], 300, 260)
         self._last: live.Message | None = None
@@ -144,7 +144,7 @@ class Tracked:
                 return end
             except OSError:
                 end.close()
-                assert self.run.poll() is None and time.monotonic() < until, "xeyes-track takes no images"
+                assert self.run.poll() is None and time.monotonic() < until, "xgaze-track takes no images"
                 time.sleep(0.01)
 
     def next(self) -> live.Sample:
@@ -191,7 +191,7 @@ def trusted(sample: live.Sample) -> bool:
 @pytest.fixture
 def short():
     """A folder whose name leaves room for a socket's: pytest's own can be too long."""
-    with tempfile.TemporaryDirectory(prefix="xeyes-") as folder:
+    with tempfile.TemporaryDirectory(prefix="xgaze-") as folder:
         yield Path(folder)
 
 
@@ -242,7 +242,7 @@ def test_every_promised_time_holds_through_silence_and_a_rig_started_again(short
 
 def test_asking_the_time_in_step_is_refused(tmp_path):
     (tmp_path / "settings.toml").write_text(f'camera = "{ROOT / "cameras" / "example.toml"}"\n', encoding="utf-8")
-    run = subprocess.run([program("xeyes-track"), "--left", "push:a", "--right", "push:b", "--settings", tmp_path / "settings.toml", "--to",
+    run = subprocess.run([program("xgaze-track"), "--left", "push:a", "--right", "push:b", "--settings", tmp_path / "settings.toml", "--to",
                           "127.0.0.1:9", "--time", "127.0.0.1:9", "--clock", "stepped"], capture_output=True, text=True, timeout=60)
     assert run.returncode == 1 and "--time needs --clock real" in run.stderr
 

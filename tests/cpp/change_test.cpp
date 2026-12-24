@@ -11,9 +11,9 @@
 #include "hand_rig.hpp"
 #include "plain_eye.hpp"
 #include "rows.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Mark;
@@ -238,4 +238,4 @@ TEST(ChangingFast, no_sample_is_measured_with_one_and_says_the_other) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

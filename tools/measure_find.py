@@ -4,12 +4,12 @@
     python tools/measure_find.py --machine dev-mac [--images 100000] [--date YYYY-MM-DD]
 
 Build first, optimized (README). It draws 1000 pictures of the example camera, whole size, out of a
-simulated minute with saccades, blinks, glints, tears and lashes; `xeyes-find --time` then holds them all
+simulated minute with saccades, blinks, glints, tears and lashes; `xgaze-find --time` then holds them all
 in memory, far more than any cache, and goes through them again and again, timing each picture.
 Writes `docs/measurements/<machine>/<date>-find.md`, and beside it every time taken, counted in steps
 of 5 us. **What it says is about that machine only.**
 
-    python tools/measure_find.py --machine dev-mac --against OTHER/build/xeyes-find
+    python tools/measure_find.py --machine dev-mac --against OTHER/build/xgaze-find
 
 times this build beside another on a machine that other work shares: the two take turns, and each picture counts by its
 fastest pass, which other work slows least. It prints, and writes nothing. `--against` can be given more than once. With
@@ -29,8 +29,8 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import cameras, simeyes, simmotion
-from wl_xeyes.simeyes import Eye, Lashes, LidGlint, State, Tear
+from wl_xgaze import cameras, simeyes, simmotion
+from wl_xgaze.simeyes import Eye, Lashes, LidGlint, State, Tear
 
 ROOT = Path(__file__).resolve().parent.parent
 DISTINCT = 1000
@@ -114,7 +114,7 @@ def _read(*command: str) -> str:
 def _build(build: Path) -> str:
     lines = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
     cache = dict(line.split("=", 1) for line in lines if "=" in line)
-    if cache.get("XEYES_SANITIZE:BOOL") == "ON":
+    if cache.get("XGAZE_SANITIZE:BOOL") == "ON":
         raise SystemExit("this build has the sanitizers on: its speed means nothing")
     return cache["CMAKE_BUILD_TYPE:STRING"]
 
@@ -153,21 +153,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--machine", required=True, help="the kind of machine, never its name: dev-mac, linux-bench")
     parser.add_argument("--images", type=int, default=100_000)
-    parser.add_argument("--against", type=Path, action="append", help="another build's xeyes-find, to time this one beside")
+    parser.add_argument("--against", type=Path, action="append", help="another build's xgaze-find, to time this one beside")
     parser.add_argument("--worst", action="store_true", help="with --against: pictures that take long")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     args = parser.parse_args()
     camera = cameras.load(ROOT / "cameras" / "example.toml")
-    build = Path(os.environ.get("XEYES_BUILD", ROOT / "build"))
+    build = Path(os.environ.get("XGAZE_BUILD", ROOT / "build"))
     if args.against:
-        rng, programs = np.random.default_rng(0), [build / "xeyes-find", *args.against]
+        rng, programs = np.random.default_rng(0), [build / "xgaze-find", *args.against]
         for kind, shown in (worst(camera, rng) if args.worst else {"ordinary": pictures(camera, rng)}).items():
             for program, ms in zip(programs, side_by_side(programs, camera, shown, passes=20 if args.worst else 5), strict=True):
                 print(f"{kind}, {program}:", *(f"{at:g}%: {np.percentile(ms, at):.3f} ms" for at in (50, 99, 100)), flush=True)
         print("load", *(f"{v:.1f}" for v in os.getloadavg()))
         return
     kind, before = _build(build), os.getloadavg()[0]
-    ms = time_them(build / "xeyes-find", camera, args.images)
+    ms = time_them(build / "xgaze-find", camera, args.images)
     folder = ROOT / "docs" / "measurements" / args.machine
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{args.date}-find.md").write_text(

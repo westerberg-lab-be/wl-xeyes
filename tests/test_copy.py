@@ -1,8 +1,8 @@
 """From the recording PC to the lab's storage: at every moment an original or a checked copy of everything recorded is there,
 whatever goes wrong and wherever.
 
-The recordings are the C++ recorder's own, made by `xeyes_record_tool` (one of them killed over it). `xeyes_copy_tool` is
-`xeyes-copy` with something going wrong at one call of the system that the test names (`tests/cpp/copy_tool.cpp`). Whether a
+The recordings are the C++ recorder's own, made by `xgaze_record_tool` (one of them killed over it). `xgaze_copy_tool` is
+`xgaze-copy` with something going wrong at one call of the system that the test names (`tests/cpp/copy_tool.cpp`). Whether a
 copy is good is asked of Python's own reading, which shares no code with the program."""
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ import pytest
 import sessions
 from pictures import program
 
-from wl_xeyes import cameras, files, live, packed, rawvideo
-from wl_xeyes.rawvideo import Eye
+from wl_xgaze import cameras, files, live, packed, rawvideo
+from wl_xgaze.rawvideo import Eye
 
 WIDE = HIGH = 24
 
@@ -58,7 +58,7 @@ class Bench:
     def to(self) -> Path:
         return self.lab / "animal" / "one"
 
-    def copy(self, *more, tool="xeyes-copy", from_=None, to=None, timeout=60, **env) -> subprocess.CompletedProcess:
+    def copy(self, *more, tool="xgaze-copy", from_=None, to=None, timeout=60, **env) -> subprocess.CompletedProcess:
         return subprocess.run([program(tool), "--from", from_ or self.pc, "--to", to or self.to, *map(str, more)],
                               capture_output=True, text=True, timeout=timeout, env={**os.environ, **{k: str(v) for k, v in env.items()}})
 
@@ -108,7 +108,7 @@ def all_there(bench: Bench, all_of_it: dict[str, bytes]) -> None:
 
 def feed(bench: Path, number: int, lines: list[str], minute_s: float) -> list:
     (bench / "pc").mkdir(parents=True, exist_ok=True)
-    return [program("xeyes_record_tool"), "feed", bench / "session" / "xeyes", "eyes", bench / "pc", "one",
+    return [program("xgaze_record_tool"), "feed", bench / "session" / "xeyes", "eyes", bench / "pc", "one",
             "full", "1000", str(WIDE), str(HIGH), str(minute_s)]
 
 
@@ -177,7 +177,7 @@ def small(request, tmp_path_factory) -> Bench:
 
 def marked(lab: Path) -> None:
     lab.mkdir()
-    subprocess.run([program("xeyes-copy"), "--mark", lab], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--mark", lab], check=True, capture_output=True)
 
 
 def fresh(bench: Bench, at: Path) -> Bench:
@@ -271,7 +271,7 @@ def test_kept_when_asked_and_gone_at_the_next_run(bench):
 def calls(bench: Bench, at: Path) -> list[tuple[str, str]]:
     """Every call that changes a drive, in order, of a run in which nothing goes wrong."""
     trace = at / "trace"
-    run = bench.copy(tool="xeyes_copy_tool", XEYES_TRACE=trace)
+    run = bench.copy(tool="xgaze_copy_tool", XGAZE_TRACE=trace)
     assert run.returncode == 0, run.stdout + run.stderr
     return [tuple(line.split(" ", 2)[1:]) for line in trace.read_text().splitlines()]
 
@@ -290,7 +290,7 @@ def test_a_copy_damaged_on_the_way_is_caught(small, steps, tmp_path):
             continue
         bench = fresh(small, tmp_path / str(at))
         before = bench.here()
-        run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO="flip")
+        run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO="flip")
         assert run.returncode == 1, (path, run.stdout)
         nothing_lost(bench, before)
         assert stored(bench.to).items() <= before.items(), "a bad copy has a name of its own"
@@ -312,11 +312,11 @@ def test_a_copy_damaged_on_the_way_is_caught(small, steps, tmp_path):
 def killed(small: Bench, folder: Path, at: int, do: str) -> None:
     bench = fresh(small, folder)
     before = bench.here()
-    run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO=do)
+    run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO=do)
     assert run.returncode == -signal.SIGKILL, run.stdout
     nothing_lost(bench, before)
     if bench.here() and (bench.to / "1" / "storage.json").is_file():
-        assert "the copying to this storage has not come to its end. Run `xeyes-copy` again" in bench.session(1, "lab").check()
+        assert "the copying to this storage has not come to its end. Run `xgaze-copy` again" in bench.session(1, "lab").check()
     run = bench.copy()
     assert run.returncode == 0, run.stdout + run.stderr
     all_there(bench, before)
@@ -385,9 +385,9 @@ def test_another_storage_under_the_same_name_gets_nothing_removed(small, steps, 
         before = bench.here()
         (bench.at / "other").mkdir()
         if other == "marked":
-            subprocess.run([program("xeyes-copy"), "--mark", bench.at / "other"], check=True, capture_output=True)
+            subprocess.run([program("xgaze-copy"), "--mark", bench.at / "other"], check=True, capture_output=True)
         trace = bench.at / "trace"
-        run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO="swap", XEYES_ONE=bench.lab, XEYES_OTHER=bench.at / "other", XEYES_TRACE=trace)
+        run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO="swap", XGAZE_ONE=bench.lab, XGAZE_OTHER=bench.at / "other", XGAZE_TRACE=trace)
         nothing_lost(bench, before, bench.at / "lab.gone" / "animal" / "one")
         after = [line.split(" ", 2)[1:] for line in trace.read_text().splitlines()][at - 1:]
         removed = [k for k, (call, path) in enumerate(after) if call == "unlinkat" and "/pc/" in path]
@@ -406,7 +406,7 @@ def test_another_drive_at_the_same_place_is_known_by_its_mark(few):
     """The first folder of every drive can have the same number. Then only the mark tells them apart."""
     before = few.here()
     (few.at / "other").write_text(json.dumps({"format": "xeyes-lab-storage", "id": "another"}))
-    run = few.copy(tool="xeyes_copy_tool", XEYES_AT=8, XEYES_DO="swap", XEYES_ONE=few.lab / "xeyes-lab-storage.json", XEYES_OTHER=few.at / "other")
+    run = few.copy(tool="xgaze_copy_tool", XGAZE_AT=8, XGAZE_DO="swap", XGAZE_ONE=few.lab / "xeyes-lab-storage.json", XGAZE_OTHER=few.at / "other")
     assert run.returncode == 1 and "there is another folder now" in run.stdout, run.stdout
     assert few.here() == before
 
@@ -417,7 +417,7 @@ def test_a_copy_that_somebody_replaces_is_noticed(few, steps):
     copy = few.to / "1" / "video" / "left-0001.ximz"
     (few.at / "other").write_bytes(b"not it")
     named = next(k for k, (call, path) in enumerate(steps, 1) if call == "renameat" and path.endswith("video/left-0001.ximz"))
-    run = few.copy(tool="xeyes_copy_tool", XEYES_AT=named + 1, XEYES_DO="swap", XEYES_ONE=copy, XEYES_OTHER=few.at / "other")
+    run = few.copy(tool="xgaze_copy_tool", XGAZE_AT=named + 1, XGAZE_DO="swap", XGAZE_ONE=copy, XGAZE_OTHER=few.at / "other")
     assert run.returncode == 1 and "the copy that was checked is not where it was put" in run.stdout, run.stdout
     assert few.here()["1/video/left-0001.ximg"] == before["1/video/left-0001.ximg"]
 
@@ -428,7 +428,7 @@ def test_a_storage_that_fills_keeps_the_rest(small, steps, tmp_path):
     for at in writes:
         bench = fresh(small, tmp_path / str(at))
         before = bench.here()
-        run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO="full")
+        run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO="full")
         assert run.returncode == 1 and "the lab's storage is full" in run.stdout, run.stdout
         assert not list(bench.lab.rglob("*.part"))
         nothing_lost(bench, before)
@@ -451,7 +451,7 @@ def test_an_original_that_changes_stays(small, steps, tmp_path):
         bench = fresh(small, tmp_path / str(at))
         target = bench.pc / "1" / "video" / f"{name}.ximg"
         was = target.read_bytes()
-        run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO="touch", XEYES_ONE=target)
+        run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO="touch", XGAZE_ONE=target)
         gone = next(k for k, (c, p) in enumerate(steps, 1) if c == "unlinkat" and p.endswith(f"/pc/one/1/video/{name}.ximg"))
         if target.is_file():
             assert target.read_bytes() != was and run.returncode == 1, (at, run.stdout)
@@ -489,7 +489,7 @@ def test_an_original_that_is_misread_once_is_no_copys_measure(bench):
     before = bench.here()
     for name, says in (("2/video/left-0001.ximg", "it is damaged here"), ("1/video/left-0002.ximg", "read twice, it was not the same")):
         one = name[0]
-        run = bench.copy("--keep", from_=bench.pc / one, to=bench.to / one, tool="xeyes_copy_tool", XEYES_DO="misread", XEYES_ONE=(bench.pc / name).resolve())
+        run = bench.copy("--keep", from_=bench.pc / one, to=bench.to / one, tool="xgaze_copy_tool", XGAZE_DO="misread", XGAZE_ONE=(bench.pc / name).resolve())
         assert run.returncode == 1 and f"KEPT {name[2:]}: {says}" in run.stdout, run.stdout
     assert bench.here() == before
     assert bench.copy().returncode == 0
@@ -516,7 +516,7 @@ def test_the_reader_names_what_is_wrong_with_a_copy(bench):
     (video / "right-0002.ximz.0123abcd.part").write_bytes(b"")
     wrong = bench.session(2, "lab").check()
     assert any(re.match("left-0001.ximz: damaged: ", line) for line in wrong)
-    assert "right-0001.ximz: a copy without its description: the copying was stopped. Run `xeyes-copy` again" in wrong
+    assert "right-0001.ximz: a copy without its description: the copying was stopped. Run `xgaze-copy` again" in wrong
     assert "right-0002.ximz.0123abcd.part: never finished, or a copy that was never checked. Not used" in wrong
     (video / "left-0002.ximz").write_bytes((video / "left-0001.ximz").read_bytes()[:40])
     with pytest.raises(packed.Damaged):
@@ -621,7 +621,7 @@ def test_the_wrong_way_round_is_refused(bench):
     run = bench.copy(to=bench.pc / "lab" / "one")
     assert run.returncode == 1 and "lies in the folder that is to be copied" in run.stderr, run.stderr
     shutil.rmtree(bench.pc / "lab")
-    subprocess.run([program("xeyes-copy"), "--mark", bench.at], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--mark", bench.at], check=True, capture_output=True)
     run = bench.copy(to=bench.at / "pc" / "one" / "copy")
     assert run.returncode == 1 and "marked as the lab's storage" in run.stderr, run.stderr
     assert bench.here() == before and stored(bench.to) == there
@@ -672,7 +672,7 @@ def test_a_session_that_begins_stops_the_copying(small, steps, tmp_path):
         bench = fresh(small, tmp_path / str(at))
         before = bench.here()
         trace = bench.at / "trace"
-        run = bench.copy(tool="xeyes_copy_tool", XEYES_AT=at, XEYES_DO="lock", XEYES_ONE=bench.at / "pc", XEYES_TRACE=trace)
+        run = bench.copy(tool="xgaze_copy_tool", XGAZE_AT=at, XGAZE_DO="lock", XGAZE_ONE=bench.at / "pc", XGAZE_TRACE=trace)
         nothing_lost(bench, before)
         after = [line.split(" ", 2)[1:] for line in trace.read_text().splitlines()][at - 1:]
         assert not [1 for call, path in after[1:] if call == "unlinkat" and "/pc/" in path], (at, after)
@@ -686,7 +686,7 @@ def test_two_copies_at_once_do_not_meet(bench):
     """The second is refused while the first has the recording; and all that was recorded is there at the end."""
     before = bench.here()
     for _ in range(5):
-        runs = [subprocess.Popen([program("xeyes-copy"), "--from", bench.pc, "--to", bench.to], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        runs = [subprocess.Popen([program("xgaze-copy"), "--from", bench.pc, "--to", bench.to], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for _ in range(2)]
         said = [run.communicate(timeout=60)[0] for run in runs]
         nothing_lost(bench, before)
@@ -750,7 +750,7 @@ def test_recordings_json_holds_the_record(over):
 def test_done_is_a_donemarker(over):
     """wl-xpreproc's shape, read as YAML: four keys in order, a time with its zone, and every file of the folder but DONE with its bytes and BLAKE3."""
     import yaml
-    from wl_xeyes import blake3
+    from wl_xgaze import blake3
 
     assert over.copy("--session", session_of(over)).returncode == 0
     folder = session_of(over)
@@ -872,7 +872,7 @@ def small_drive(folder: Path, megabytes: int):
     at.mkdir()
     if sys.platform == "darwin":
         image = folder / "drive.dmg"
-        ready = [["hdiutil", "create", "-quiet", "-size", f"{megabytes}m", "-fs", "HFS+", "-volname", "xeyes-test", image],
+        ready = [["hdiutil", "create", "-quiet", "-size", f"{megabytes}m", "-fs", "HFS+", "-volname", "xgaze-test", image],
                  ["hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", at, image]]
         away = ["hdiutil", "detach", "-quiet", "-force", at]
     else:
@@ -898,7 +898,7 @@ def test_the_disk_filling(tmp_path):
     """Each step at its threshold and in its order on a real drive, and the measurements go on until it has no room for one more."""
     with small_drive(tmp_path, 120) as drive:
         (drive / "storage").mkdir()
-        run = subprocess.run([program("xeyes_record_tool"), "fill", drive / "session" / "xeyes", "eyes", drive / "storage", "one"],
+        run = subprocess.run([program("xgaze_record_tool"), "fill", drive / "session" / "xeyes", "eyes", drive / "storage", "one"],
                              capture_output=True, text=True, timeout=60)
         assert run.returncode == 1, run.stdout + run.stderr  # it did not end in order: there was no room for that
         block = os.statvfs(drive).f_frsize
@@ -925,8 +925,8 @@ def test_the_program_says_how_many_hours_fit(tmp_path):
     """Before the start, and again as it gives something up. A drive that has room for a million hours is nobody's."""
     for eye in Eye:
         sessions.draw(tmp_path / f"{eye.name.lower()}.ximg", eye, 3)
-    for text, says in (("", "xeyes-track: Room for "), ("space_warn_hours = 1e6\n", "xeyes-track: WARNING: the drive is nearly full. Room for "),
-                       ("space_condense_minutes = 1e6\n", "xeyes-track: WARNING: the drive is nearly full: only condensed video is kept. Room for ")):
+    for text, says in (("", "xgaze-track: Room for "), ("space_warn_hours = 1e6\n", "xgaze-track: WARNING: the drive is nearly full. Room for "),
+                       ("space_condense_minutes = 1e6\n", "xgaze-track: WARNING: the drive is nearly full: only condensed video is kept. Room for ")):
         if text:
             text += "".join(f"space_{name} = 0\n" for name in ("condense_minutes", "patches_hours", "rows_hours") if name not in text)
         sessions.settings_file(tmp_path, sessions.camera_file(tmp_path), text)
@@ -939,7 +939,7 @@ def test_a_real_drive_that_is_full(bench, tmp_path):
     """The lab's storage has room for the first files only: those go, and the rest stays, until there is room."""
     before = bench.here()
     with small_drive(tmp_path, 20) as drive:
-        subprocess.run([program("xeyes-copy"), "--mark", drive], check=True, capture_output=True)
+        subprocess.run([program("xgaze-copy"), "--mark", drive], check=True, capture_output=True)
         ballast = drive / "ballast"
         with ballast.open("wb", buffering=0) as file:
             left = shutil.disk_usage(drive).free - 250_000
@@ -957,7 +957,7 @@ def test_a_real_drive_that_is_full(bench, tmp_path):
 
 
 def write_at(folder: Path, rate: float, seconds: float, file_seconds: float, reuse: str, size=None, **run) -> dict:
-    """Two whole-size cameras, or smaller ones, into a session; what `xeyes-measure write` counted, and what it called it."""
+    """Two whole-size cameras, or smaller ones, into a session; what `xgaze-measure write` counted, and what it called it."""
     facts = cameras.load(pictures.ROOT / "cameras" / "example.toml")
     wide, high = size or (facts.width_px, facts.height_px)
     noise = np.random.default_rng(1)
@@ -967,7 +967,7 @@ def write_at(folder: Path, rate: float, seconds: float, file_seconds: float, reu
                             noise.integers(50, 70, wide * high, np.uint8).tobytes()) for k in range(4)))
     settings = sessions.settings_file(folder, sessions.camera_file(folder, wide, high, rate))
     (folder / "storage").mkdir()
-    done = subprocess.run([program("xeyes-measure"), "write", "--seconds", str(seconds), "--settings", settings, "--left", folder / "LEFT.ximg",
+    done = subprocess.run([program("xgaze-measure"), "write", "--seconds", str(seconds), "--settings", settings, "--left", folder / "LEFT.ximg",
                            "--right", folder / "RIGHT.ximg", "--session", folder / "one" / "xeyes", "--storage", folder / "storage",
                            "--file-seconds", str(file_seconds), "--reuse", reuse], capture_output=True, text=True, timeout=300, **run)
     says = done.stderr.strip().splitlines()[-1]

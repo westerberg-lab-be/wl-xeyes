@@ -1,6 +1,6 @@
 // The recorder's two promises: nothing here waits for a disk, and what could not be written is counted, told and
 // shown. What the files say is tests/test_files.py's.
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -26,7 +26,7 @@
 #include "roomy.hpp"
 #include "rows.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -836,4 +836,4 @@ TEST(LabTime, follows_the_clock_it_was_made_for) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

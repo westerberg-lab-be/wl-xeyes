@@ -1,4 +1,4 @@
-"""The bridge: our samples as today's wl-xcon reads a tracker's answer (`wl_xeyes/bridge.py`)."""
+"""The bridge: our samples as today's wl-xcon reads a tracker's answer (`wl_xgaze/bridge.py`)."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from wl_xeyes import live
-from wl_xeyes.bridge import REASON, REQUEST, Bridge, answer
-from wl_xeyes.live import Barcode, EyeSample, Flag, Mark, Message, SaidBy, Sample, Tracker
+from wl_xgaze import live
+from wl_xgaze.bridge import REASON, REQUEST, Bridge, answer
+from wl_xgaze.live import Barcode, EyeSample, Flag, Mark, Message, SaidBy, Sample, Tracker
 
 ROOT = Path(__file__).resolve().parent.parent
 NAN = math.nan
@@ -40,7 +40,7 @@ def sample(pulse: int, left: EyeSample = LEFT, right: EyeSample = RIGHT) -> Samp
 
 
 def message(*samples: Sample, run: int = 1) -> bytes:
-    return live.pack(Message(Tracker.WL_XEYES, (0, 0, 1), 0, 0, run, 1000, UM, 0, 1, samples))
+    return live.pack(Message(Tracker.WL_XGAZE, (0, 0, 1), 0, 0, run, 1000, UM, 0, 1, samples))
 
 
 class Asker:
@@ -172,7 +172,7 @@ def test_the_bridge_is_a_test_tool():
         text = file.read_text(encoding="utf-8").lower()
         # The recorder writes its files as JSON, what copies them reads them, and the console's messages are packed by the same library.
         # The optical setup's id is the CRC of a JSON text, and the program names the JSON library's version.
-        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xeyes_measure", "xeyes_run", "hardware", "version"))
+        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xgaze_measure", "xgaze_run", "hardware", "version"))
         words = ("bridge", REQUEST.decode().lower()) + (() if uses_it else ("json",))
         for word in words:
             assert word not in text, f"{file} names {word}"

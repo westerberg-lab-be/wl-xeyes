@@ -1,5 +1,5 @@
 // What is suggested for the plain eye, and when there is nothing to go by. Ten simulated eyes: tests/test_suggest.py.
-#include "xeyes/suggest.hpp"
+#include "xgaze/suggest.hpp"
 
 #include <gtest/gtest.h>
 
@@ -7,7 +7,7 @@
 
 #include "plain_eye.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 const CameraFacts kCamera{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
@@ -70,4 +70,4 @@ TEST(Suggest, says_why_it_cannot) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

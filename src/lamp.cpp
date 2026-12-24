@@ -1,6 +1,6 @@
-#include "xeyes/lamp.hpp"
+#include "xgaze/lamp.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 std::string SimLamp::ask(LampLevel level) {
   level_ = level.w_per_m2();
@@ -18,4 +18,4 @@ std::string set_lamp(Lamp& lamp, std::int64_t w_per_m2, bool recording) {
   return lamp.ask(*level);
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

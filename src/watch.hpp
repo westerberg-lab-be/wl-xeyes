@@ -10,7 +10,7 @@
 /// What the console says of one eye's images before anything is lost by it. **A warning in words and nothing more**: no mark, no
 /// sample and no lamp changes by it, and no event is written, since the files' version 1 has none for it. Which of them a recording can be
 /// asked for afterwards is in `docs/contracts/faults.md`.
-namespace xeyes {
+namespace xgaze {
 
 /// A part of the images, as a person reads it.
 inline std::string percent_of(double part) {
@@ -88,4 +88,4 @@ inline std::optional<std::string> slid_words(const Watched& usual, const Watched
          "and check the calibration";
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

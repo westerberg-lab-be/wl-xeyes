@@ -55,10 +55,10 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import cameras, finder, join, simeyes, simmotion, validity
-from wl_xeyes.live import Mark
-from wl_xeyes.simeyes import Eye, State
-from wl_xeyes.validity import Limits
+from wl_xgaze import cameras, finder, join, simeyes, simmotion, validity
+from wl_xgaze.live import Mark
+from wl_xgaze.simeyes import Eye, State
+from wl_xgaze.validity import Limits
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = cameras.load(ROOT / "cameras" / "example.toml")

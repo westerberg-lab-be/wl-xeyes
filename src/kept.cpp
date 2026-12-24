@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 static_assert(std::atomic<std::int64_t>::is_always_lock_free && std::atomic<std::uint64_t>::is_always_lock_free &&
@@ -80,10 +80,10 @@ Kept Kept::made() {
 Kept Kept::at(int fd) {
   struct stat is{};
   if (fstat(fd, &is) != 0 || is.st_size < static_cast<off_t>(sizeof(Block)) || fcntl(fd, F_SETFD, FD_CLOEXEC) != 0) {
-    throw std::runtime_error("--kept-by is xeyes-run's to give");
+    throw std::runtime_error("--kept-by is xgaze-run's to give");
   }
   Kept out(fd, false);
-  if (out.block_->what != Block::kThis) throw std::runtime_error("another version of xeyes-run started this");
+  if (out.block_->what != Block::kThis) throw std::runtime_error("another version of xgaze-run started this");
   return out;
 }
 
@@ -128,4 +128,4 @@ std::optional<std::string> Kept::text() const {
 void Kept::last_words(std::string_view words) noexcept { block_->last.set(words); }
 std::string Kept::last_words() const { return block_->last.get(); }
 
-}  // namespace xeyes
+}  // namespace xgaze

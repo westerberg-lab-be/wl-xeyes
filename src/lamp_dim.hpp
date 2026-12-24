@@ -8,9 +8,9 @@
 
 /// **Welfare item 2, the lamp's warning only** (XY-072): when `lamp_dim` begins and when it ends. The PI, 2026-12-16, asked whether the
 /// "lamp looks dim" warning should get a small dead band so that it stops going on and off while the reading hovers at the line: "Yes,
-/// small dead band." **Nothing here reads, sets or limits the lamp**: its levels and its cap are `xeyes/lamp.hpp`'s, and stay as they
+/// small dead band." **Nothing here reads, sets or limits the lamp**: its levels and its cap are `xgaze/lamp.hpp`'s, and stay as they
 /// were. This says only when a person is told that P1 looks dim, and so when the files get `lamp_dim` and its `fault_over`.
-namespace xeyes {
+namespace xgaze {
 
 /// What the console may set it to (`warn`, `docs/contracts/control.md`), in the words `kSettingFacts` uses for the finder's settings.
 /// Its default, and why, is `Setup::lamp_dim_band`'s.
@@ -42,4 +42,4 @@ inline std::string lamp_dim_band_refused(double band, double dim) {
   return {};
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

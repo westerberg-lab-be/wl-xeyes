@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from wl_xeyes import cameras
+from wl_xgaze import cameras
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "cameras" / "example.toml"
 

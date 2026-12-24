@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wl-xeyes"
+name = "wl-xgaze"
 description = "The lab's own dual-Purkinje eye tracker: the Python side (simulation, tests, comparison)"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -19,7 +19,7 @@ dependencies = [
 dev = [
   "pytest>=8",   # the suite
   "coverage>=7.10", # tools/mutate.py's map: which tests reach each function
-  "pyyaml>=6",   # tests read wl.yaml and DONE, which is YAML (wl_xeyes.files.done, tools only)
+  "pyyaml>=6",   # tests read wl.yaml and DONE, which is YAML (wl_xgaze.files.done, tools only)
   "pyzmq>=27",   # the tests' console: tests/consoles.py
   "msgpack>=1.1", # the same, and the golden command pairs
   "playwright>=1.50", # tests/test_mockups.py, test_compare.py: the pages in a real browser
@@ -28,10 +28,10 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["wl_xeyes"]
+packages = ["wl_xgaze", "wl_xeyes"]  # wl_xeyes: the old name, kept for one release
 
 [tool.setuptools.dynamic]
-version = { attr = "wl_xeyes.__version__" }
+version = { attr = "wl_xgaze.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

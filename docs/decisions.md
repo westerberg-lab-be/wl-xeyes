@@ -16,7 +16,7 @@ A new decision is added here in the commit that acts on it, with its date.
 | Its own Linux PC, with a direct cable to the task PC | 1 |
 | Head-fixed macaques and people. People get a separate rig: own mount and chin rest, same software, same parts where possible | 2, 5 |
 | wl-xeyes does everything for the eye, its cameras included. The behavior-camera package keeps the behavior cameras only and is renamed wl-xcamacq | 7 |
-| Name: wl-xeyes | 6 |
+| Name: wl-xgaze, since 2026-12-23. It was wl-xeyes (round 6), as in the rounds below and the dated documents. What a session's files say (the folder `xeyes`, the formats `xeyes-…`, `system: xeyes`) becomes `xgaze` with version 2 of the files, before the first real session; version 1 stays frozen as it is | 6; 2026-12-23 |
 | Open code, documented and validated well enough to publish | 6 |
 | Built in parallel with the lab's other work. On a real animal, training at least, in spring 2027 | 7, 10 |
 

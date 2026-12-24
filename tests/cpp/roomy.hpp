@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <string>
 
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// Limits on a drive with room for everything, whatever this machine's has.
 inline RecordLimits roomy() {
@@ -14,4 +14,4 @@ inline RecordLimits roomy() {
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

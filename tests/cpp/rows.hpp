@@ -10,7 +10,7 @@
 #include "../../src/record_row.hpp"
 #include "folder.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// `live.bin` as it lies on the disk, a column asked for by its name.
 class RowsOnDisk {
@@ -44,4 +44,4 @@ class RowsOnDisk {
   const std::string bytes_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

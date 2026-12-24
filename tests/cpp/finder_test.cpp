@@ -1,6 +1,6 @@
 // The finder's and the judge's C++ side alone. What they find, and that they agree with Python, is
-// tests/test_finder.py's, test_validity.py's and test_agreement.py's, through xeyes-find.
-#include "xeyes/finder.hpp"
+// tests/test_finder.py's, test_validity.py's and test_agreement.py's, through xgaze-find.
+#include "xgaze/finder.hpp"
 
 #include <gtest/gtest.h>
 
@@ -13,9 +13,9 @@
 
 #include "allocations.hpp"
 #include "plain_eye.hpp"
-#include "xeyes/validity.hpp"
+#include "xgaze/validity.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 bool nothing(const Found& f) {
@@ -304,4 +304,4 @@ TEST(Pad, MarksBeforeAndAfterABlink) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

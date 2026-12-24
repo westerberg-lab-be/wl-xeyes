@@ -9,9 +9,9 @@
 #include <thread>
 #include <vector>
 
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// Two example cameras of that rate and picture.
 inline Setup plain_setup(double rate_hz, int wide, int high) {
@@ -150,4 +150,4 @@ class Feed {
   std::optional<std::uint64_t> last_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,4 +1,4 @@
-"""`xeyes-track` from its command line: its cameras, its settings file, its clock and how it ends."""
+"""`xgaze-track` from its command line: its cameras, its settings file, its clock and how it ends."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 from pictures import ROOT, camera, program
 
-from wl_xeyes import live, rawvideo, simeyes, simmotion
-from wl_xeyes.live import Flag, Mark
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import live, rawvideo, simeyes, simmotion
+from wl_xgaze.live import Flag, Mark
+from wl_xgaze.rawvideo import Eye, Record
 
 CAMERA = camera(420, 360)
 IMAGES = 40
@@ -62,7 +62,7 @@ def listener():
 def command(folder, listens, kind="file", **other) -> list:
     asked = {"left": f"{kind}:{folder / 'left.ximg'}", "right": f"{kind}:{folder / 'right.ximg'}",
              "settings": folder / "settings.toml", "to": listens, "clock": "stepped", **other}
-    return [program("xeyes-track"), *(part for name, value in asked.items() for part in (f"--{name}", value))]
+    return [program("xgaze-track"), *(part for name, value in asked.items() for part in (f"--{name}", value))]
 
 
 def ran(args: list, says: int = 0) -> str:
@@ -77,7 +77,7 @@ def test_two_videos_give_a_sample_a_pulse(folder, listener):
     assert [m.samples[0].pulse for m in messages] == list(range(100, 100 + IMAGES))
     assert len(messages[-1].samples) == 5
     first = messages[0]
-    assert (first.tracker, first.setup, first.settings, first.rate_hz) == (live.Tracker.WL_XEYES, 3, 14, 1000)
+    assert (first.tracker, first.setup, first.settings, first.rate_hz) == (live.Tracker.WL_XGAZE, 3, 14, 1000)
     assert first.um_per_px == (30.0, 30.0) and first.run != 0
     assert ".".join(map(str, first.version)) in said and f"run {first.run}," in said
     for m in messages:
@@ -164,15 +164,15 @@ def test_one_eyes_video_cut_short_leaves_the_other(folder, listener):
 ])
 def test_what_it_cannot_use_it_names(folder, listener, change, says):
     said = ran(command(folder, listener.to, **change), says=1)
-    assert said.startswith("xeyes-track: ") and says in said
+    assert said.startswith("xgaze-track: ") and says in said
     assert not listener.messages()
 
 
 def test_a_wrong_command_is_told_how(folder, listener):
     good = command(folder, listener.to)
     for wrong in ([], good[1:-2] + ["--clock", "fast"], good[1:-3], good[3:], good[1:] + ["--speed", "9"]):
-        said = ran([program("xeyes-track"), *wrong], says=2)
-        assert said.startswith("xeyes-track --left CAM")
+        said = ran([program("xgaze-track"), *wrong], says=2)
+        assert said.startswith("xgaze-track --left CAM")
 
 
 def test_two_rates_are_refused(folder, listener):

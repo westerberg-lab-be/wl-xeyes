@@ -21,9 +21,9 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import join, simmotion
-from wl_xeyes.reach import CAMERA_BELOW_DEG
-from wl_xeyes.simeyes import Eye, State
+from wl_xgaze import join, simmotion
+from wl_xgaze.reach import CAMERA_BELOW_DEG
+from wl_xgaze.simeyes import Eye, State
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "measurements" / "simulation"
@@ -162,7 +162,7 @@ def record(date: str) -> str:
         f"# Joining fine and coarse gaze, and the fast saccade rule ({date})",
         "",
         "**This is a simulation, not a measurement.** No eye, camera or rig was involved, and nothing here says how",
-        "precise or how quick a rig is. Script: `tools/try_joining.py`, which runs `wl_xeyes/join.py` itself. The rules:",
+        "precise or how quick a rig is. Script: `tools/try_joining.py`, which runs `wl_xgaze/join.py` itself. The rules:",
         "`docs/contracts/joining.md`.",
         "",
         "## How soon the fast rule fires",

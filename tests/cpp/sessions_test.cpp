@@ -26,11 +26,11 @@
 #include "feed.hpp"
 #include "folder.hpp"
 #include "hand_rig.hpp"
-#include "xeyes/control.hpp"
-#include "xeyes/copy.hpp"
-#include "xeyes/lab_clock.hpp"
+#include "xgaze/control.hpp"
+#include "xgaze/copy.hpp"
+#include "xgaze/lab_clock.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -653,7 +653,7 @@ TEST(Restarted, a_band_that_cannot_be_taken_up_leaves_the_other_settings) {
   EXPECT_FALSE(says(state, "the settings from before the restart could not be taken up")) << state["warnings"];
 }
 
-/// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xeyes-run`
+/// **Every warning shown is recorded** (PI, 2026-12-13). While the console's thread answers nothing for `kAnswerWithinS`, `xgaze-run`
 /// answers `state` in its place and says so, and the samples go on. Once the thread is back, the recording has the silence: how long,
 /// and the newest pulse as it began. A shorter one was never shown, and is not recorded.
 TEST(Sessions, a_console_silent_long_enough_to_be_answered_for_is_recorded) {
@@ -1064,4 +1064,4 @@ TEST(Sessions, a_refused_open_takes_away_only_what_it_made) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

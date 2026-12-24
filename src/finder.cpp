@@ -1,6 +1,6 @@
-// The steps, their order and their arithmetic are wl_xeyes/finder.py's, where each is explained. Nothing
+// The steps, their order and their arithmetic are wl_xgaze/finder.py's, where each is explained. Nothing
 // here asks for memory after `Work` is built, and every loop ends by a count known beforehand.
-#include "xeyes/finder.hpp"
+#include "xgaze/finder.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr double kPi = std::numbers::pi;
@@ -35,19 +35,19 @@ constexpr double kLidStep = 0.35, kLidOnPupilMm = 0.10;
 constexpr std::array kIrisMm{0.12, 0.30, 0.15};
 constexpr double kLidClearMm = 0.20, kBesideSpotMm = 0.45;
 constexpr std::size_t kSpots = 8;
-constexpr double kFollowMm = 0.25, kFollowNearer = 0.5;  // of two spots, the one that is where P1 was (wl_xeyes/finder.py)
-// A P1 without a full patch (wl_xeyes/finder.py has why).
+constexpr double kFollowMm = 0.25, kFollowNearer = 0.5;  // of two spots, the one that is where P1 was (wl_xgaze/finder.py)
+// A P1 without a full patch (wl_xgaze/finder.py has why).
 constexpr std::size_t kDimPixels = 3;
 constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5, kDimAlike = 2.0;
 constexpr double kP4SeenNoises = 6.0, kP4TellsNoises = 8.0, kP4TellsMisfit = 3.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20, kP4BelowLidMm = 0.10;
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
-// P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xeyes/finder.py has why).
+// P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xgaze/finder.py has why).
 constexpr int kSquareSteps = 20;
 constexpr double kSquareStart = 0.4, kSquareSharpest = 0.1, kSquareSmallest = 0.05;
 constexpr double kSquareDamp = 1e-3, kSquareHarder = 10.0, kSquareEasier = 0.3;
 constexpr double kSquareSettledPx = 1e-3, kSquareSettledPart = 1e-3;
-// P1 and P4 as streaks, where the eye moved during the exposure (wl_xeyes/finder.py has why).
+// P1 and P4 as streaks, where the eye moved during the exposure (wl_xgaze/finder.py has why).
 constexpr double kSmearTried = 1.8;
 constexpr std::array kSmearAt{-0.906179845938664 / 2, -0.5384693101056831 / 2, 0.0, 0.5384693101056831 / 2, 0.906179845938664 / 2};
 constexpr std::array kSmearPart{0.2369268850561891 / 2, 0.4786286704993665 / 2, 0.5688888888888889 / 2, 0.4786286704993665 / 2, 0.2369268850561891 / 2};
@@ -260,7 +260,7 @@ struct SquareSide {
 };
 
 /// A square's side of length `2 half_side` blurred by a bell of SD `sigma`, averaged over each of `count` pixels from `first`, per
-/// unit of its side; and how it changes as its center, its blur and its half side grow (wl_xeyes/finder.py, `_square`).
+/// unit of its side; and how it changes as its center, its blur and its half side grow (wl_xgaze/finder.py, `_square`).
 void square(double center, double half_side, double sigma, int first, int count, SquareSide& out) {
   const double side = 2 * half_side;
   double up_before = 0, up_below_before = 0, up_bell_before = 0, down_before = 0, down_below_before = 0, down_bell_before = 0;
@@ -914,7 +914,7 @@ struct Finder::Work {
   }
   bool p4_tells(const std::optional<Spot>& p4, double noise) const { return p4 && tells(p4->height, p4->misfit, p4->sigma, noise); }
 
-  /// Whether a spot without P1's full pixels is P1 all the same, and not P4 with P1 hidden (wl_xeyes/finder.py, `_dim_is_p1`).
+  /// Whether a spot without P1's full pixels is P1 all the same, and not P4 with P1 hidden (wl_xgaze/finder.py, `_dim_is_p1`).
   bool dim_is_p1(const Spot& p1, const std::optional<Spot>& p4, const std::optional<Point>& place, double was, double p4_was,
                  const Levels& levels) const {
     const bool told = p4_tells(p4, levels.noise);
@@ -924,7 +924,7 @@ struct Finder::Work {
     return place && std::hypot(p1.x - (*place)[0], p1.y - (*place)[1]) <= px(kDimNearMm);
   }
 
-  /// `other`: the spots with full pixels, any of which may be P1: a P4 is looked for clear of each (wl_xeyes/finder.py).
+  /// `other`: the spots with full pixels, any of which may be P1: a P4 is looked for clear of each (wl_xgaze/finder.py).
   std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm, std::span<const Point> other) {
     double x, y;
     if (pupil) {
@@ -1069,7 +1069,7 @@ struct Finder::Work {
   }
 
   /// How far from round what a round bell was fitted to is, px: one more linear step from where the fit settled, with two more ways for
-  /// the bell to change, wider across and narrower down, and leaning (wl_xeyes/finder.py, `_stretch`).
+  /// the bell to change, wider across and narrower down, and leaning (wl_xgaze/finder.py, `_stretch`).
   double stretch(const Spot& spot, const std::array<double, 4>& h, const Side& a, const Side& b, int half_px, int cx, int cy) const {
     std::array<std::array<double, 9>, 9> m{};
     std::array<double, 9> change{};
@@ -1115,7 +1115,7 @@ struct Finder::Work {
     return best;
   }
 
-  /// P1 or P4 as a streak: what it is at rest, spread evenly along a straight line (wl_xeyes/finder.py, `fit_smeared`). P1 is at
+  /// P1 or P4 as a streak: what it is at rest, spread evenly along a straight line (wl_xgaze/finder.py, `fit_smeared`). P1 is at
   /// rest a blurred square, and its line starts from how its full pixels lie; P4 a round bell, its line starting from `along`.
   template <bool IsP1>
   std::optional<Spot> fit_smeared(Point start, int half_px, double noise, Point along) {
@@ -1239,7 +1239,7 @@ struct Finder::Work {
   }
 
   /// P1 as a blurred square on a tilted background, full pixels left out, by damped least squares on one patch
-  /// (wl_xeyes/finder.py, `fit_square`). Nothing allocates: two sides and fixed arrays.
+  /// (wl_xgaze/finder.py, `fit_square`). Nothing allocates: two sides and fixed arrays.
   std::optional<Spot> fit_square(Point start, int half_px, double noise) {
     const int cx = round_half_up(start[0]), cy = round_half_up(start[1]), count = 2 * half_px + 1;
     if (!(half_px <= cx && cx < wide - half_px && half_px <= cy && cy < high - half_px)) return {};
@@ -1341,7 +1341,7 @@ struct Finder::Work {
     const double p4_was = held && tells(last.p4_height, last.p4_misfit, last.p4_sigma_px, last.noise_dn) ? last.p4_height : last.p4_was;
     // Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture.
     // The first that gives a pupil with a full patch within P1's reach is taken; else the first that gives a pupil; else the
-    // first place, as a pupil not traced (wl_xeyes/finder.py, XY-091).
+    // first place, as a pupil not traced (wl_xgaze/finder.py, XY-091).
     int looked = 0;
     Point rough{};
     Levels levels{};
@@ -1426,7 +1426,7 @@ struct Finder::Work {
     }
     const Pair* chosen = nullptr;
     // The one with a good P4; if none has, the one that is clearly where P1 was in the image before; else none, with no guess between them
-    // (wl_xeyes/finder.py, `_choose`).
+    // (wl_xgaze/finder.py, `_choose`).
     const Pair* seen = with_p4 == 1 ? &*std::find_if(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), has_p4) : nullptr;
     if (seen && p4_tells(seen->p4, levels.noise)) {
       chosen = seen;
@@ -1501,4 +1501,4 @@ std::optional<std::array<double, 6>> learn_p4_model(std::span<const Found> found
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

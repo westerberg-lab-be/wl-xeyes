@@ -3,7 +3,7 @@
 
     python tools/stage0.py [--machine dev-mac] [--xcon PATH] [--date YYYY-MM-DD] [--only 1,2,...]
 
-Build first (README), with `XEYES_BUILD` pointing at the build folder if it is not `build`. The six lines:
+Build first (README), with `XGAZE_BUILD` pointing at the build folder if it is not `build`. The six lines:
 
 1. a whole session through images, 20 trials, at 500 and at 1000 a second (`tools/try_session.py`; needs a checkout of wl-xcon, `--xcon`
    or `WLXE_XCON`, and is waiting without one: it is never guessed at);

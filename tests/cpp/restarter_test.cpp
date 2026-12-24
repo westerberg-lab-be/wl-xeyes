@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "kept.hpp"
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::int64_t kMsNs = 1'000'000, kSecond = 1'000 * kMsNs;
@@ -359,4 +359,4 @@ TEST(Kept, what_is_no_such_memory_is_refused) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

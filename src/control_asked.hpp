@@ -17,7 +17,7 @@
 #include "control_shape.hpp"
 
 /// A console's request as `docs/contracts/control.md` has it, taken apart: the same for whoever answers it.
-namespace xeyes {
+namespace xgaze {
 
 using Json = nlohmann::ordered_json;
 
@@ -145,4 +145,4 @@ inline std::vector<std::uint8_t> packed(const Json& answer) noexcept {
   }
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

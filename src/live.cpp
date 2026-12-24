@@ -1,10 +1,10 @@
-#include "xeyes/live.hpp"
+#include "xgaze/live.hpp"
 
 #include <cmath>
 
 #include "bytes.hpp"
 
-namespace xeyes::live {
+namespace xgaze::live {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'E'}, std::byte{'Y'}, std::byte{'E'}};
@@ -76,7 +76,7 @@ bool allowed(const EyeSample& e) {
 /// The contract's "What is refused", but for the magic, the version and the length.
 bool allowed(const Message& message) {
   if (message.count < 1 || message.count > kMaxSamples) return false;
-  if (message.tracker != Tracker::wl_xeyes && message.tracker != Tracker::openiris) return false;
+  if (message.tracker != Tracker::wl_xgaze && message.tracker != Tracker::openiris) return false;
   for (const float scale : message.um_per_px) {
     if (!std::isnan(scale) && !(std::isfinite(scale) && scale > 0)) return false;
   }
@@ -162,4 +162,4 @@ std::optional<Message> unpack(std::span<const std::byte> data) noexcept {
   return result;
 }
 
-}  // namespace xeyes::live
+}  // namespace xgaze::live

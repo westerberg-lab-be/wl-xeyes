@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How often what is called good is wrong when something else shines on the eye, on simulated eyes, by one or more builds.
 
-    python tools/measure_two_spots.py [--program NAME=build/xeyes-find ...] [--only near,dim] [--runs 20] [--jobs 4] [--out FILE.json]
+    python tools/measure_two_spots.py [--program NAME=build/xgaze-find ...] [--only near,dim] [--runs 20] [--jobs 4] [--out FILE.json]
 
 Every build is given the same pictures (fixed seeds), so an old one can be held against a new one. A coarse sample is wrong over
 1 degree off, a fine one over 0.33 degrees (0.089 and 0.144 mm a degree). 500 pictures a second. The record is
@@ -37,8 +37,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from wl_xeyes import cameras, simeyes, simmotion  # noqa: E402
-from wl_xeyes.simeyes import Eye, State  # noqa: E402
+from wl_xgaze import cameras, simeyes, simmotion  # noqa: E402
+from wl_xgaze.simeyes import Eye, State  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = cameras.load(ROOT / "cameras" / "example.toml")
@@ -282,13 +282,13 @@ CASES = {"first": first, "start": partial(many, "start"), "blink": partial(many,
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--program", action="append", help="NAME=PATH of an xeyes-find; more than one are compared")
+    parser.add_argument("--program", action="append", help="NAME=PATH of an xgaze-find; more than one are compared")
     parser.add_argument("--only", default=",".join(CASES))
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
-    programs = dict(one.split("=", 1) for one in args.program or [f"this={ROOT / 'build' / 'xeyes-find'}"])
+    programs = dict(one.split("=", 1) for one in args.program or [f"this={ROOT / 'build' / 'xgaze-find'}"])
     answer = {}
     with Pool(args.jobs) as pool:
         for name in args.only.split(","):
