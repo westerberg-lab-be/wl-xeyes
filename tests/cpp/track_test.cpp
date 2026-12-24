@@ -107,12 +107,7 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
              if (eye == Eye::right) std::this_thread::sleep_for(3ms);
            }});
   const Picture picture = eye();
-  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
-    if (pulse != 7) rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture, live::Barcode::high);
-    // Image 12 of the right eye takes half a millisecond longer to come, which is too long.
-    if (pulse != 15) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs + (pulse == 12 ? kMs / 2 : 0), picture);
-  }
-  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
+  const auto read = [&](std::uint64_t pulse) {
     const auto message = rig.message();
     ASSERT_TRUE(message) << pulse;
     const Sample& sample = message->samples[0];
@@ -123,7 +118,14 @@ TEST(Tracker, in_step_nothing_is_passed_over) {
     EXPECT_EQ(sample.left.fine_mark, pulse == 7 ? Mark::no_image : Mark::good) << pulse;
     EXPECT_EQ(sample.right.fine_mark, pulse == 12 ? Mark::late : pulse == 15 ? Mark::no_image : Mark::good) << pulse;
     EXPECT_EQ(sample.barcode, pulse == 7 ? live::Barcode::unknown : live::Barcode::high);
+  };
+  for (std::uint64_t pulse = 1; pulse <= 20; ++pulse) {
+    if (pulse != 7) rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture, live::Barcode::high);
+    // Image 12 of the right eye takes half a millisecond longer to come, which is too long.
+    if (pulse != 15) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs + (pulse == 12 ? kMs / 2 : 0), picture);
+    if (pulse > 1) ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
   }
+  ASSERT_NO_FATAL_FAILURE(read(20));
   rig.end();
   const auto counts = rig.tracker->counts();
   EXPECT_EQ(counts.eyes[0].late, 0U);
@@ -136,18 +138,21 @@ TEST(Tracker, p1_s_place_is_not_carried_over_a_missed_image) {
   SteppedClock clock;
   Rig rig({.in_step = true, .clock = clock});
   const Picture one = eye(), two = two_alike();
+  const auto read = [&](std::uint64_t pulse) {
+    const auto message = rig.message();
+    ASSERT_TRUE(message) << pulse;
+    const Sample& sample = message->samples[0];
+    EXPECT_EQ(sample.pulse, pulse);
+    EXPECT_EQ(sample.right.coarse_mark, Mark::good) << pulse;
+    EXPECT_EQ(sample.left.coarse_mark, pulse < 11 ? Mark::good : pulse == 11 ? Mark::no_image : Mark::p1_lost) << pulse;
+  };
   for (std::uint64_t pulse = 1; pulse <= 16; ++pulse) {
     const auto at = static_cast<std::int64_t>(pulse) * kMs;
     if (pulse != 11) rig.left->give(pulse, at, pulse < 11 ? one : two);
     rig.right->give(pulse, at, pulse < 11 ? one : two);
+    if (pulse > 1) ASSERT_NO_FATAL_FAILURE(read(pulse - 1));  // as they are given: the socket holds few (`SocketPair`)
   }
-  for (std::uint64_t pulse = 1; pulse <= 16; ++pulse) {
-    const auto message = rig.message();
-    ASSERT_TRUE(message) << pulse;
-    const Sample& sample = message->samples[0];
-    EXPECT_EQ(sample.right.coarse_mark, Mark::good) << pulse;
-    EXPECT_EQ(sample.left.coarse_mark, pulse < 11 ? Mark::good : pulse == 11 ? Mark::no_image : Mark::p1_lost) << pulse;
-  }
+  ASSERT_NO_FATAL_FAILURE(read(16));
   rig.end();
   EXPECT_EQ(rig.tracker->counts().eyes[0].p1_two, 5U);
   EXPECT_EQ(rig.tracker->counts().eyes[1].p1_two, 0U);

@@ -23,7 +23,7 @@ coarse, once wl-xcon tells it (XY-118). What they left: XY-111 to XY-119. **Stre
 **Two independent reviews found wrong samples called good, and those of the branch's own making are fixed, but for XY-131 and XY-132** (2026-12-23, the same branch and record). The guess between two spots is gone, by the PI's
 choice, "give no signal": only P4, or P1's place in the image just before if it was believed, says which is P1. A streak needs a P1 that moved; a dim spot must be about as bright as
 P1 was; a patch of full pixels that is no one spot counts as a spot, and there is no P1 if it is chosen. In simulation, 0 of 144,000 images of eyes that look about beside a second spot are good and wrong.
-**Made-up hard cases still are:** where P1 is hidden, dim or at a lid, any other full spot is taken for it (XY-123, older than the branch), and a dim glint near a dim P1 that is hidden (XY-132). Left too: XY-124 (now said on the console), XY-125, XY-131, XY-133.
+**Made-up hard cases still are:** where P1 is hidden, dim, at a lid or run together with a long tear, any other full spot is taken for it (XY-123, older than the branch), and a dim glint near a dim P1 that is hidden (XY-132). Left too: XY-124 (now said on the console), XY-125, XY-131, XY-133, and XY-134: many glints on a wet lid end the signal.
 
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python

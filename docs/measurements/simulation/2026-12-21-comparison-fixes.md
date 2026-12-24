@@ -376,6 +376,7 @@ not fixed** (XY-123; its other forms are in the last section): holding them to P
 
 Half of the time beside many reflections went into finding the lid beside each: that is now done for sixteen rows at once, with the same result. A streak is fitted only near where P1 was, and in at most two spots of an
 image; with more there is no P1. The slowest of these pictures took up to 1.3 ms in earlier turns under more load. The ordinary longest is still half as long again as before the branch: an image that holds a streak.
+**Not the slowest there is:** the second review timed seven long spots beside P1 at 2.18 ms, against 1.68 in 9ef9b48, on the same shared Mac at a load of about 80: longer than the 2 ms between images.
 
 # The second review (2026-12-23)
 
@@ -399,8 +400,21 @@ On the reviewer's own pictures 236 of 240 fine samples were good and wrong, 41 o
 | 0.25, 0.8 mm; hidden: coarse | yes | 237 (0) | 308 (0) | 327 (**167**) | 160 (0) |
 
 **More than eight patches** of full pixels: the ninth and later were not looked at, and with seven glints on the lid, one below, and P1 the ninth, the one below was good and 14 degrees off, in 9ef9b48 too. Now there is no P1.
+**This has a price: the spots on a lid count too** (XY-134). With 12 glints on a wet lower lid, 2 mm below the pupil's center, and P1 in plain view, 0 of 200 images are good, where 9ef9b48 had all 200, with P4 in view and with it hidden.
+Counting only those off the lids, of at most 24, was tried on 2026-12-23 and taken out. Good and (wrong), C++, from the reviewer's scripts and one made like them, which are not in `tools/`:
 
-**Nothing is lost:** every count is the same as then in 148 eyes that look about and blink for 2.4 s (177 600 images: a second spot from the start or later, or none, P4 always, at times or never there, 44 of the eyes with tears, lashes and a
+| | 9ef9b48 | Now | Tried |
+|---|---|---|---|
+| 12 glints on the lower lid, P4 in view: fine | 200 (0) | 0 | 200 (0) |
+| the same, P4 hidden: coarse | 200 (0) | 0 | 200 (0) |
+| 1000 random scenes, 0 to 11 spots each time the scene changes, 45,233 images: fine | 6067 (1591) | 7552 (1499) | 7552 (1499) |
+| the same: coarse | 10664 (4202) | 10299 (2957) | 10299 (2957) |
+| 400 random scenes with 4 to 13 glints along each lid that is near, and other spots, 17,885 images: fine | 1525 (498) | 739 (155) | 1848 (**497**) |
+| the same: coarse | 3206 (1795) | 1162 (440) | 2789 (**1088**) |
+
+In the last scenes P1 is hidden a fifth of the time, or lies near a lid, or has a neighbor, and the lids' glints no longer end the signal: what is left is taken as in XY-123. A lost signal is better than a wrong one.
+
+**Nothing else is lost** in these eyes: every count is the same as then in 148 eyes that look about and blink for 2.4 s (177 600 images: a second spot from the start or later, or none, P4 always, at times or never there, 44 of the eyes with tears, lashes and a
 glint on the lid), in the reviewer's 18 kinds of eye (one reflection, 9600 images each), and in the cases `first`, `start`, `blink`, `still`, `near`, `dim` and `saccades` of the tool. Counting a spot on a lid as well was tried and left out: it cost 0.3% of the coarse samples in
 the eyes with a glint on the lid (XY-123).
 
@@ -420,6 +434,8 @@ The reviewer's counts. **All but the last row are older than the branch**, thoug
 
 And with P1 hardly brighter than P4, which a lamp should not make, the two change places: at a peak of 200 DN 135 of 9600 fine samples are wrong, at 120 DN 536, where 9ef9b48 gave no signal (XY-131).
 
+**A patch too long to be looked at is still left out** without a word: P1 run together with a tear 0.6 mm long, and another spot 0.45 mm away, P4 in view: 98 of 200 fine samples good and wrong, as in 9ef9b48 (XY-123).
+
 None of the cases in the table came up in the reviewer's 124 800 images of eyes that look about with a second spot. **What could tell a full spot from P1** (the reviewer's measurements): with P4 in view, P4 lies off its model's place by 0.62 of the
 distance, 0.058 mm at 0.1 mm and 0.305 at 0.5, and in 13 963 images of ordinary eyes never by more than 0.012; with P4 hidden, P1's step less half the pupil's, never more than 0.003 mm from image to image in ordinary eyes.
 Nothing tells if P4 is hidden and P1 was not seen for a while, or the wrong spot came first. The simulated lens trembles by 1.5 um only; how far a real one swings after a saccade is not known, so it waits for an animal's video.
@@ -434,7 +450,7 @@ No signal comes back after: a dim P1 (180 DN) once a full spot was believed for 
 | P1's brightness is forgotten after 1 s without a believed P1 | all three, after that second | 796 of 1800 with P1 hidden and a dim glint near its place; 396 of 1400 in each of the two sequences above |
 
 The console now says when a spot is refused only for its brightness (`p1_too_dim`), in a tenth of the images or more, and what to press. It cannot say it while P4 is hidden as well.
-**A restart is not safe by itself:** with P1 hidden, the tracker then knows no brightness and takes a dim glint with a P4. The console says to look first.
+**A restart is not safe by itself:** with P1 hidden, the tracker then knows no brightness and takes a dim glint with a P4 and calls it good. The console says to look first, and not to restart if one is not sure which reflection it is.
 
 ## What the tests did not notice (N3)
 

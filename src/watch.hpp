@@ -44,7 +44,8 @@ inline std::optional<std::string> too_dim_words(double images, double too_dim) {
   if (!(images > 0) || too_dim < kDimPart * images) return std::nullopt;
   return "bright reflection is not taken in " + percent_of(too_dim / images) +
          " of its images: the one in view is less than half as bright as the one last followed. Those images give no signal, and that does not end by "
-         "itself. Look at the picture. If a lash, a lid or anything else hides the lamp's reflection, clear that, and do not restart. If the one in view is "
+         "itself. Look at the picture. If a lash, a lid or anything else hides the lamp's reflection, clear that, and do not restart. If you are not sure "
+         "which it is, do not restart. If the one in view is "
          "the lamp's and is only dim, look at the lamp and the eye's surface; if it stays dim, press restart, between two trials: the tracker then "
          "forgets how bright it was";
 }

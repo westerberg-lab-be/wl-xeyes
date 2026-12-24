@@ -743,6 +743,30 @@ def test_how_bright_p1_was_outlasts_images_without_an_eye(engine):
 
 
 @both
+def test_too_dim_is_said_only_of_a_spot_with_a_p4_of_its_own_and_where_there_is_no_p1(engine):
+    """P1 hidden, a dim glint 0.1 or 0.9 mm from its place. Only the near one has P4 where its own should be: "too dim" is said of it. A glint
+    beside a dim P1 is refused for its brightness only, and that is said when P1 is hidden, not when it is there."""
+    cam, rng = camera(340, 320), np.random.default_rng(36)
+    truth, seen = simeyes.truth(cam, EYE, OPEN), simeyes.light(cam, EYE, OPEN)
+
+    def beside(light, apart, peak):
+        light, at = light.copy(), (truth.p1[0] + apart * 1000 / UM, truth.p1[1])
+        (rows, columns), spot = simeyes.spot(light.shape, *at, EYE.p1_sigma_um / UM)
+        light[rows, columns] += (peak - light[round(at[1]), round(at[0])] * cam.dn_per_e - simeyes.black_dn(cam)) / cam.dn_per_e * spot / spot.max()
+        return light
+
+    hidden = simeyes.light(cam, replace(EYE, p1_over_p4=0.0), OPEN)
+    for apart, said in ((0.1, True), (0.9, False)):
+        found = look([simeyes.expose(cam, one, rng) for one in [seen] * 4 + [beside(hidden, apart, 200)] * 6], engine)[0]
+        assert all(not math.isfinite(f.p1[0]) for f in found[4:]) and [f.p1_too_dim for f in found] == [False] * 4 + [said] * 6, apart
+    before, dim = (p1_at_peak(cam, EYE, OPEN, peak) for peak in (340, 230))
+    for light, there in ((beside(dim, 0.3, 160), True), (beside(hidden, 0.3, 160), False)):
+        found = look([simeyes.expose(cam, one, rng) for one in ([before] * 3 + [light]) * 4], engine)[0]
+        assert [math.isfinite(f.p1[0]) for f in found[3::4]] == [there] * 4 and [f.p1_too_dim for f in found[3::4]] == [not there] * 4
+        assert not there or all(math.dist(f.p1, truth.p1) < 0.2 and f.p1_dim for f in found[3::4])
+
+
+@both
 def test_only_a_p4_that_tells_says_how_bright_p4_is(engine):
     """P4 all but gone in the image before the lamp is turned down: what P4 dims from is what it was when it was last seen well."""
     cam, rng = camera(300, 280), np.random.default_rng(33)

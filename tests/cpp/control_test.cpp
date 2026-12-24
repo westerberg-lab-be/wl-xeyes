@@ -163,6 +163,7 @@ TEST(Watch, says_that_p1_is_held_too_dim_and_when_to_restart) {
   const std::string words = *too_dim_words(1000, 1000);
   EXPECT_NE(words.find("in 100% of its images"), std::string::npos);
   EXPECT_LT(words.find("do not restart"), words.find("press restart, between two trials"));
+  EXPECT_LT(words.find("If you are not sure which it is, do not restart. "), words.find("press restart, between two trials"));
 }
 
 TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
