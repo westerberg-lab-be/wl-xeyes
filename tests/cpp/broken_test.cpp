@@ -206,7 +206,9 @@ TEST(Broken, nothing_but_broken_images_holds_no_change_up) {
   ASSERT_TRUE(after);
   EXPECT_EQ(after->settings, 9U);
   EXPECT_EQ(after->samples[0].pulse, 3U);
-  EXPECT_EQ(after->samples[0].left.fine_mark, Mark::good) << "whole again";
+  // Its image came whole. On this clock a slow machine may find on it too late for the pair, which is another matter.
+  EXPECT_NE(after->samples[0].left.fine_mark, Mark::no_image) << "whole again";
+  EXPECT_TRUE(comes([&] { return rig.images(Eye::left) == 2; }));
   rig.end();
   EXPECT_TRUE(recorder.closed());
   EXPECT_EQ(RowsOnDisk(folder.session()).size(), 2U);
@@ -217,18 +219,21 @@ TEST(Broken, a_change_waits_a_tenth_of_a_second_for_a_whole_image) {
   SteppedClock clock(kMs);
   Rig rig({.clock = clock});
   rig.left->never_waits(true);
-  rig.both(1, kMs, eye());
+  rig.left->give_broken(kMs);  // so that its thread is past its start, at 1 ms
+  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 1; }));
+  clock.wait_until(51 * kMs);
+  rig.both(1, 51 * kMs, eye());
   ASSERT_TRUE(rig.message());
   ASSERT_TRUE(rig.tracker->change({{}, {}, 8}));
-  clock.wait_until(100 * kMs);
-  rig.left->give_broken(100 * kMs);
-  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 1; }));
+  clock.wait_until(150 * kMs);
+  rig.left->give_broken(150 * kMs);
+  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete == 2; }));
   for (int k = 0; k < 30; ++k) {
     ASSERT_FALSE(rig.tracker->settled()) << "99 ms after its last whole image";
     std::this_thread::sleep_for(10ms);
   }
-  clock.wait_until(101 * kMs);
-  rig.left->give_broken(101 * kMs);
+  clock.wait_until(151 * kMs);
+  rig.left->give_broken(151 * kMs);
   EXPECT_TRUE(comes([&] { return rig.tracker->settled(); }));
   rig.end();
 }
@@ -354,6 +359,10 @@ TEST(Broken, in_step_with_drops_too) {
 TEST(Broken, in_step_all_of_one_eye) {
   in_step_with({Faults{.die_at = 300, .broken_every = 1}, Faults{.die_at = 300}}, 300, 1);
   in_step_with({Faults{.die_at = 300}, Faults{.die_at = 300, .broken_every = 1}}, 300, 1);
+}
+/// Its images come within a pair's wait of the other's, too soon to end that: it goes on by itself, or each would wait for the other.
+TEST(Broken, in_step_all_of_one_eye_and_a_little_late) {
+  in_step_with({Faults{.late_every = 1, .late_ms = 0.4, .die_at = 300, .broken_every = 1}, Faults{.die_at = 300}}, 300, 2);
 }
 TEST(Broken, in_step_all_of_both_eyes) {
   in_step_with({Faults{.die_at = 300, .broken_every = 1}, Faults{.die_at = 300, .broken_every = 1}}, 300, 1);

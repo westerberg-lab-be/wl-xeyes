@@ -217,7 +217,7 @@ class Breaking final : public Camera {
     const auto* image = std::get_if<Image>(&next);
     if (!image || image->header.pulse % every_ != place_) return next;
     ImageHeader header = image->header;
-    header.pulse = header.frame = 0, header.camera_ns = kCameraTimeUnknown;
+    header.pulse = header.frame = 123456789, header.camera_ns = kCameraTimeUnknown;
     return Broken{header, "incomplete, as asked"};
   }
 
