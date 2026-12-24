@@ -49,6 +49,22 @@ struct Found {
   double noise_dn = kNotFound;
   double lid_upper_mm = kNotFound;
   double lid_lower_mm = kNotFound;
+  /// How long each reflection's streak is, from end to end, where the eye moved during the exposure; 0 at rest. For `Judge`
+  /// only: the files have no column for it. A width above is the streak's too.
+  double p1_smear_px = 0;
+  double p4_smear_px = 0;
+  /// How far from round P4 is: its spread one way less that the other way, as a length; 0 for a streak, whose line has it.
+  double p4_stretch_px = 0;
+  /// P1 had too few full pixels to be told by them, and was told by its P4, or by where it last was. For the console.
+  bool p1_dim = false;
+  /// Two or more spots could each be P1, nothing said which, and so there is none. For the console.
+  bool p1_two = false;
+  /// There is no P1, and a spot without full pixels, with a P4 of its own, would have been it but for its brightness: less than half of what P1's
+  /// was when last believed (`p1_was`). It stays so until P1 is brighter or the tracker is started again (XY-124). For the console.
+  bool p1_too_dim = false;
+  /// How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago. A spot without full pixels is held to it.
+  double p1_was = kNotFound;
+  double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few
@@ -65,8 +81,10 @@ class Finder {
   Finder& operator=(Finder&&) noexcept;
 
   /// One picture, row by row. Nothing is found in a picture of another size. What it finds helps it to
-  /// choose in the next picture.
-  Found find(std::span<const std::uint8_t> image) noexcept;
+  /// choose in the next picture. `held` is `Judge::p1_held`: the last picture's P1 was believed, and is of the image just before this one.
+  /// Only then does its place say which of two spots is P1; left out, two that P4 does not tell apart are always refused. `noise_dn`, where
+  /// given, is the noise the reflections are judged by, for a picture drawn around kept pixels (`record_again`).
+  Found find(std::span<const std::uint8_t> image, bool held = false, double noise_dn = kNotFound) noexcept;
 
   /// Goes on where another finder of this eye stops: its last picture helps to choose in the next. In Python that is
   /// `find`'s `previous`.

@@ -158,6 +158,52 @@ def test_a_pupil_that_changes_size_on_coarse_alone_is_not_noticed():
     assert answer[0] < 3.6, "what it learned since is in the new shift"
 
 
+def _with_a_pupil(per_mm=(0.6, -0.2), spread=0.3, seconds=20.0, told=True, p4_true=True):
+    """A joiner that has seen both signals of a still eye, coarse moving `per_mm` degrees with a pupil of 3 mm that goes up and down."""
+    joiner = join.Joiner()
+    for t in ticks(0, seconds, 200):
+        mm = 3.0 + spread * math.sqrt(2) * math.sin(t)
+        joiner.step(t, (3.0, 2.0), off((3.0 + per_mm[0] * mm, 2.0 + per_mm[1] * mm)), mm if told else None)
+    return joiner, mm
+
+
+def _then_grows(joiner, was, per_mm=(0.6, -0.2), told=True, sizes=(3.5, 4.0, 5.0, 6.0)):
+    out = []
+    for n, mm in enumerate(sizes):
+        answer = joiner.step(20.0 + n / 200, None, off((3.0 + per_mm[0] * mm, 2.0 + per_mm[1] * mm)), mm if told else None)
+        out.append((answer[0] - 3.0, answer[1] - 2.0))
+    return out
+
+
+def test_a_pupil_that_grows_on_coarse_alone_moves_nothing_once_its_effect_was_learned():
+    """Weakness A6. What is left is a pupil's change within the half second that the shift is the mean of, which `_size_then` is of too."""
+    joiner, was = _with_a_pupil()
+    for right, up in _then_grows(joiner, was):
+        assert abs(right) < 0.01 and abs(up) < 0.01
+    assert joiner.slope == (pytest.approx(-0.6), pytest.approx(0.2))
+    # An image whose pupil has no size: the last one stands.
+    assert joiner.step(21.0, None, off((3.0 + 0.6 * 6.0, 2.0 - 0.2 * 6.0)), NAN)[0] == pytest.approx(3.0, abs=0.01)
+
+
+@pytest.mark.parametrize("why", [dict(told=False), dict(spread=0.1), dict(seconds=9.0), dict(per_mm=(3.1, 0.0))])
+def test_coarse_moves_with_the_pupil_as_before_where_its_effect_is_not_known(why):
+    """Not told; too little change to learn from; too short; and steeper than any eye."""
+    per_mm, told = why.get("per_mm", (0.6, -0.2)), why.get("told", True)
+    joiner, was = _with_a_pupil(**why)
+    moved = _then_grows(joiner, was, per_mm, told)
+    assert joiner.slope is None
+    assert moved[-1][0] - moved[0][0] == pytest.approx(per_mm[0] * 2.5)
+
+
+def test_a_p4_still_waited_for_teaches_nothing():
+    joiner, was = _with_a_pupil()
+    joiner.step(20.0, None, off((3.0, 2.0)), was)
+    learned = joiner._learned
+    for n in range(8):  # 40 ms of a P4 that may be a false one
+        joiner.step(20.005 + n / 200, (9.0, 9.0), off((3.0, 2.0)), 3.0)
+    assert joiner._learned == learned
+
+
 def test_both_signals_missing_gives_nothing():
     joiner = join.Joiner()
     assert nowhere(joiner.step(0.0, None, None))

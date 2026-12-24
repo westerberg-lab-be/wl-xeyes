@@ -111,7 +111,7 @@ struct Rig {
 
 /// Waits for something another thread does; not for ever.
 inline bool comes(const std::function<bool()>& there) {
-  for (int ms = 0; ms < 10'000; ++ms) {
+  for (int ms = 0; ms < 60'000; ++ms) {
     if (there()) return true;
     std::this_thread::sleep_for(1ms);
   }

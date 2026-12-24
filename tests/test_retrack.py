@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import sessions
-from pictures import ROOT, program
+from pictures import ROOT, p1_at_peak, program, two_p1s
 
-from wl_xeyes import files, improved, rawvideo
+from wl_xeyes import files, improved, rawvideo, simeyes
 from wl_xeyes.improved import NOT_READ_AGAIN, Source
 from wl_xeyes.live import Mark
 from wl_xeyes.rawvideo import Eye
@@ -120,6 +120,44 @@ def test_a_re_read_with_the_same_settings_gives_the_same_numbers(copied):
         for name in ("found_p1_x", "found_p1_y", "found_p4_x", "found_p4_y"):
             assert np.abs(patches[f"{eye}_{name}"][read].astype(float) - live[f"{eye}_{name}"][read]).max() <= 0.002, name
         assert np.abs(patches[f"{eye}_found_p4_misfit"][read] / live[f"{eye}_found_p4_misfit"][read] - 1).max() < 0.01
+
+
+def test_a_p1_that_was_believed_is_followed_live_and_read_again(tmp_path):
+    """A second spot like P1 comes at image 10, with no P4 to tell them apart. Both programs must tell the finder that P1 was believed in the
+    image before, or there is no signal from then on."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(5)
+    lights = simeyes.light(sessions.CAMERA, simeyes.Eye(), state), two_p1s(sessions.CAMERA, simeyes.Eye(), state, 0.7)
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, lights[k >= 10], rng).tobytes()) for k in range(40)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    again(tmp_path)
+    for rows in (live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1").rows):
+        for eye in EYES:
+            assert len(rows) == 40 and (rows[f"{eye}_coarse_mark"] == Mark.GOOD).all()
+            assert np.ptp(rows[f"{eye}_p1_x"]) < 0.5
+
+
+def test_a_dim_p1_is_followed_in_the_patches_too(tmp_path):
+    """Without full pixels and without P4 a spot is P1 only by its place in the image before, if that was believed: the re-read of patches must tell
+    the finder so. Through one image that never came, no place is carried."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(6)
+    peaks = [7000, 4000, 2300, 1400, 850, 520, 330, *[220] * 33]
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, p1_at_peak(sessions.CAMERA, simeyes.Eye(), state, peak), rng).tobytes())
+            for k, peak in enumerate(peaks) if (eye, k) != (Eye.RIGHT, 25)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    no_video(tmp_path)
+    again(tmp_path)
+    live, rows = live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1").rows
+    for eye, there in (("left", 40), ("right", 25)):
+        assert np.isfinite(live[f"{eye}_found_p1_x"]).sum() == there
+        assert np.array_equal(np.isfinite(rows[f"{eye}_found_p1_x"]), np.isfinite(live[f"{eye}_found_p1_x"])), eye
 
 
 def test_what_patches_cannot_say_is_marked_and_not_filled_in(copied):
@@ -274,7 +312,10 @@ def test_better_settings_are_used_throughout_and_written_down(copied):
     assert (one.rows.settings == 77).all() and not (one.rows.left_fine_mark == Mark.GOOD).any()
     lost = one.rows.left_fine_mark == Mark.P4_LOST
     assert lost.sum() > 100 and np.isfinite(one.rows.left_refused_fine_x[lost]).sum() > 100, "refused, and still there to see"
-    assert (one.rows.left_coarse_mark == live.left_judged_coarse_mark).all()
+    # Coarse is as it was; but without a P4, a lid that rested over part of the pupil is a blink again (XY-020).
+    differ = one.rows.left_coarse_mark != live.left_judged_coarse_mark
+    assert (live.left_judged_coarse_mark[differ] == Mark.PUPIL_LOST).all() and (live.left_judged_fine_mark[differ] == Mark.GOOD).all()
+    assert (one.rows.left_coarse_mark[differ] == Mark.BLINK).all()
     settings = one.about["settings"]
     assert settings["from"] == "a file" and settings["number"] == 77 and settings["left"]["p4_min_snr"] == 1000
     assert settings["file"] == "better.toml" and str(copied) not in json.dumps(one.about), "a machine's path is in no file"
@@ -309,7 +350,8 @@ def test_a_change_during_the_recording_is_made_again_where_it_was(copied):
     good = {eye: one.rows[f"{eye}_fine_mark"] == Mark.GOOD for eye in EYES}
     was = {eye: live[f"{eye}_judged_fine_mark"] == Mark.GOOD for eye in EYES}
     pulse = one.rows.pulse
-    assert (good["left"] == was["left"] & ((pulse < 220) | (pulse >= 300))).all() and (good["right"] == was["right"] & (pulse < 300)).all()
+    # The left eye is good again from 301 on: after a gap the first value waits for the next to agree (weakness A8).
+    assert (good["left"] == was["left"] & ((pulse < 220) | (pulse > 300))).all() and (good["right"] == was["right"] & (pulse < 300)).all()
     assert [c["number"] for c in one.about["settings"]["changes"]] == [15, 16, 16]
     # A change that was lost is said, and not guessed.
     (session / "settings.jsonl").write_text("")
@@ -461,7 +503,8 @@ def test_the_golden_recordings_are_read_and_the_contract_holds(tmp_path):
         assert (one.rows.left_source == Source.PATCHES).sum() > 100 and (one.rows.left_fine_mark == NOT_READ_AGAIN).sum() > 500
         both = (one.rows.left_fine_mark == Mark.GOOD) & (live.left_fine_mark == Mark.GOOD)
         assert both.sum() > 100
-        assert np.abs(one.rows.left_fine_x[both].astype(float) - live.left_fine_x[both]).max() <= 0.004
+        # They were recorded by the finder that fitted P1 as a round bell only; it is fitted as a square too since (XY-037).
+        assert np.abs(one.rows.left_fine_x[both].astype(float) - live.left_fine_x[both]).max() <= 0.010
     text = CONTRACT.read_text(encoding="utf-8")
     assert f"{one.about['rows']['bytes']} bytes a row" in text
     for word in (*one.about, *one.about["input"], "left_source", "right_source"):

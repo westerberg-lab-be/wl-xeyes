@@ -275,17 +275,19 @@ class StandIn {
   StandIn(int width, int height, double um_per_px) : wide_(width), high_(height), um_(um_per_px), image_(static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {}
 
   /// `live` with P1 and P4 as `finder` finds them in these patches; NaN where they do not say.
-  Found read(Finder& finder, const Settings& settings, Found live, const Patches& patches) {
+  Found read(Finder& finder, bool held, const Settings& settings, Found live, const Patches& patches) {
     const Found was = live;
     clear(live);
     if (!(was.noise_dn > 0) || patches.p1.at[0] < 0 || !paint(settings, was, patches)) return live;
-    const Found found = finder.find(image_);
-    // The picture's noise is the drawn pupil's, none but rounding. What a fit left is told in the noise the image had.
-    const double noises = found.noise_dn / was.noise_dn;
+    // The drawn pupil has no noise but rounding, so the reflections are judged by the noise the image had.
+    const Found found = finder.find(image_, held, was.noise_dn);
     if (!kept(found.p1, settings.p1_patch_mm, patches.p1)) return live;
-    live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit * noises;
-    if (!kept(found.p4, settings.p4_patch_mm, patches.p4)) return live;
-    live.p4 = found.p4, live.p4_height = found.p4_height, live.p4_sigma_px = found.p4_sigma_px, live.p4_misfit = found.p4_misfit * noises;
+    live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit;
+    live.p1_smear_px = found.p1_smear_px;
+    // A streak is fitted to a wider patch.
+    if (!kept(found.p4, found.p4_smear_px > 0 ? settings.p1_patch_mm : settings.p4_patch_mm, patches.p4)) return live;
+    live.p4 = found.p4, live.p4_height = found.p4_height, live.p4_sigma_px = found.p4_sigma_px, live.p4_misfit = found.p4_misfit;
+    live.p4_smear_px = found.p4_smear_px, live.p4_stretch_px = found.p4_stretch_px;
     return live;
   }
 
@@ -293,6 +295,7 @@ class StandIn {
     const Found none;
     found.p1 = none.p1, found.p1_height = found.p1_sigma_px = found.p1_misfit = kNotFound;
     found.p4 = none.p4, found.p4_height = found.p4_sigma_px = found.p4_misfit = kNotFound;
+    found.p1_smear_px = found.p4_smear_px = found.p4_stretch_px = 0;
   }
 
  private:
@@ -529,7 +532,7 @@ class EyeReader {
     }
     up_to(*row);
     settings_for(*row);
-    const Found found = finder_.find(pixels);
+    const Found found = finder_.find(pixels, judge_.p1_held(header.pulse));
     ++counts.video;
     judged(found, judge_.judge(found, camera_.um_per_px, header.pulse), Source::video);
   }
@@ -569,7 +572,7 @@ class EyeReader {
         continue;
       }
       ++counts.patches;
-      const Found found = stand_in_.read(finder_, find_, live_(at), (*patches_)(record));
+      const Found found = stand_in_.read(finder_, judge_.p1_held(r_.pulse(at)), find_, live_(at), (*patches_)(record));
       judged(found, judge_.judge(found, camera_.um_per_px, r_.pulse(at)), Source::patches);
     }
   }

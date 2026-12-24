@@ -85,6 +85,10 @@ the subject's right moves everything to the image's left. `docs/contracts/live-s
 a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
 starts down, earlier than the loss of the pupil that those two numbers were measured from.
 
+**A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
+4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or
+over the pupil's middle, or near P4, within the last 10 ms (since 2026-12-23; the design, §4.4).
+
 ## What `live.json` says of the program and the rig
 
 What only the session itself could have written down: by the next day a lens has been swapped or a camera's firmware updated, and
@@ -304,6 +308,10 @@ Then each eye, 176 bytes, the left from byte 88 and the right from byte 264. The
 | 174 | u8 | `blink_padded` |  |  | 1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it |
 | 175 | u8 × 1 | `reserved` |  |  | 0 |
 
+**The two widths, `found_p1_sigma_px` and `found_p4_sigma_px`,** are the SD across of the shape that fitted: for P4 a round bell, for P1 the better of a
+round bell and a blurred square (the square's own spread and its blur together). Where the eye turned during the exposure they have the spread of the streak in them too. The
+judge takes the streak out before it holds a width to its limit, and no file has the streak's length: so its test of the width cannot be made again from a row (XY-111).
+
 ## The rig's time, and what it promises
 
 A row has each time twice: **as it was sent**, on the rig's clock, bit for bit (`mid_ns`, `mid_error_ns`, `sent_ns`, `run`,
@@ -514,7 +522,7 @@ One JSON object a line, with `lab_ns`, `run`, `pulse` and `event`. A reader pass
 | `not_taken_up` | `why` in words | What a restart could not take up from before, as `state` says it: the settings, the lamp's level, or the lamp warning's band; and a `lamp_dim_band` of the settings' file that was narrowed. The first lines of every recording while it is shown ([faults.md](faults.md)) |
 | `restarted` | `why`, `value`: how many restarts, `who` if somebody asked for it | A recording that goes on with a session after its program stopped ([faults.md](faults.md)). Not its first line: after the recorder's own first lines (`opened` and those it writes with it), this program's come in this order: `lamp_level` if a lamp was asked, each `not_taken_up`, `worse_since_change` if that offer stands, then `restarted`, then the last `lamp_dim_band` asked while it was not recorded. Lines of the images, such as `run`, may fall between them |
 | `camera_lost`, `images_dropped`, `lamp_dim` | `eye`, `why` in words | A camera gave no more images; more than 1% of them did not come, over 10 s; P1 is less bright than 0.7 of what it was (`lamp_dim_part` in the settings' file), and `lamp_dim` is held while it stays below 0.7 plus `lamp_dim_band` (0.05). Its `fault_over` comes when P1 is back at that or above, is found in fewer than a quarter of that eye's images, or the camera is lost; or when the lamp's level or the speed is set again. A restart does not end it, and an eye without images holds it (XY-072, [control.md](control.md#the-lamps-warning-warn)). `lamp_dim` without an eye: neither shows P1 at all. Judged at the once-a-second look and whenever the console's `state` is asked: **every warning shown is recorded** (PI, 2026-12-13), however briefly |
-| `cameras_apart` | `why` | The two cameras put one exposure at two times. Those rows have flag bit 0 off |
+| `cameras_apart` | `why` | The two cameras put one exposure at two times, or started a count on different triggers (`faults.md`). Those rows have flag bit 0 off |
 | `console_silent` | `why` in words, `value`: seconds, `pulse`: the newest as it began | This program's console went unanswered for at least 5 s in one stretch: past the time after which `xeyes-run` would answer `state` for it (its `--answer-within`, if left out). Whether a request came meanwhile, or an `xeyes-run` was there to answer it, is not known here. Samples went on. Written once it answers again. **Only one unbroken silence is recorded, and xeyes-run warns of one request's wait:** a wait split across turns of the console's loop is shown and not recorded, such as a `tick` that stalls 3.9 s followed by an answer that takes 1.5 s, or a backlog of requests from two consoles (XY-076) ([faults.md](faults.md)) |
 | `fault_over` | `why`: which of the four above; `eye` | It is so no more. A fault that is there when the recording begins has its line at the first look or `state` after that, within a second; one that lasts to the end has no `fault_over` |
 | `camera_temperature` | `eye`, `sensor_c`, `board_c`, `powered_s` (since the camera was powered), each null where the camera does not say | At the opening, then every `temperature_every_s` of the settings' file (60 if left out, at least 1). A camera that says nothing has no line |

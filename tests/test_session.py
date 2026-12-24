@@ -47,11 +47,20 @@ def seen(sim):
         yield eye, mapping
 
 
+def look(eye, x: float, y: float) -> None:
+    """Look there. A rest of a second goes by in which no picture comes, and so no signal: a loss of 10 ms or more. The first value after it waits
+    for the next to agree (weakness A8; the PI, 2026-12-23), wherever the eye looks. That one picture, and no other, gives wl-xcon no sample."""
+    eye.look_at(x, y)
+    assert eye.poll(0.0) is None
+    for side in (eye.newest.left, eye.newest.right):
+        assert side.fine_mark is side.coarse_mark is Mark.NOT_BELIEVABLE
+
+
 def test_looking_right_and_up_reads_right_and_up(seen):
     eye, mapping = seen
     raw = {}
     for dot in ((0.0, 0.0), (5.0, 3.0)):
-        eye.look_at(*dot)
+        look(eye, *dot)
         samples = [eye.poll(0.0) for _ in range(10)]
         for side in ("left", "right"):
             raw[side, dot] = np.mean([getattr(s, side).dpi() for s in samples], axis=0)
@@ -86,7 +95,7 @@ def test_calibrating_leaves_the_animal_as_it_was(sim, simeye, seen):
 def test_one_eye_lost(xcon, seen, out, mark):
     """Today's wl-xcon then has no sample; the one with its calibration block keeps the other eye."""
     eye, mapping = seen
-    eye.look_at(5.0, 3.0)
+    look(eye, 5.0, 3.0)
     for lost, other in (("left", "right"), ("right", "left")):
         eye.change = None
         assert eye.poll(0.0) is not None
@@ -94,6 +103,9 @@ def test_one_eye_lost(xcon, seen, out, mark):
         samples = [eye.poll(0.0) for _ in range(5)]
         eye.change = None
         assert getattr(eye.newest, lost).fine_mark is mark and getattr(eye.newest, other).fine_mark is Mark.GOOD
+        # Lost for 20 ms, the eye that is back waits one image too (weakness A8), and the other eye does not.
+        eye.poll(0.0)
+        assert getattr(eye.newest, lost).fine_mark is Mark.NOT_BELIEVABLE and getattr(eye.newest, other).fine_mark is Mark.GOOD
         if not hasattr(importlib.import_module("wl_xcon.eye"), "lost"):
             assert samples == [None] * 5
             continue
@@ -101,8 +113,6 @@ def test_one_eye_lost(xcon, seen, out, mark):
             assert (getattr(sample, lost).valid, getattr(sample, lost).why) == (False, REASON[mark])
             x, y = mapping.degrees(other, getattr(sample, other).dpi())
             assert math.hypot(x - 5, y - 3) < 0.1
-        for _ in range(60):  # the validity rules take a moment to believe an eye that was shut
-            eye.poll(0.0)
 
 
 @pytest.mark.parametrize("patient", [False, True])

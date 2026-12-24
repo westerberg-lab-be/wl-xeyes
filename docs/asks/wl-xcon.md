@@ -46,7 +46,7 @@ tried on simulated eyes only.
 
 What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-12-12.
 
-1. **Build the joining**, one for each eye, after the maps. Pupil − P1 needs a map of its own for that. Give it one
+1. **Build the joining**, one for each eye, and hand it the pupil's size (`pupil_mm`, from the same sample; added 2026-12-23, [why](../contracts/joining.md)), after the maps. Pupil − P1 needs a map of its own for that. Give it one
    step for each pulse, a step with neither signal where `pulse` or `gap` shows one missing, and start over at a new run
    number. Keep the signal's name with every gaze sample, in the record too.
 2. **Holds use fine only**, and so does anything that judges a small movement. Past about 10°, coarse decides landings

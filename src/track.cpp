@@ -23,6 +23,15 @@ constexpr std::size_t kOnTheWay = 64;                // the most images between 
 /// Two cameras on one trigger expose together, to within 5 us by the design (§3.3). Past this they do not.
 constexpr std::int64_t kTogetherNs = 20'000;
 
+/// **A trigger one camera missed at the start of a count** (XY-092): its count then starts a trigger later than the other's, and
+/// every row of that count pairs two exposures a trigger apart. Each camera's quickest image over the first `kFirstImages` of a
+/// count, from its exposure's start at its pulse's place to its arrival here, is that camera's way here plus where its count
+/// started. Two cameras with the same file have the same way here, so quickest times a whole number of periods apart, within
+/// `kWholeWithin` of one, are a count started on another trigger. Without the same file, or without a period, nothing is said.
+/// Ours: 32 images, as `TriggerMatch`'s floor; a quarter of a period, as its `kWithin`.
+constexpr std::uint32_t kFirstImages = 32;
+constexpr double kWholeWithin = 0.25;
+
 /// An image that came: what `pair` must know before it is measured, or if it never is.
 struct Came {
   ImageHeader header;
@@ -52,6 +61,12 @@ struct Measured {
 bool older(std::uint16_t change, const std::atomic<std::uint32_t>& at) {
   return static_cast<std::int16_t>(change - static_cast<std::uint16_t>(at.load(std::memory_order_relaxed))) < 0;
 }
+
+/// How far P1 moves for each part that the pupil gets ahead of it as the eye turns: 0.091 mm a degree against 0.180 - 0.091 (Wu et al. 2023,
+/// people). P1 and this much of their difference stays where it is while the eye turns, and moves with the head.
+constexpr double kGazeOut = 1.02;
+/// A P4 this bright, in noises, says how wide P4 is.
+constexpr double kWatchedP4Noises = 10;
 
 /// Another run's number, never 0. The same one every time after the same one.
 std::uint32_t next_run(std::uint32_t run) {
@@ -126,10 +141,35 @@ struct Tracker::Path {
       std::optional<CameraClock::Middle> middle;
     };
     std::array<Exposed, kOnTheWay> exposed{};
+    // And this count's quickest image, from its exposure's start at its pulse's place to its arrival, and of how many (XY-092).
+    std::int64_t quickest = 0;
+    std::uint32_t timed = 0;
 
     std::atomic<std::uint64_t> images{0}, passed_over{0}, too_late{0}, repeated{0};
     std::array<std::atomic<std::uint64_t>, kMarks> fine{}, coarse{};
-    std::atomic<std::uint64_t> p1_seen{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::atomic<std::uint64_t> p1_seen{0}, p1_dim{0}, p1_two{0}, p1_too_dim{0}, p1_sum{0};  // the sum in 1/256 of a level
+    std::atomic<std::uint64_t> p1_wide_seen{0}, p4_wide_seen{0}, place_seen{0};
+    std::atomic<std::int64_t> p1_wide{0}, p4_wide{0}, place_x{0}, place_y{0};  // sums in 1/256 of a um
+    /// The finding thread's: one image more for the watch on focus and on the head (`EyeCounts`).
+    void watch(const Found& found, const live::EyeSample& sample) noexcept {
+      if (sample.coarse_mark == live::Mark::blink || sample.fine_mark == live::Mark::blink) return;
+      const auto add = [this](std::atomic<std::int64_t>& to, double px) {
+        to.fetch_add(static_cast<std::int64_t>(px * um_per_px * 256), std::memory_order_relaxed);
+      };
+      if (std::isfinite(found.p1[0])) {
+        p1_wide_seen.fetch_add(1, std::memory_order_relaxed);
+        add(p1_wide, width_at_rest(found.p1_sigma_px, found.p1_smear_px));
+      }
+      if (std::isfinite(found.p4[0]) && found.p4_height >= kWatchedP4Noises * found.noise_dn) {
+        p4_wide_seen.fetch_add(1, std::memory_order_relaxed);
+        add(p4_wide, width_at_rest(found.p4_sigma_px, found.p4_smear_px));
+      }
+      if (sample.coarse_mark == live::Mark::good) {
+        place_seen.fetch_add(1, std::memory_order_relaxed);
+        add(place_x, found.p1[0] + kGazeOut * (found.p1[0] - found.pupil[0]));
+        add(place_y, found.p1[1] + kGazeOut * (found.p1[1] - found.pupil[1]));
+      }
+    }
     std::string not_opened;  // why, if it could not be: set before its threads start
     std::string_view why;  // set before `received_all`
     bool lost = false;
@@ -171,6 +211,8 @@ struct Tracker::Path {
   std::optional<CameraClock::Middle> middle(std::uint64_t pulse, bool& together) noexcept;
   static constexpr std::int64_t kNotApart = -1;
   std::int64_t seen_apart = kNotApart;  // the sending thread's: how unsure the two times were at most, when seen apart
+  void time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept;
+  bool started_apart = false;  // the pairing thread's: this count's two cameras started on different triggers (XY-092)
   void new_run() noexcept;
   void told(const live::Sample& sample, std::int64_t now) noexcept;
 
@@ -436,7 +478,7 @@ void Tracker::Path::find(Side& side) noexcept {
       to_eight(copy->pixels, header.format, header.bits, side.eight);
       seen = side.eight;
     }
-    out.found = side.finder.find(seen);
+    out.found = side.finder.find(seen, side.judge.p1_held(header.pulse));
     out.sample = side.judge.judge(out.found, side.um_per_px, header.pulse);
     out.settings = copy->settings, out.recording = copy->recording;
     if (to) {
@@ -445,10 +487,14 @@ void Tracker::Path::find(Side& side) noexcept {
     }
     // In step, finding takes no time.
     out.ready_ns = in_step() ? header.arrived_ns : options.clock.now();
+    if (out.found.p1_two) side.p1_two.fetch_add(1, std::memory_order_relaxed);
+    if (out.found.p1_too_dim) side.p1_too_dim.fetch_add(1, std::memory_order_relaxed);
     if (std::isfinite(out.found.p1_height)) {
       side.p1_seen.fetch_add(1, std::memory_order_relaxed);
+      if (out.found.p1_dim) side.p1_dim.fetch_add(1, std::memory_order_relaxed);
       side.p1_sum.fetch_add(static_cast<std::uint64_t>(std::max(0.0, out.found.p1_height) * 256), std::memory_order_relaxed);
     }
+    side.watch(out.found, out.sample);
     if (options.after_finding) options.after_finding(header);
     if (!side.measured.put(out)) {
       side.too_late.fetch_add(1, std::memory_order_relaxed);
@@ -533,6 +579,7 @@ void Tracker::Path::take(Side& side, const Came& came) noexcept {
   if (of != start) return;
   pairs.arrived(side.eye, came.header.pulse);
   side.exposed[came.header.pulse % side.exposed.size()] = {came.header.pulse, came.middle};
+  time_the_start(side, came.header, came.at_ns);
   if (in_step()) now_ns = std::max(now_ns, came.at_ns);
 }
 
@@ -570,7 +617,8 @@ void Tracker::Path::start_over(std::uint32_t to) noexcept {
   send(pairs.tick(now_ns));
   pairs = Pair();
   start = to;
-  for (Side& side : sides) side.exposed.fill({});
+  for (Side& side : sides) side.exposed.fill({}), side.timed = 0;
+  started_apart = false;
   new_run();
   new_runs.fetch_add(1, std::memory_order_relaxed);
 }
@@ -581,9 +629,27 @@ void Tracker::Path::new_run() noexcept {
   middles = sendings = Onward();
 }
 
+/// One more of this count's first images: once both cameras have `kFirstImages`, whether their counts started on one trigger.
+void Tracker::Path::time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept {
+  if (side.timed >= kFirstImages) return;
+  const double period = 1e9 / side.camera->facts().rate_hz;
+  const std::int64_t arrived = header.arrived_ns > 0 ? header.arrived_ns : at_ns;
+  const std::int64_t way = arrived - header.exposure_ns - std::llround(static_cast<double>(header.pulse) * period);
+  side.quickest = side.timed == 0 ? way : std::min(side.quickest, way);
+  if (++side.timed < kFirstImages || sides[0].timed < kFirstImages || sides[1].timed < kFirstImages) return;
+  if (!(sides[0].camera->facts() == sides[1].camera->facts()) || !(period > 0)) return;
+  const double periods = static_cast<double>(sides[1].quickest - sides[0].quickest) / period;
+  started_apart = std::round(periods) != 0 && std::abs(periods - std::round(periods)) <= kWholeWithin;
+}
+
 /// The middle of that pulse's exposure, ours, by the camera that knows it better. Nothing if neither does, or if they
 /// put one exposure at two times: then the two eyes are not `together` either.
 std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bool& together) noexcept {
+  if (started_apart) {  // one pulse's number, two triggers: neither camera's time is that pulse's
+    apart.fetch_add(1, std::memory_order_relaxed);
+    together = false;
+    return std::nullopt;
+  }
   std::optional<CameraClock::Middle> best;
   for (const Side& side : sides) {
     const Side::Exposed& exposed = side.exposed[pulse % side.exposed.size()];
@@ -779,6 +845,11 @@ Tracker::Counts Tracker::counts() const noexcept {
     std::copy(side.fine.begin(), side.fine.end(), counts.eyes[eye].fine.begin());
     std::copy(side.coarse.begin(), side.coarse.end(), counts.eyes[eye].coarse.begin());
     counts.eyes[eye].p1_seen = side.p1_seen, counts.eyes[eye].p1_sum = static_cast<double>(side.p1_sum) / 256;
+    counts.eyes[eye].p1_dim = side.p1_dim, counts.eyes[eye].p1_two = side.p1_two, counts.eyes[eye].p1_too_dim = side.p1_too_dim;
+    Tracker::EyeCounts& to = counts.eyes[eye];
+    const auto um = [](const std::atomic<std::int64_t>& sum) { return static_cast<double>(sum.load()) / 256; };
+    to.p1_wide_seen = side.p1_wide_seen, to.p4_wide_seen = side.p4_wide_seen, to.place_seen = side.place_seen;
+    to.p1_wide_um = um(side.p1_wide), to.p4_wide_um = um(side.p4_wide), to.place_x_um = um(side.place_x), to.place_y_um = um(side.place_y);
   }
   counts.send = path_->sender->counts();
   counts.new_runs = path_->new_runs;

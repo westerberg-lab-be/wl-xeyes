@@ -38,4 +38,12 @@ inline Picture eye(double middle_x = 200, double middle_y = 170, double p1 = 700
   return out;
 }
 
+/// The same eye without its P4, and with a second spot just like P1 1.8 mm above it: nothing in the picture says which is P1.
+inline Picture two_alike() {
+  Picture two = eye();
+  for (int y = 140; y < 175; ++y) std::fill_n(two.begin() + y * kWide + 205, 30, std::uint8_t{40});
+  for (int y = 185; y < 211; ++y) std::copy_n(two.begin() + y * kWide + 182, 26, two.begin() + (y - 60) * kWide + 182);
+  return two;
+}
+
 }  // namespace xeyes

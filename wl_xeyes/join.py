@@ -20,6 +20,10 @@ CLOCK_SET_S = 0.5
 #: Two times this close are one: 50 ms on a clock of seconds is rarely exactly 0.05.
 _ROUNDING_S = 1e-9
 _NOWHERE = (math.nan, math.nan, None)
+#: How coarse moves with the pupil's size is used once it was learned from pupils that spread this much (SD, mm), over this long with both
+#: signals good, s; and not if it comes out steeper than this, degrees a mm: about twice the worst of ten people (1.4, or 1.65 in an eye of
+#: a macaque's size, by arithmetic from Wildenmann and Schaeffel 2013), so it was something else.
+LEARN_SPREAD_MM, LEARN_S, STEEPEST = 0.15, 10.0, 3.0
 
 
 class _Timed:
@@ -55,6 +59,9 @@ class Joiner(_Timed):
     - Fine is in use again once it has been good for `back_s` without a break.
     - A pulse with neither signal says nothing about P4. Fine stays in use if it is good again within
       `back_s` of its last sample; after longer, a blink for one, it waits like any other return.
+    - **Given the pupil's size too**, it learns how fine − coarse goes with it while both are good, for this eye, and while coarse is in
+      use moves it by that for every mm that the pupil has changed since fine went (weakness A6). `slope`, degrees a mm, is what is in
+      use; None until enough was seen. Without sizes, and until then, every answer is as it would be without them.
     """
 
     def __init__(self, keep_s: float = 0.5, back_s: float = 0.050) -> None:
@@ -70,15 +77,26 @@ class Joiner(_Timed):
         self._on_fine = True
         self._fine_at: float | None = None  # the last fine sample given
         self._good_since: float | None = None  # while fine waits: its first good sample
-        self._apart: deque[tuple[float, float, float]] = deque()  # (time, fine − coarse)
+        self._apart: deque[tuple[float, float, float, float]] = deque()  # (time, fine − coarse, the pupil's size or NaN)
+        self.slope: tuple[float, float] | None = None
+        self._size: float | None = None  # the pupil's newest size, and its mean over what `shift` is the mean of
+        self._size_then: float | None = None
+        # Of the samples learned from: how long they last, how many; the means of size and of fine − coarse; and the sums about them.
+        self._learned_s, self._learned = 0.0, 0
+        self._learned_at: float | None = None
+        self._mean = [0.0, 0.0, 0.0]
+        self._sums = [0.0, 0.0, 0.0]
 
     def step(
         self, t: float, fine: tuple[float, float] | None, coarse: tuple[float, float] | None,
+        pupil_mm: float | None = None,
     ) -> tuple[float, float, str | None]:
         """Gaze at `t`, and the signal it came from: "fine", "coarse", or None beside two NaN."""
         if not self._takes(t):
             return _NOWHERE
         fine, coarse = _measured(fine), _measured(coarse)
+        size = pupil_mm if coarse is not None and pupil_mm is not None and math.isfinite(pupil_mm) and pupil_mm > 0 else None
+        self._size = size or self._size
         if fine is None:
             self._stop_waiting()
             if coarse is None:
@@ -94,16 +112,36 @@ class Joiner(_Timed):
             if t - self._good_since >= self.back_s - _ROUNDING_S:
                 self._on_fine, self._good_since = True, None
         if coarse is not None:
-            self._compare(t, fine, coarse)
+            self._compare(t, fine, coarse, size)
         if self._on_fine:
             self._fine_at = t
             return (*fine, "fine")
         return _NOWHERE if coarse is None else self._moved(coarse)
 
-    def _compare(self, t: float, fine: tuple[float, float], coarse: tuple[float, float]) -> None:
-        self._apart.append((t, fine[0] - coarse[0], fine[1] - coarse[1]))
+    def _compare(self, t: float, fine: tuple[float, float], coarse: tuple[float, float], size: float | None) -> None:
+        self._apart.append((t, fine[0] - coarse[0], fine[1] - coarse[1], math.nan if size is None else size))
+        if self._on_fine and size is not None:  # not from a P4 that is still waited for
+            self._learn(t, size, fine[0] - coarse[0], fine[1] - coarse[1])
         while t - self._apart[0][0] >= self.keep_s - _ROUNDING_S:
             self._apart.popleft()
+
+    def _learn(self, t: float, *of: float) -> None:
+        """Least squares of fine − coarse on the pupil's size, a sample at a time (Welford 1962)."""
+        if self._learned_at is not None:
+            self._learned_s += min(t - self._learned_at, self.back_s)  # not the time between two stretches
+        self._learned_at = t
+        self._learned += 1
+        off = of[0] - self._mean[0]
+        for k in range(3):
+            self._mean[k] += (of[k] - self._mean[k]) / self._learned
+        for k in range(3):
+            self._sums[k] += off * (of[k] - self._mean[k])
+
+    def _slope(self) -> tuple[float, float] | None:
+        if self._learned_s < LEARN_S or self._sums[0] < self._learned * LEARN_SPREAD_MM**2:
+            return None
+        across, up = self._sums[1] / self._sums[0], self._sums[2] / self._sums[0]
+        return (across, up) if math.hypot(across, up) <= STEEPEST else None
 
     def _stop_waiting(self) -> None:
         """Forget what was compared while fine waited: a P4 that did not last may have been a false one."""
@@ -116,9 +154,15 @@ class Joiner(_Timed):
         self._on_fine = False
         if self._apart:
             self.shift = tuple(math.fsum(a[axis] for a in self._apart) / len(self._apart) for axis in (1, 2))
+            sizes = [a[3] for a in self._apart if not math.isnan(a[3])]
+            self._size_then = math.fsum(sizes) / len(sizes) if sizes else None
+            self.slope = self._slope()
 
     def _moved(self, coarse: tuple[float, float]) -> tuple[float, float, str]:
         across, up = self.shift or (0.0, 0.0)
+        if self.slope is not None and self._size is not None and self._size_then is not None:
+            bigger = self._size - self._size_then
+            across, up = across + self.slope[0] * bigger, up + self.slope[1] * bigger
         return coarse[0] + across, coarse[1] + up, "coarse"
 
 

@@ -18,6 +18,12 @@
 /// rules. One thread, the camera's receiving one; nothing allocates, every call is a few sums.
 namespace xeyes {
 
+// g++ 16 warns that `last_` may hold nothing where it is read. It cannot: each read is behind `if (last_ ...)`, `came_after` and
+// `arrival_periods` with it. The pragma changes no instruction.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 class TriggerMatch {
  public:
   /// Within this much of a whole number of periods, a step between two exposures' starts is that many triggers. Ours.
@@ -207,5 +213,8 @@ class TriggerMatch {
   Floor floor_;
   std::optional<Watch> watch_;  // the first image after a silence that the arrivals placed, until its lateness can be told
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 }  // namespace xeyes

@@ -330,6 +330,115 @@ def lamp_dim(folder: Path) -> None:
     assert [e["value"] for e in events if e["event"] == "lamp_level"] == [40], "asked for once, by a person"
 
 
+def p1_fills_no_pixel(folder: Path) -> None:
+    """P1 no longer saturates and is still measured: said in words, before it is lost, and no event is made of it: version 1 has none."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("unfilled")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "no longer fills the camera's range" in w]
+
+        assert not warned()
+        state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+        for times in (28, 16, 9, 5, 3, 2):  # P4's brightness: P1 dims by less than half at each step, as a lamp does that fails slowly
+            dim = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(p1_over_p4=float(times)), state), np.random.default_rng(6)).tobytes()
+            hand.images[0] = replace(hand.images[0], pixels=dim)
+            hand.to(hand.at + 5)
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection") and "It is still measured there" in words
+        hand.to(hand.at + 20)
+        messages = console.messages()
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+    assert messages[-1].samples[-1].left.fine_mark == messages[-1].samples[-1].left.coarse_mark == Mark.GOOD
+    whole = files.open(folder / "unfilled" / "xeyes" / "1", folder / "storage")
+    assert all(e["event"] for e in whole.events)
+    assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
+
+
+def p1_is_held_too_dim(folder: Path) -> None:
+    """P1 dims to a small part at once while P4 does not. No signal, for good (XY-124): the console says why, and `restart` ends it."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("too-dim")
+
+        def warned():
+            hand.to(hand.at + 20)
+            return [w for w in console.state()["warnings"] if "less than half as bright as the one last followed" in w]
+
+        def good() -> bool:
+            hand.to(hand.at + 20)
+            return console.messages()[-1].samples[-1].left.fine_mark == Mark.GOOD
+
+        assert good() and not warned()
+        hand.images[0] = replace(hand.images[0], pixels=another_eye(p1_over_p4=2.0))
+        [words] = wait_for(warned)
+        assert words.startswith("the left eye's bright reflection is not taken in") and "press restart, between two trials" in words
+        assert not good()
+        before = process(console)
+        console.do("restart", who=WHO)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        wait_for(good)
+        wait_for(lambda: not warned())
+
+
+def another_eye(az_deg: float = 0.0, down_px: int = 0, **changed) -> bytes:
+    """The usual image of an eye that looks elsewhere, is otherwise made, or lies so many pixels lower in the image."""
+    state = simeyes.State(az_deg, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
+    image = simeyes.expose(CAMERA, simeyes.light(CAMERA, simeyes.Eye(**changed), state), np.random.default_rng(8))
+    return np.roll(image, down_px, 0).tobytes()
+
+
+def the_image_softens_and_the_head_slips(folder: Path) -> None:
+    """Weaknesses A4 and A5: each is said in words while both signals are still good, and held across a restart, with what the session
+    began with. No event is made of either: version 1 has none."""
+    with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
+        hand.connect()
+        console.opened("softer")
+        usual = hand.images[0]
+
+        def warned() -> str:
+            hand.to(hand.at + 20)
+            return " | ".join(w for w in console.state()["warnings"] if "getting softer" in w or "place in the image" in w)
+
+        def goes_on(seconds: float) -> list[str]:
+            until, out = time.monotonic() + seconds, []
+            while time.monotonic() < until:
+                out.append(warned())
+            return out
+
+        assert not any(goes_on(4)), "nothing has changed"  # and what is usual has been learned
+        hand.images[0] = replace(usual, pixels=another_eye(az_deg=7.0))
+        assert not any(goes_on(2.5)), "the eye only looks elsewhere"
+        hand.images[0] = replace(usual, pixels=another_eye(p1_sigma_um=46.0, p4_sigma_um=39.0))
+        words = wait_for(warned)
+        assert words.startswith("the left eye's image is getting softer: the bright reflection is 0.04"), words
+        hand.images[0] = replace(usual, pixels=another_eye(down_px=20))
+        wait_for(lambda: "0.6 mm down" in (w := warned()) and "softer" not in w)
+        good = console.messages()[-1].samples[-1].left
+        before = process(console)
+        os.kill(before, signal.SIGKILL)
+        wait_for(lambda: process(console) != before)
+        hand.close_ends()
+        hand.connect()
+        hand.to(hand.at + 50)
+        back(console)
+        assert "0.6 mm down" in wait_for(warned)
+        hand.images[0] = usual
+        wait_for(lambda: not warned())
+        console.do("close", who=WHO)
+        hand.to(hand.at + 10)
+        wait_for(lambda: console.state()["last_recording"])
+    assert good.fine_mark == good.coarse_mark == Mark.GOOD
+    whole = files.open(folder / "softer" / "xeyes" / "1", folder / "storage")
+    assert whole.rows["left_found_p1_sigma_px"].max() * CAMERA.um_per_px > 44, "the rows have it"
+
+
 def in_light(one: Record, part: float) -> Record:
     """The same eye, with so much of the light from everything in it."""
     state = simeyes.State(0.0, 0.0, simmotion.PUPIL_MM, simmotion.LID_UPPER_MM, simmotion.LID_LOWER_MM)
@@ -425,7 +534,7 @@ def cameras_out_of_step(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", [killed, frozen, one_camera_dead, both_cameras_dead, link_cut_and_back, disk_full, a_bad_setting, images_dropped,
-                                   lamp_dim, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
+                                   lamp_dim, p1_fills_no_pixel, p1_is_held_too_dim, the_image_softens_and_the_head_slips, lamp_dim_held_across_a_restart, cameras_out_of_step], ids=lambda fault: fault.__name__)
 def test_one_fault_each(folder, fault):
     fault(folder)
 

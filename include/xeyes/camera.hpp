@@ -289,6 +289,9 @@ struct Faults {
   std::optional<std::uint64_t> freeze_at = std::nullopt;  ///< the first of the frames that never come, with no word
   std::optional<std::uint64_t> clock_step_at = std::nullopt;  ///< from this frame on, the camera's clock is `clock_step_ns` off
   std::int64_t clock_step_ns = 0;
+  /// The camera misses the first so many triggers, as one armed late does: its first frame is a later trigger's, and its count
+  /// and its clock start there.
+  std::uint64_t missed_first = 0;
   /// 0: the last of every `drop_every` frames and of every `late_every`. Otherwise one in each such
   /// group, at a place the seed picks.
   std::uint64_t rng_seed = 0;

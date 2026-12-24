@@ -23,6 +23,7 @@
 #include "control_socket.hpp"
 #include "kept.hpp"
 #include "lamp_dim.hpp"
+#include "watch.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
@@ -138,6 +139,8 @@ struct Control::Work {
     all["lamp_dim_said"] = dim_said;  // a restart holds a warning that was on (XY-072)
     all["owed_warn"] = owed_warn;
     all["p1_usual"] = {rounded(p1_usual[0], 3), rounded(p1_usual[1], 3)};
+    all["watched_usual"] = Json::array();
+    for (const Watched& one : watched_usual) all["watched_usual"].push_back({rounded(one.p1_wide, 6), rounded(one.p4_wide, 6), rounded(one.x, 6), rounded(one.y, 6)});
     const bool open = recording && recording->stage == Recording::Stage::open;
     if (open || owed) {
       const Places& places = open ? recording->places : owed->places;
@@ -180,6 +183,13 @@ struct Control::Work {
       automatic = before.at("automatic").get<bool>();
       for (std::size_t k = 0; k < 2; ++k) {
         if (const Json& usual = before.at("p1_usual").at(k); usual.is_number()) p1_usual[k] = usual.get<double>();
+      }
+      if (const auto all = before.find("watched_usual"); all != before.end()) {  // of the session's start, not of the restart's
+        for (std::size_t k = 0; k < 2; ++k) {
+          const Json& one = all->at(k);
+          if (std::all_of(one.begin(), one.end(), [](const Json& v) { return v.is_number(); }) && one.size() == 4)
+            watched_usual[k] = {one[0].get<double>(), one[1].get<double>(), one[2].get<double>(), one[3].get<double>()};
+        }
       }
       // Whether the lamp's warning was on, with the brightness it is judged against: a restart does not end it (XY-072).
       if (const auto said = before.find("lamp_dim_said"); said != before.end()) dim_said = said->get<std::array<bool, 2>>();
@@ -339,6 +349,27 @@ struct Control::Work {
   double p1_part(const Tracker::Counts& from, const Tracker::Counts& to, std::size_t eye) const {
     return p1_between(from.eyes[eye], to.eyes[eye]) / p1_usual[eye];
   }
+  /// How wide its spots were and where the eye was between two moments, on average.
+  static Watched watched_between(const Tracker::EyeCounts& from, const Tracker::EyeCounts& to) {
+    const auto images = static_cast<double>(to.images - from.images);
+    const auto mean_mm = [images](std::uint64_t seen, double um) {
+      return seen > 0 && static_cast<double>(seen) >= kSeenEnough * images ? um / static_cast<double>(seen) / 1000 : kNotFound;
+    };
+    const std::uint64_t placed = to.place_seen - from.place_seen;
+    return {mean_mm(to.p1_wide_seen - from.p1_wide_seen, to.p1_wide_um - from.p1_wide_um),
+            mean_mm(to.p4_wide_seen - from.p4_wide_seen, to.p4_wide_um - from.p4_wide_um),
+            mean_mm(placed, to.place_x_um - from.place_x_um), mean_mm(placed, to.place_y_um - from.place_y_um)};
+  }
+  /// What the watch on focus and on the head compares with begins anew: a session began, or something was moved.
+  void watch_anew() { watched_usual = {}, watched_from_ns = real_clock().now(); }
+  void learn_the_usual_look() {
+    if (past.size() < 2 || past.front().at_ns < watched_from_ns || past.back().at_ns - past.front().at_ns < std::llround((parts.window_s - 1) * 1e9)) return;
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (watched_usual[k].whole()) continue;
+      const Watched now = watched_between(past.front().counts.eyes[k], past.back().counts.eyes[k]);
+      if (now.whole()) watched_usual[k] = now, keep();
+    }
+  }
   void learn_the_usual_p1() {
     if (past.size() < 2 || past.back().at_ns - past.front().at_ns < std::llround((parts.window_s - 1) * 1e9)) return;
     for (std::size_t k = 0; k < 2; ++k) {
@@ -348,7 +379,8 @@ struct Control::Work {
     }
   }
 
-  /// One thing that is wrong: its name in the files, whose it is, and words for a person.
+  /// One thing that is wrong: its name in the files, whose it is, and words for a person. Without a name it is on the console only: the
+  /// rows have what it was judged from.
   struct Wrong {
     std::string_view event;
     Eye eye;
@@ -386,6 +418,19 @@ struct Control::Work {
       } else if (dim_said[k] && now.eyes[k].images == then.eyes[k].images && !gone(k)) {  // no image to judge by, as after a restart: it holds
         out.push_back({"lamp_dim", side, eye + "'s bright reflection was dim at its last images, and none has come since: the lamp is still taken to be dim. Nothing here turns it up"});
       }
+      const Tracker::EyeCounts &from = then.eyes[k], &to = now.eyes[k];
+      if (const auto words = dim_words(static_cast<double>(to.p1_seen - from.p1_seen), static_cast<double>(to.p1_dim - from.p1_dim)))
+        out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = two_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_two - from.p1_two)))
+        out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = too_dim_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_too_dim - from.p1_too_dim)))
+        out.push_back({"", side, eye + "'s " + *words});
+      const Watched looks = watched_between(from, to);
+      const CameraFacts& camera = setup.eyes[k].camera;
+      if (const auto words = soft_words(watched_usual[k], looks, setup.eyes[k].judge.p1_widest_mm, setup.eyes[k].judge.p4_widest_mm))
+        out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = slid_words(watched_usual[k], looks, camera.width * camera.um_per_px / 1000, camera.height * camera.um_per_px / 1000))
+        out.push_back({"", side, eye + "'s " + *words});
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
     }
@@ -403,10 +448,10 @@ struct Control::Work {
     };
     Recorder& to = *recording->recorder;
     for (const Wrong& one : told) {
-      if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
+      if (!one.event.empty() && !in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
     }
     for (const Wrong& one : now) {
-      if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
+      if (!one.event.empty() && !in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
     }
     told = now;
   }
@@ -865,6 +910,7 @@ struct Control::Work {
     const int gone = cameras_gone();
     if (snapshot()) {
       learn_the_usual_p1();
+      learn_the_usual_look();
       tell_what_is_wrong();
     } else if (std::exchange(told_gone, gone) != gone) {
       tell_what_is_wrong();  // at once
@@ -959,6 +1005,7 @@ struct Control::Work {
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     const std::uint64_t from = open(places, keep);
     owed.reset();
+    watch_anew();
     recording->recorder->event({.event = "opened_by", .who = who});
     return {{"recording", recording->places.number}, {"from", from}};
   }
@@ -1047,7 +1094,7 @@ struct Control::Work {
       tracker->start();
     }
     heat_gate->to(tracker.get());
-    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};
+    past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound}, watch_anew();
     snapshot();
     if (!why.empty()) throw No("the cameras did not start at that speed, and go on at the old one: " + why);
     setup = std::move(next);
@@ -1086,6 +1133,7 @@ struct Control::Work {
         !why.empty()) {
       throw No(why);
     }
+    watch_anew();
     moved.push_back({slide, um, who, lab_time(clock)(clock.now()).ns});  // for the next recording's first lines
     return {{"slide", slide}, {"um", um}};
   }
@@ -1444,6 +1492,8 @@ struct Control::Work {
   std::uint64_t heard_pulse = 0;   // the newest pulse then
   int told_gone = 0;               // which cameras were
   std::array<double, 2> p1_usual{kNotFound, kNotFound};
+  std::array<Watched, 2> watched_usual;  // of the first seconds since `watched_from_ns`
+  std::int64_t watched_from_ns = 0;
   std::array<bool, 2> dim_said{};  // each eye's `lamp_dim`, as last judged: it holds within its band (XY-072)
   Json owed_warn;  // the last `warn` while the session is not recorded since a restart, until a recording takes it: one, however many asks
 

@@ -11,6 +11,7 @@
 #include "lamp_dim.hpp"
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
+#include "watch.hpp"
 #include "xeyes/finder.hpp"
 #include "xeyes/setup.hpp"
 #include "xeyes/validity.hpp"
@@ -39,8 +40,8 @@ TEST(Shape, one_whole_value_and_nothing_more) {
 }
 
 TEST(Shape, lists_in_lists_go_only_so_deep) {
-  Bytes deep(kDeepest, 0x91);
-  deep.push_back(0xC0);
+  Bytes deep(kDeepest + 1, 0x91);
+  deep.back() = 0xC0;
   EXPECT_TRUE(one_msgpack_value(deep));
   deep.insert(deep.begin(), 0x91);
   EXPECT_FALSE(one_msgpack_value(deep));
@@ -137,6 +138,53 @@ TEST(LampDim, the_console_can_set_the_default_and_both_ends) {
     EXPECT_EQ(lamp_dim_band_refused(most, dim), "") << dim << ": the widest the file is narrowed to is allowed";
     EXPECT_NEAR(most, std::max(0.0, 1 - dim), 1e-12) << dim;
   }
+}
+
+/// What the console says of P1 before it is lost (weakness A2 of the comparison): in a tenth of the images that show it, and in words.
+TEST(Watch, says_that_p1_fills_the_range_no_longer) {
+  EXPECT_FALSE(dim_words(0, 0));
+  EXPECT_FALSE(dim_words(1000, 99));
+  ASSERT_TRUE(dim_words(1000, 100));
+  EXPECT_NE(dim_words(1000, 604)->find("in 60% of the images"), std::string::npos);
+}
+
+TEST(Watch, says_that_two_spots_are_alike_however_seldom_and_what_to_do) {
+  EXPECT_FALSE(two_words(1000, 0));
+  EXPECT_FALSE(two_words(0, 0));
+  EXPECT_NE(two_words(1000, 1)->find("less than 1% of its images"), std::string::npos);
+  EXPECT_NE(two_words(1000, 400)->find("in 40% of its images. Those images give no signal"), std::string::npos);
+  EXPECT_NE(two_words(1000, 400)->find("Take the other away"), std::string::npos);
+}
+
+TEST(Watch, says_that_p1_is_held_too_dim_and_when_to_restart) {
+  EXPECT_FALSE(too_dim_words(0, 0));
+  EXPECT_FALSE(too_dim_words(1000, 99));
+  ASSERT_TRUE(too_dim_words(1000, 100));
+  const std::string words = *too_dim_words(1000, 1000);
+  EXPECT_NE(words.find("in 100% of its images"), std::string::npos);
+  EXPECT_LT(words.find("do not restart"), words.find("press restart, between two trials"));
+  EXPECT_LT(words.find("If you are not sure which it is, do not restart. "), words.find("press restart, between two trials"));
+}
+
+TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
+  const Watched usual{0.040, 0.032, 6, 5}, none;
+  EXPECT_FALSE(soft_words(usual, usual, 0.05, 0.06));
+  EXPECT_FALSE(soft_words(usual, {0.0449, 0.0459, 6, 5}, 0.05, 0.06));
+  EXPECT_NE(soft_words(usual, {0.0451, 0.032, 6, 5}, 0.05, 0.06)->find("the bright reflection is 0.045 mm wide and was 0.040 mm"), std::string::npos);
+  EXPECT_NE(soft_words(usual, {0.040, 0.0461, 6, 5}, 0.05, 0.06)->find("the fine one is 0.046 mm"), std::string::npos);
+  EXPECT_FALSE(soft_words(none, usual, 0.05, 0.06));
+  EXPECT_FALSE(soft_words(usual, none, 0.05, 0.06));
+  EXPECT_FALSE(soft_words({0.055, 0.032, 6, 5}, {0.054, 0.032, 6, 5}, 0.05, 0.06)) << "past the limit from the start, and no softer";
+}
+
+TEST(Watch, says_how_far_and_which_way_the_eye_has_moved_in_the_image) {
+  const Watched usual{0.040, 0.032, 6, 5}, none;
+  EXPECT_FALSE(slid_words(usual, {0.040, 0.032, 6.3, 5.3}, 12, 10));
+  const auto said = slid_words(usual, {0.040, 0.032, 5.4, 5.8}, 12, 10);
+  ASSERT_TRUE(said);
+  EXPECT_NE(said->find("moved by 1.0 mm (0.6 mm left, 0.8 mm down), and is 4.2 mm from the image's edge"), std::string::npos) << *said;
+  EXPECT_FALSE(slid_words(none, usual, 12, 10));
+  EXPECT_FALSE(slid_words(usual, none, 12, 10));
 }
 
 }  // namespace

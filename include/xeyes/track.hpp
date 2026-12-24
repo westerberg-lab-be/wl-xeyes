@@ -81,6 +81,13 @@ class Tracker {
     std::array<std::uint64_t, kMarks> fine{}, coarse{};  ///< samples by the mark they said
     std::uint64_t p1_seen = 0;   ///< images in which P1 was found,
     double p1_sum = 0;           ///< and the sum of its brightness in them (`Found::p1_height`)
+    std::uint64_t p1_two = 0;    ///< images without P1, because two spots could each be it (`Found::p1_two`)
+    std::uint64_t p1_too_dim = 0;  ///< images without P1, because the spot that would be it is too dim beside what P1 was (`Found::p1_too_dim`)
+    /// Sums over the images outside blinks, um at the eye, for the watch on focus and on the head (src/watch.hpp): how wide P1 and P4 were
+    /// (at rest), each in the images that show it; and where the eye was in the image, gaze taken out, where the coarse signal was good.
+    std::uint64_t p1_wide_seen = 0, p4_wide_seen = 0, place_seen = 0;
+    double p1_wide_um = 0, p4_wide_um = 0, place_x_um = 0, place_y_um = 0;
+    std::uint64_t p1_dim = 0;    ///< images in which P1 was found and had no full pixels to be told by (`Found::p1_dim`)
   };
   /// The newest sample. Each number is true by itself; two may be of samples next to each other.
   struct Now {
@@ -96,7 +103,7 @@ class Tracker {
     std::uint64_t new_runs = 0;  ///< times the pulse count started over
     std::uint64_t new_times = 0;  ///< times the rig's clock turned out to be another: a new run as well
     std::uint64_t untrusted = 0;  ///< samples sent whose time is no promise
-    std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong
+    std::uint64_t apart = 0;      ///< samples whose two cameras put one exposure at two times: an `image_delay` is wrong, or a count started on different triggers
     std::uint64_t without_sample = 0;  ///< pulses that had none, as the samples' `gap` says
     Now now;
   };

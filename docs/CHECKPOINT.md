@@ -2,12 +2,29 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
-## Where the build is (2026-12-21)
+## Where the build is (2026-12-23)
 
 **What needs no hardware is built and merged into `main`** (176af7c, 2026-12-16), by the plan
 `docs/superpowers/plans/2026-12-12-wl-xeyes-no-hardware.md`: Tasks 1 to 13, with 12a, 12b and 12c, the whole-build review's fixes, and the
-Linux build (g++ on Ubuntu 24.04; GitHub's `test` job runs there). **No camera is chosen, nothing is ordered, nothing has been measured.**
+Linux build (g++ on Ubuntu 24.04; GitHub's `test` job runs there). **The camera is chosen (2026-12-19), nothing is ordered, nothing has been measured.**
 The merge carries the PI's approval of one welfare change only (below, Open 5); every welfare item still goes to the PI as built before any animal.
+
+**The behavioral comparison's first five fixes are built** (2026-12-23, branch `comparison-fixes`): a hot pixel is no P4 (XY-090), the pupil is looked
+for where it last was first (XY-091), a camera that missed its first triggers is said to be apart (XY-092), a sharp full P1 is fitted as a square
+(XY-037, still open for the sharpest), and fine under a resting lid (XY-020). Their numbers: `docs/measurements/simulation/2026-12-21-comparison-fixes.md`.
+
+**So are its eight weaknesses, A1 to A8** (2026-12-23, the same branch and record; simulated eyes only). In the finder and the judge: P1 and P4 as streaks when the
+eye turns during the exposure; a P1 that fills no pixel; two spots that could each be P1: no signal while P4 does not tell them apart; a P4 of two peaks refused
+(`p4_longest_mm`, a new limit); no P4 on a lid (XY-110); the first value after a gap waits for the next to agree, so
+images that keep coming 10 ms or more apart give no signal (the PI, 2026-12-24). On the console, in words only
+(`src/watch.hpp`): P1 dim, two spots alike, or a P1 refused as too dim, the image getting softer, the eye moved in the image. The joining reference takes the pupil's size out of
+coarse, once wl-xcon tells it (XY-118). What they left: XY-111 to XY-119. **Streaks, two spots and P4's stretch are
+`Found` fields that no file holds**: version 1 is frozen.
+
+**Two independent reviews found wrong samples called good, and those of the branch's own making are fixed, but for XY-131 and XY-132** (2026-12-23, the same branch and record). The guess between two spots is gone, by the PI's
+choice, "give no signal": only P4, or P1's place in the image just before if it was believed, says which is P1. A streak needs a P1 that moved; a dim spot must be about as bright as
+P1 was; a patch of full pixels that is no one spot counts as a spot, and there is no P1 if it is chosen. In simulation, 0 of 144,000 images of eyes that look about beside a second spot are good and wrong.
+**Made-up hard cases still are:** where P1 is hidden, dim, at a lid or run together with a long tear, any other full spot is taken for it (XY-123, older than the branch), and a dim glint near a dim P1 that is hidden (XY-132). Left too: XY-124 (now said on the console), XY-125, XY-131, XY-133, and XY-134: many glints on a wet lid end the signal.
 
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python
@@ -173,4 +190,8 @@ Every new module in `wl_xeyes/` gets a line in `tools/mutation_gate.py` (`RETURN
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"
    read as the pupil's middle covered.
-8. One date from the design: **12 February 2027** to order the Blackfly pair, chosen on 2026-12-19 (design §3.1). The purchase is the PI's.
+8. **Welfare item 3, the blink wait**: a lid at rest over part of the pupil no longer ends the fine signal while P1 and P4 are clearly seen (his
+   ruling of 2026-12-21; XY-020; `src/validity.cpp`, `wl_xeyes/validity.py`). **Reviewed and approved as built, 2026-12-23** (`docs/decisions.md`).
+   **With it, and approved the same day, the weaknesses' fixes that change when a sample is good**: A1, A2, A3, A7, A8 and XY-110; and A2 for item 2, since the lamp's warning now also sees a
+   dim P1.
+9. One date from the design: **12 February 2027** to order the Blackfly pair, chosen on 2026-12-19 (design §3.1). The purchase is the PI's.

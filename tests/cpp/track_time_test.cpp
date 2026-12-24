@@ -45,6 +45,8 @@ struct Asked {
   std::uint64_t rate = 200;            // images a second
   std::int64_t exposure = kExposure;
   double late_ms = 0;                  // every image comes so long after its exposure ends: the camera's delay
+  std::uint64_t right_missed_first = 0;  // triggers the right camera missed before its first image
+  double right_slower_ms = 0;            // and how much later than the left's each of its images comes
 };
 
 /// Every sample of a run of the tracker, at 200 images a second unless asked, the rig answering every 0.1 s.
@@ -56,8 +58,9 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
   const auto tracked = [&](std::size_t eye) {
     const CameraFacts facts{"test", kWide, kHigh, 9, kUm, static_cast<double>(asked.rate), static_cast<double>(asked.exposure) / kMs,
                             8, 4.7, 19557, 0.1, 0.2, 35, 25, asked.delays[eye]};
-    const Faults faults{.drop_every = eye == 0 ? asked.left_drops_every : 0, .late_every = asked.late_ms > 0 ? 1U : 0U,
-                        .late_ms = asked.late_ms, .die_at = images};
+    const double late_ms = asked.late_ms + (eye == 1 ? asked.right_slower_ms : 0);
+    const Faults faults{.drop_every = eye == 0 ? asked.left_drops_every : 0, .late_every = late_ms > 0 ? 1U : 0U,
+                        .late_ms = late_ms, .die_at = images, .missed_first = eye == 1 ? asked.right_missed_first : 0};
     return TrackedEye{std::make_unique<SimCamera>(facts, std::vector<Picture>{Picture(kWide * kHigh, 20)}, static_cast<double>(asked.rate),
                                                   faults, clock),
                       {}, {}};
@@ -300,6 +303,37 @@ TEST(TrackerTime, two_cameras_that_disagree_are_neither_believed) {
   }
   EXPECT_GT(counts.apart, 300U);
   EXPECT_GE(alone, counts.apart);
+}
+
+/// XY-092, case G2 of the behavioral comparison: the right camera missed the first trigger, so its count starts a trigger later
+/// than the left's and each row pairs two exposures a trigger apart. Neither camera's way here is stated, so their clocks cannot
+/// tell; how soon each camera's first images came can. From then on the two eyes are not together, as when the clocks say so.
+TEST(TrackerTime, a_first_trigger_one_camera_missed_puts_the_eyes_apart) {
+  const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
+  for (const std::uint64_t missed : {0, 1, 2}) {
+    const auto [got, counts] = played({.rig = rig, .delays = {std::nullopt, std::nullopt}, .seconds = 1, .right_missed_first = missed});
+    expect_onward(got);
+    std::uint64_t alone = 0;
+    for (const Got& one : got) {
+      const bool in_step = one.sample.flags & live::kInStep;
+      alone += !in_step;
+      if (one.pulse >= 40) {
+        EXPECT_EQ(in_step, missed == 0) << missed << " missed, at " << one.pulse;
+      }
+    }
+    EXPECT_EQ(counts.apart > 0, missed > 0) << missed;
+    EXPECT_GE(alone, missed > 0 ? got.size() - 40 : 0U) << missed;
+  }
+}
+
+/// Two cameras whose ways here differ by less than a quarter of a period are one trigger's. By a whole period (5 ms here) their
+/// arrivals cannot tell them from a count started a trigger late, and they are said to be apart.
+TEST(TrackerTime, a_camera_slower_than_the_other_is_apart_only_by_a_whole_period) {
+  const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
+  for (const double slower : {1.0, 5.0}) {
+    const auto [got, counts] = played({.rig = rig, .delays = {std::nullopt, std::nullopt}, .seconds = 1, .right_slower_ms = slower});
+    EXPECT_EQ(counts.apart > 0, slower == 5.0) << slower;
+  }
 }
 
 }  // namespace
