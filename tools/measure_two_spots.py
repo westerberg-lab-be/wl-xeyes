@@ -11,6 +11,8 @@ Every build is given the same pictures (fixed seeds), so an old one can be held 
 - **start**, **blink**, **still**: the same at a random place 0.3 to 1.5 mm from P1, 120 pictures without P4 and 60 with it: from the
   start; after a blink of 0.1 s in which the eye turned; and after one in which it did not. `--runs` times 5 eyes.
 - **near**: a second spot 0.03 to 0.3 mm from P1, as bright or less, at rest, P4 in view.
+- **three**: P1 in plain view with a second spot like it in the same patch of full pixels, and a third 0.4 or 0.8 mm away, 60 pictures each;
+  after 60 of the eye alone, or from the start. `--runs` turns of the three about P1.
 - **dim**: P1 seen 20 times and then hidden, and another spot 0 to 1 mm from its place, dimmer.
 - **natural**: `--runs` eyes that look about and blink for 2.4 s, P4 coming and going, always or never there, with a second spot like P1 from
   the start or from the middle; and with none.
@@ -166,6 +168,25 @@ def near(programs, runs, pool) -> dict:
     return out
 
 
+def three(programs, runs, pool) -> dict:
+    cam, eye, out = camera(380, 340), Eye(), {}
+    for shared, far, snr, before in ((0.18, 0.4, 45.0, 60), (0.18, 0.8, 45.0, 60), (0.18, 0.4, 0.0, 60), (0.18, 0.8, 0.0, 60), (0.18, 0.4, 45.0, 0),
+                                     (0.18, 0.8, 0.0, 0), (0.25, 0.8, 0.0, 60)):
+        state, got = replace(OPEN, p4_snr=snr), {name: [] for name in programs}
+        truth, seen = simeyes.truth(cam, eye, state), simeyes.light(cam, eye, state)
+        for run in range(runs):
+            rng = np.random.default_rng([17, run])
+            turn = rng.uniform(0, 2 * math.pi)
+            light = seen.copy()
+            add(light, beside(truth.p1, shared, turn + 2), p1_height_e(cam, eye))
+            add(light, beside(truth.p1, far, turn), p1_height_e(cam, eye))
+            pictures = [simeyes.expose(cam, one, rng) for one in [seen] * before + [light] * 60]
+            for name, program in programs.items():
+                got[name].append([off[before:] for off in off_by(program, pictures, [truth] * len(pictures))])
+        out |= {f"{shared:g} and {far:g} mm, P4 {snr:g}, {before} pictures before, {name}": tell(*np.concatenate(offs, 1)) for name, offs in got.items()}
+    return out
+
+
 def dim(programs, runs, pool) -> dict:
     cam, eye, rng, out = camera(300, 280), Eye(), np.random.default_rng(2), {}
     for snr in (45.0, 0.0):
@@ -256,7 +277,7 @@ def saccades(programs, runs, pool) -> dict:
 
 
 CASES = {"first": first, "start": partial(many, "start"), "blink": partial(many, "blink"), "still": partial(many, "still"),
-         "near": near, "dim": dim, "natural": natural, "saccades": saccades}
+         "near": near, "three": three, "dim": dim, "natural": natural, "saccades": saccades}
 
 
 def main(argv=None) -> int:

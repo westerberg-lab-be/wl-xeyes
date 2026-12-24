@@ -16,13 +16,14 @@ for where it last was first (XY-091), a camera that missed its first triggers is
 **So are its eight weaknesses, A1 to A8** (2026-12-23, the same branch and record; simulated eyes only). In the finder and the judge: P1 and P4 as streaks when the
 eye turns during the exposure; a P1 that fills no pixel; two spots that could each be P1: no signal while P4 does not tell them apart; a P4 of two peaks refused
 (`p4_longest_mm`, a new limit); no P4 on a lid (XY-110); the first value after a gap waits for the next to agree. On the console, in words only
-(`src/watch.hpp`): P1 dim, or two spots alike, the image getting softer, the eye moved in the image. The joining reference takes the pupil's size out of
+(`src/watch.hpp`): P1 dim, two spots alike, or a P1 refused as too dim, the image getting softer, the eye moved in the image. The joining reference takes the pupil's size out of
 coarse, once wl-xcon tells it (XY-118). What they left: XY-111 to XY-119. **Streaks, two spots and P4's stretch are
 `Found` fields that no file holds**: version 1 is frozen.
 
-**An independent review found wrong samples called good, and they are fixed** (2026-12-23, the same branch and record). The guess between two spots is gone, by the PI's
+**Two independent reviews found wrong samples called good, and those of the branch's own making are fixed, but for XY-131 and XY-132** (2026-12-23, the same branch and record). The guess between two spots is gone, by the PI's
 choice, "give no signal": only P4, or P1's place in the image just before if it was believed, says which is P1. A streak needs a P1 that moved; a dim spot must be about as bright as
-P1 was. In simulation, 0 of 144,000 images beside a second spot are good and wrong. Left: a full, bright spot near a hidden P1 (XY-123), XY-124, XY-125.
+P1 was; a patch of full pixels that is no one spot counts as a spot, and there is no P1 if it is chosen. In simulation, 0 of 144,000 images of eyes that look about beside a second spot are good and wrong.
+**Made-up hard cases still are:** where P1 is hidden, dim or at a lid, any other full spot is taken for it (XY-123, older than the branch), and a dim glint near a dim P1 that is hidden (XY-132). Left too: XY-124 (now said on the console), XY-125, XY-131, XY-133.
 
 - **Task 1 is built: the live sample's format.** What goes to wl-xcon is fixed byte by byte:
   `docs/contracts/live-sample.md`, packed and unpacked in C++ (`include/xeyes/live.hpp`) and Python

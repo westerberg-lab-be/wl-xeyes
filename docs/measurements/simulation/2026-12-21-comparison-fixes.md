@@ -292,7 +292,8 @@ Before the branch: as now, but for one image. At a random place 0.3 to 1.5 mm fr
 | after a blink in which the eye turned | 7 | **40** | **0** | 6%, 99%, 0% | 69%, 93%, 70% |
 | after a blink in which it did not | 5 | 5 | **0** | 5%, 99%, 0% | 69%, 93%, 70% |
 
-**The rule now:** the spot with a good P4 is P1; if neither has one, the one clearly where P1 was in the image just before, if that image was believed; else no signal. Never a guess.
+**The rule now:** the spot with a good P4 is P1; if neither has one, the one clearly where P1 was in the image just before, if that image was believed; else no signal. Where two are seen, there is no guess; **a wrong spot that is the
+only one seen is still taken**, and followed (the last section). "Now" in these sections is 301afd6; the last section says what changed after it.
 A place more than one image old is never used, and two spots that share one P4 (nearer than about 0.5 mm) are never told apart by the place.
 
 ## Eyes that look about and blink
@@ -318,7 +319,8 @@ place may not decide there. Before, P1 was followed there, and in some eyes the 
 **Why a wrong one still won after a blink (the review's unexplained rest).** With the guess gone, 2 of its 20 eyes still settled on the wrong spot as the lid opened. Three causes, all closed:
 the wrong spot came out from under the lid first, alone, was taken with the P4 that both share, and then kept its place when the true P1 appeared; the same in images marked as a blink, whose place was kept
 too; and P1's own side was taken for the wrong spot's P4, or a chance bump in the noise was (6.1 noises high in 1 image of thousands), which then settled it. **What cannot be told from the images alone** is a
-wrong spot that is the only one in view while the lid still hides P1: every image of it is an image of an eye with one P1. It lasts until P1 appears; then there is no signal. It did not come up in these runs
+wrong spot that is the only one in view while the lid still hides P1: every image of it is an image of an eye with one P1. It lasts until P1 appears, and with P4 hidden longer: the wrong
+spot was believed, so its place is then followed, until P4 tells or it is gone. It did not come up in these runs
 as a good sample over the limits, since the lid is mostly still a blink then.
 
 ## Two spots side by side at rest (I2)
@@ -348,11 +350,11 @@ P1 seen 20 times, then hidden, and a spot within 0.5 mm of its place (`dim`), P4
 | 100 | 0 | 571, **468** | **0** |
 | 140 | 0 | 703, **583** | **0** |
 | 200 | 0 | 704, **584** | **0** |
-| 400: some full pixels | 147, 142 | 704, 584 | 254, **206** |
+| 400: some full pixels, 1/18 of P1's height | 147, 142 | 704, 584 | 254, **206** |
 | 1500: full, as P1 is | 704, 584 | 704, 584 | 704, **584** |
 
 A spot without full pixels must now be at least half as bright as P1 was when it was last believed, or P4 must have dimmed with it, as when the lamp is turned down. **The full spots are the older case and are
-not fixed** (XY-123): holding them to P1's last brightness as well could shut out the true P1 for good after one image in which a brighter reflection was believed. P1 still dims by a tenth from image to image down to a peak of 131 DN, as above.
+not fixed** (XY-123; its other forms are in the last section): holding them to P1's last brightness as well could shut out the true P1 for good after one image in which a brighter reflection was believed. P1 still dims by a tenth from image to image down to a peak of 131 DN, as above.
 
 ## The time (I4)
 
@@ -374,3 +376,67 @@ not fixed** (XY-123): holding them to P1's last brightness as well could shut ou
 
 Half of the time beside many reflections went into finding the lid beside each: that is now done for sixteen rows at once, with the same result. A streak is fitted only near where P1 was, and in at most two spots of an
 image; with more there is no P1. The slowest of these pictures took up to 1.3 ms in earlier turns under more load. The ordinary longest is still half as long again as before the branch: an image that holds a streak.
+
+# The second review (2026-12-23)
+
+A second independent review, of 301afd6 ("then" below), found no second spot called P1 where two were seen, but one way to see too few, and cases older than the branch that the texts did not name.
+Simulated eyes only, 500 images a second, wrong as above.
+
+## A spot that was left out made a wrong one the only one (N1): fixed
+
+P1 in plain view and another spot like it in **one patch of full pixels**, and a third farther off. P1 must lie within 0.05 mm of its patch's middle; where it did not, the patch was left out, and the third spot was
+the only one left. Now such a patch counts as a spot, with its P4, and if it is the one chosen there is no P1; the same for a patch longer than round that is no streak, and one in which nothing could be fitted.
+On the reviewer's own pictures 236 of 240 fine samples were good and wrong, 41 of 88 before the branch, and **0 of 0 now**. In `tools/measure_two_spots.py --only three`, 20 turns of 60 images a row, good and (wrong):
+
+| The neighbor, the third; P4 | Followed before | 9ef9b48 | 705fa26 | Then | Now |
+|---|---|---|---|---|---|
+| 0.18, 0.4 mm; in view: fine | yes | 828 (506) | 822 (503) | **1172 (1172)** | 0 |
+| 0.18, 0.8 mm; in view: coarse | yes | 813 (492) | 809 (489) | **1132 (1132)** | 0 |
+| 0.18, 0.4 mm; hidden: coarse | yes | 826 (504) | 820 (501) | **1180 (1180)** | 0 |
+| 0.18, 0.8 mm; hidden: coarse | yes | 812 (491) | 808 (488) | **1139 (1139)** | 0 |
+| 0.18, 0.4 mm; in view: fine | no | 420 (420) | 525 (512) | **1197 (1197)** | 0 |
+| 0.18, 0.8 mm; hidden: coarse | no | 420 (420) | 520 (507) | **1200 (1200)** | 0 |
+| 0.25, 0.8 mm; hidden: coarse | yes | 237 (0) | 308 (0) | 327 (**167**) | 160 (0) |
+
+**More than eight patches** of full pixels: the ninth and later were not looked at, and with seven glints on the lid, one below, and P1 the ninth, the one below was good and 14 degrees off, in 9ef9b48 too. Now there is no P1.
+
+**Nothing is lost:** every count is the same as then in 148 eyes that look about and blink for 2.4 s (177 600 images: a second spot from the start or later, or none, P4 always, at times or never there, 44 of the eyes with tears, lashes and a
+glint on the lid), in the reviewer's 18 kinds of eye (one reflection, 9600 images each), and in the cases `first`, `start`, `blink`, `still`, `near`, `dim` and `saccades` of the tool. Counting a spot on a lid as well was tried and left out: it cost 0.3% of the coarse samples in
+the eyes with a glint on the lid (XY-123).
+
+## What is still called good and wrong (N2; XY-123, XY-131, XY-132)
+
+The reviewer's counts. **All but the last row are older than the branch**, though the third is more frequent now. One cause: P1 is not among the spots, and the only one there is not doubted.
+
+| Case | Wrong coarse samples: 9ef9b48 | Now | Of |
+|---|---|---|---|
+| P1 hidden, another spot of 1500 DN 0.1 to 0.5 mm from its place, P4 in view | 584 | 584 | 600 |
+| the same at 0.7 and 1.0 mm: 7.9 and 11.2 degrees off | 216 | 216 | 240 |
+| P1 hidden, a spot of 400 DN, 1/18 of P1's height, 0.1 to 0.5 mm, P4 in view | 130 | **220** | 600 |
+| P1 in view but too dim for full pixels (180 DN), a full spot 0.3 to 0.8 mm away | 2160 | 2130 | 2160 |
+| P1 in view 0.05 to 0.15 mm from the lower lid, a full spot 0.4 or 0.8 mm above it | 1800 | 1800 | 1800 |
+| P1 hidden for 60 ms and a spot 0.8 mm away seen alone, then both, P4 hidden: after P1 is back | 400 | 400 | 400 |
+| P1 dim (200 DN), then hidden, a spot of 120 DN within 0.45 mm, P4 in view | 0 | **379** | 1080 |
+
+And with P1 hardly brighter than P4, which a lamp should not make, the two change places: at a peak of 200 DN 135 of 9600 fine samples are wrong, at 120 DN 536, where 9ef9b48 gave no signal (XY-131).
+
+None of the cases in the table came up in the reviewer's 124 800 images of eyes that look about with a second spot. **What could tell a full spot from P1** (the reviewer's measurements): with P4 in view, P4 lies off its model's place by 0.62 of the
+distance, 0.058 mm at 0.1 mm and 0.305 at 0.5, and in 13 963 images of ordinary eyes never by more than 0.012; with P4 hidden, P1's step less half the pupil's, never more than 0.003 mm from image to image in ordinary eyes.
+Nothing tells if P4 is hidden and P1 was not seen for a while, or the wrong spot came first. The simulated lens trembles by 1.5 um only; how far a real one swings after a saccade is not known, so it waits for an animal's video.
+
+## A dim P1 that is refused until a restart (XY-124): not fixed, and said on the console
+
+No signal comes back after: a dim P1 (180 DN) once a full spot was believed for as few as 5 images, P4 in view or not; or P1 from 600 to 230 DN at once, P4 never seen. **Two rules were tried, and each added wrong samples where there were none**, so neither is in:
+
+| Rule | What it brings back | What it calls good and wrong |
+|---|---|---|
+| A dim spot also passes if it is half as bright as the last P1 that P4 confirmed, and P4 is as it was then | one of the three cases (1598 of 1600) | 1398 and 1396 of 1400 coarse, in two sequences: P1 hidden after a brighter one was believed, a dim glint near |
+| P1's brightness is forgotten after 1 s without a believed P1 | all three, after that second | 796 of 1800 with P1 hidden and a dim glint near its place; 396 of 1400 in each of the two sequences above |
+
+The console now says when a spot is refused only for its brightness (`p1_too_dim`), in a tenth of the images or more, and what to press. It cannot say it while P4 is hidden as well.
+**A restart is not safe by itself:** with P1 hidden, the tracker then knows no brightness and takes a dim glint with a P4. The console says to look first.
+
+## What the tests did not notice (N3)
+
+Now they do, in C++ and in Python where both have it, each shown by breaking the code by hand: P1's place kept over a missed image, or over any gap; the live tracker always saying that P1 was believed; P1's brightness taken from an image that
+was not believed, or forgotten when an image has no eye; P4's from any P4; the distances 0.25 mm, 0.12 mm and half of the next; reading again from patches never told that P1 was believed. Still not noticed: XY-133.

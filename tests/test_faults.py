@@ -363,7 +363,7 @@ def p1_is_held_too_dim(folder: Path) -> None:
     """P1 dims to a small part at once while P4 does not. No signal, for good (XY-124): the console says why, and `restart` ends it."""
     with Hand(folder) as hand, Console(folder, "--lost-over", "1", run=BY_HAND, rate_hz=1000, clock="stepped", **hand.sources) as console:
         hand.connect()
-        console.opened("held")
+        console.opened("too-dim")
 
         def warned():
             hand.to(hand.at + 20)
