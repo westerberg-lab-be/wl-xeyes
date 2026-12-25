@@ -7,8 +7,8 @@ part as built first. Provisional until the first board answers.
 - **Both sides are built from this file alone:** the box in Rust (`firmware/`), the tracker in C++. The reference is `wl_xgaze/eyebox.py`,
   written from this file and never from either.
 - **Examples:** `tests/golden/box-v1/`. `cases.json` has whole frames with what they say, `bad.json` frames that must be refused and the
-  name of the fault, `records.json` one pulse's 32 bits, `stream.json` runs of bytes with what a reader finds in them, and `traces.json` requests, times and restarts with
-  what the box answers and shows. `tools/make_golden_box.py` writes them; `--check` compares.
+  name of the fault, `records.json` one pulse's 32 bits, `stream.json` runs of bytes with what a reader finds in them, `traces.json` requests, times and restarts with
+  what the box answers, shows and puts out, and `restarts.json` the tracker's count of the box's restarts. `tools/make_golden_box.py` writes them; `--check` compares.
 - **The tables are read by `tests/test_eyebox.py`.** A table and the reference cannot disagree.
 - From the approved design, [its changes of 2026-12-24](../superpowers/specs/2026-12-24-eye-box-basler-changes.md), and
   [the plan](../superpowers/plans/2026-12-25-eye-box.md) with the PI's answers of 2026-12-25 ("Call N" is the plan's).
@@ -63,7 +63,7 @@ program that opens the line throws away what is unsent and unread, and sends one
 | 5 | `unknown_kind` | a kind the box does not know |
 | 6 | `not_confirmed` | no confirmation in force that allows it |
 | 7 | `another_session` | the session named is not the one that is open, or none is |
-| 8 | `not_kept` | the box could not write its note (part 6): nothing is lit |
+| 8 | `not_kept` | the box could not write its note, or cannot count its starts (part 6): nothing is lit |
 
 **The requests.** `u8` to `u64` are unsigned, `i32` signed, one after the other without padding:
 
@@ -77,7 +77,7 @@ program that opens the line throws away what is unsent and unread, and sends one
 | 0x11 | `dark` | none | 8 |
 | 0x12 | `lamp` | `mv` u16 | 1, 2, 6, 8 |
 | 0x13 | `session_open` | `session` u64, `head` u8, `confirm` u64, `lamp_mv` u16, `lamps` u8, `flash_delay_us` u16, `flash_us` u16 | 1, 2, 6, 8 |
-| 0x14 | `session_resume` | `session` u64, `head` u8, `confirm` u64, `lamp_mv` u16, `lamps` u8, `flash_delay_us` u16, `flash_us` u16 | 2, 6, 7 |
+| 0x14 | `session_resume` | `session` u64, `head` u8, `confirm` u64, `lamp_mv` u16, `lamps` u8, `flash_delay_us` u16, `flash_us` u16 | 2, 6, 7, 8 |
 | 0x15 | `session_confirm` | `session` u64, `head` u8, `confirm` u64 | 2, 6, 7, 8 |
 | 0x16 | `session_close` | `session` u64 | 7, 8 |
 | 0x17 | `lamp_alive` | `confirm` u64 | 6 |
@@ -121,15 +121,15 @@ and after what is never refused. So `relay` with `on` 2 is 1 in a session and 2 
 
 ## 4. The report
 
-72 bytes. "Taken at one instant": all of it is as the box stands when it answers.
+74 bytes. "Taken at one instant": all of it is as the box stands when it answers.
 
 | Offset | Type | Field | Meaning |
 |---|---|---|---|
 | 0 | u8 | `fw_major` | the firmware's version, three numbers. **255.255.255 is the bench image: a tracker opens nothing and lights nothing with it** |
 | 1 | u8 | `fw_minor` | |
 | 2 | u8 | `fw_patch` | |
-| 3 | u32 | `boot_count` | raised by one at each start and kept without power: a higher one is a restart, silence is not |
-| 7 | u8 | `reset_cause` | 0 unknown, 1 power on, 2 watchdog, 3 held break, 4 firmware loaded, 5 brown-out |
+| 3 | u32 | `boot_count` | the count of the box's starts, kept without power, and the upper 32 bits of every confirmation made for this start (part 6). A higher one is a restart, silence is not. **0: the box cannot count its starts, and lights nothing: a tracker opens nothing with it** |
+| 7 | u8 | `reset_cause` | 0 unknown, 1 power on, 2 watchdog, 3 held break, 4 firmware loaded, 5 brown-out. **Only 2 is bridged** (part 6) |
 | 8 | u32 | `uptime_ms` | since the start; wraps after 49.7 days. **The box's own 60 s and 30 minutes run on a clock that does not wrap** (64 bits), and so does the tracker's |
 | 12 | u16 | `train_hz` | 0 stopped |
 | 14 | u8 | `body_every` | as last set; 0 before the first train |
@@ -155,8 +155,8 @@ and after what is never refused. So `relay` with `on` 2 is 1 in a session and 2 
 | 64 | u8 | `lamps` | the behavior lamps as they are now: 0 dark, 1 flash, 2 steady |
 | 65 | u8 | `relay` | 1 closed |
 | 66 | u16 | `barcode_age_ms` | since the barcode line last changed; 65535 that or more, or not since the start |
-| 68 | u16 | `faults` | bits, below |
-| 70 | u16 | `bad_frames` | since the start; stops at 65535 |
+| 68 | u32 | `faults` | bits, below |
+| 72 | u16 | `bad_frames` | since the start; stops at 65535 |
 
 **The report shows no confirmation, in any form.** A value that is not in its list, a `head` above 3 say, is never taken for the one that was expected.
 Pulse numbers and the eyes' totals wrap at 2^32: compare differences.
@@ -172,7 +172,12 @@ Pulse numbers and the eyes' totals wrap at 2^32: compare differences.
 | 12 | the plate was lost in this session; until it closes |
 | 13 | no barcode for 2 s |
 | 14 | the eye lamp's level read back is not the level set. **It only warns: the lamp stays as it is (the PI, 2026-12-25)** |
-| 15 | the box's note is not in order (part 6): the last one could not be written, or the one found at the start could not be read, until one is written; or there is room for fewer than 64 more, until the box starts again **[ours]** |
+| 15 | **the box's note is not in order** (part 6): the last one could not be written, or what was found at the start could not be read. Until one is written |
+| 16 | **the box needs a restart soon:** there is room for fewer than 64 more notes **[ours]**. Nothing is wrong yet |
+| 17 to 31 | written 0, ignored when read |
+
+Bit 15 and a `boot_count` of 0 mean that nothing can be lit, or could not a moment ago: the box is looked at. With bit 16 alone all goes on, and **the box is restarted between two sessions, after the `session_close` was answered**: with
+a session open it makes no room, since nothing is erased then.
 
 ## 5. The record of every pulse
 
@@ -222,8 +227,8 @@ Of an eye that is off, a record says: not sent, 0, 2047. **The barcode here is t
 
 ## 6. Confirmations
 
-**A confirmation** is a random number of 64 bits, never 0, made by the tracker at the moment a person confirms something, for that alone. The box lights nothing without
-one in force, and remembers of which kind it is:
+**A confirmation** is a number of 64 bits, never 0, made by the tracker at the moment a person confirms something, for that alone. **Its upper 32 bits are the box's `boot_count`** from the newest
+report, its lower 32 are random. The box lights nothing without one in force, and remembers of which kind it is:
 
 | Kind | Made when a person | Sent in | Allows |
 |---|---|---|---|
@@ -237,6 +242,10 @@ One kind is never taken for another, before it has ended or after. "Free" exists
 **In `session_open` "free" says "no eye lamp in this session", and not where the head is.** So a session without eye tracking (`without_eyes`, Call 40) is opened with
 `head` 1 and `lamp_mv` 0, whatever the person said of the head. The box needs no field and no state for it; the tracker alone knows the rest.
 
+**A new number is taken only if it was made for this start of the box.** With other upper bits, from an earlier start or for one to come, it is refused with 6, whatever else is known of it. Only the one that
+waits after a restart (below) may be older, and only a `session_resume` brings it back. So a number from before a restart never lights anything, also when the note that knew its end is lost. If the box restarts
+between the report and the request, the request is refused, and a person confirms again.
+
 **What ends a confirmation.** Everything here makes both lamps dark at the same moment, and the box never takes that number again:
 1. `dark`.
 2. `session_close`, but for one that names another session than the open one.
@@ -248,11 +257,12 @@ One kind is never taken for another, before it has ended or after. "Free" exists
 8. A refused `head_fixed`, `no_animal` or `session_confirm`, unless the refusal is 1 **[dark]**.
 9. `load_begin`, unless a session is open.
 10. `lamp` 0 in a session, if the confirmation gives an eye lamp level above 0; and `behavior_lamps` 0 in one, if it gives a mode **[dark]**. In a session both are then the same as `dark`.
-11. A restart of the box, for a setup and for "no animal". **For a session it does not end it: the box keeps a note, and it waits** (below).
-12. A note that cannot be written, for the confirmation that it was to hold.
+11. A restart of the box, for a setup and for "no animal"; **and for a session too, unless the box's own program restarted without a loss of power.** Then it waits (below).
+12. A note that cannot be written, for the confirmation that it was to hold, and for one that a resume was to bring back.
 
 **A refusal also ends the confirmation that the request carried**, so that the same request sent again is refused too: said of `session_open` by Call 4, and of the
-other four here **[dark]**. **Refusal 1 leaves the open session as it is**, and its confirmation if that is the one carried; any other that it carried is ended all the same.
+other four here **[dark]**. **Refusal 1 leaves the open session as it is**, and its confirmation if that is the one carried; any other that it carried is ended all the same, in the box's memory. **A request
+refused with 1 neither writes nor wipes a note**, since a lamp may be lit beside it: the next note has that number, and after a restart it is of an earlier start.
 
 The box keeps the last 64 that ended, also over a restart: first the one that was in force, then the one carried; one that is there already keeps its place, and 0 is never one.
 
@@ -261,39 +271,78 @@ counts, and no refused `lamp_alive`; the same `session_resume` again does not ei
 
 ### The note that outlives a restart
 
-**"Back on by itself, with memory" (the PI, 2026-12-25).** The box keeps one note in its flash, and after a restart lights only what that note still allows. So a tracker or a
-restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that. Three things are left, each only together with such a tracker: a cut of the power before
-the first byte of a note, when nothing was answered; a note that was lost or damaged, with which the numbers that ended are lost; and a flash that takes neither a note nor zeros.
+**"Back on by itself, with memory" (the PI, 2026-12-25), and "only after a restart" of the box's own program, not after a loss of power (the PI, the same day).** The box keeps one note in its flash, and after a restart lights only what that note still allows. So a tracker or a
+restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that. What is left is listed [at the end of this part](#what-is-left).
 
-**What is in it:** its version; the open session as it was opened (every number of `session_open`); the confirmation in force in that session and its kind, "fixed" or "free", which with the
+**What is in it:** its version; the `boot_count` of the start that wrote it; the open session as it was opened (every number of `session_open`); the confirmation in force in that session and its kind, "fixed" or "free", which with the
 session's own numbers gives the level, the mode and the flash; and the last 64 confirmations that ended. **A setup's and "no animal"'s confirmation is written among those that ended as soon as it is
 given [dark]**: a restart ends it, and it must not be taken again after one. How it lies in the flash is the firmware's own matter and never on the wire.
 
-**When it is written:** at a change of any of that, and only then. Never for `lamp_alive`, a report, a level in a setup, or a resume that is taken, since these change nothing in it.
+**When it is written:** at a change of any of that, **and before a resume lights**: that note says what the old one said, but for the `boot_count`, so the box has proved that it can still write. Never for `lamp_alive`, a report, a
+level in a setup, a resume that finds all lit already, or a request refused with 1.
 
-**The order is always the same: the outputs go dark, then the note is written and read back, then a lamp may light, then the answer goes out.** So an answer 0 means that the note says so too.
+**The order is always the same: the outputs go dark, then the note is written and read back, then a lamp may light, then the answer goes out.** So an answer 0 means that the note says so too. **No note is written or wiped while a
+lamp is lit**, and one that fails therefore leaves all dark.
+
+**The count of the starts** has a place of its own in the flash, not in a note. It is raised first of all at each start, before any answer, and read back.
+- **It never says a number that it said before.** A count that was begun is used up, whole or not: after a cut half way the next start says one more.
+- **If the box cannot read it, or cannot raise it, or it is 4294967295 already, `boot_count` is 0** for as long as that start lasts. The box never begins again at 1 by itself and never takes a number from elsewhere.
+  With 0 it takes no confirmation: what would light is answered **8**, all is dark for reason 9, and the one that waits ends when it is asked for. What puts out is done as ever.
+- **The first count is written on the bench**, together with the first firmware, and after a repair again: the seconds since 1970 at that moment **[ours]**. So it is above every count the board ever had, without anybody knowing that one: a
+  box does not start once a second. The bench image has no part in it, and no request changes it.
 
 **After a restart** all is dark, and the box reads its note:
 - **The session is still open**, with `head` 0 and reason 1. What a session forbids stays forbidden: `relay`, `move`, `load_begin`, a setup.
-- **The confirmation that was in force is not in force. It waits**, for 60 s from the start of the box, for one thing only: a `session_resume` that matches the note in **every** number. That brings back what it
+- **The confirmation that was in force is not in force. If the restart is bridged (the table below), it waits**, for 60 s from the start of the box, for one thing only: a `session_resume` that matches the note in **every** number. That brings back what it
   gave, the eye lamp only if it is "fixed". A resume never brings a number that the box does not hold.
+- **After any other restart it has ended**, with reason 1, for the behavior lamps too, and the box writes that into its note before it answers anything. So a restart that follows cannot bridge the power cut before it.
+  The session stays open, and a person's `session_confirm` lights it.
 - **A person's new confirmation goes by `session_confirm`**, here as everywhere, and ends the one that waits.
 - All that ends a confirmation in force ends one that waits, and with the same reasons. `session_confirm` with the number that waits is refused with 6 and ends it **[dark]**: only a resume brings it back.
 - A second restart changes nothing: it waits again, for 60 s from that start. **The box cannot know how long it was away.** The limit over the whole outage is the tracker's (part 8, point 5).
 
+| `reset_cause` | Means | What the RP2350 says of it (`POWMAN` `CHIP_RESET`) | Bridged |
+|---|---|---|---|
+| 0 | the box cannot tell: no flag, more than one, one that is not named here, or 2 without its marker | none, or `HAD_GLITCH_DETECT`, `HAD_SWCORE_PD`, the debugger's three, and so on | no |
+| 1 | the power came on | `HAD_POR` | no |
+| 2 | the watchdog ended a program that hung or crashed; the power was there throughout | one `HAD_WATCHDOG_RESET_...` flag alone, `WATCHDOG` `REASON` says `TIMER`, **and the marker is there** | yes |
+| 3 | the PC held its break, or RUN was low for another reason | `HAD_RUN_LOW` | no |
+| 4 | new firmware was loaded, and it restarted the box itself | as 2, but `REASON` says `FORCE`. It cannot happen in a session | no |
+| 5 | brown-out | `HAD_BOR` | no |
+
+- **Why 3 is not bridged:** the chip says only that RUN was low, and RUN may be held low to make the first start longer, so a loss of power can look the same. **Any doubt about the cause counts as a loss of power** (the PI, 2026-12-25).
+- **The marker** is the `boot_count` in one of `POWMAN`'s scratch registers, written once the start's own note is. A power-on, a brown-out and RUN clear those registers and a watchdog's reset does not, so it is a second witness, and a start
+  that hung before its note is not bridged either **[ours]**.
+- Read 2026-12-25 in the RP2350 data sheet, release 9, build 19/11/2026: the flags in §6.4 (pp. 426 to 428), what each reset clears in §7.3.1 to §7.3.3 (Table 560, pp. 451 to 453), `REASON` in §12.9. **What this chip really reports for each cause on this
+  board is UNVERIFIED until Task 30 has shown it.**
+
 **Any doubt is dark.** If the newest note is damaged, half written or of another version, the box does not go back to the one before it: it has no session, no confirmation that waits, and no number that ended,
-and says so with `faults` bit 15. So it is with no note at all, but without the bit. A session that was open can then only be closed and opened again. What it cannot tell in this one case is whether
-a number has ended.
+and says so with `faults` bit 15. So it is with no note at all, but without the bit. A session that was open can then only be closed and opened again. No number
+of an earlier start is taken then either. **Zeros are such a doubt too:** something was there.
 
 **If a note cannot be written**, or does not read back as it was written, the box makes the notes that are there unreadable; flash can always be written over with zeros, without an erase.
 Nothing is lit, and what was asked fails:
-- `head_fixed`, `no_animal`, `session_open` and `session_confirm` are answered **8**, all is dark for reason 9, and the number has ended. After `session_open` no session is open.
+- `head_fixed`, `no_animal`, `session_open`, `session_confirm` **and a `session_resume` that was to light** are answered **8**, all is dark for reason 9, and the number has ended. After `session_open` no session is open; after the
+  last two it still is.
 - **`dark`, `session_close`, and `lamp` 0 and `behavior_lamps` 0 that end a confirmation, put out all the same.** They are answered 0 if the notes there are unreadable now, for then a restart lights nothing. If that failed too they
   are answered **8 [dark]**: dark now, but a restart might still find the old note. The next one tries again.
-- Any other refusal keeps its own status.
+- Any other refusal but 1 keeps its own status, and is dark. 1 needs no note.
+- The start's own note, after a restart that is not bridged: the notes are made unreadable, and all stays dark. Then no session is open after the next start.
 
-**A cut of the power at any moment** leaves the old note, whole, if nothing of the new one was written; a note in doubt; or the new note. Never a mixture. In the first case what was asked was
-never answered, as if it had not arrived, and whoever asked asks again.
+**A cut of the power at any moment** leaves the old note, whole, if nothing of the new one was written; a note in doubt; or the new note. Never a mixture. What was asked was never answered. **After the cut nothing waits, whichever of the three it is**, and the number that the request carried is of an
+earlier start: a person confirms again.
+
+### What is left
+
+The note, the count of the starts and the two answers of the PI leave these cases, each **only together with a tracker or a restarter that forgets wrongly** (part 8 forbids each of them):
+
+| Case | Is it still open |
+|---|---|
+| A "free" that the box never answered: the link was dead, or the box hung before it had written the note | **Yes.** If the box is then restarted by its watchdog, the old confirmation waits for 60 s. A cut of the power is no longer such a case |
+| A flash that takes neither a note nor zeros while a lamp is put out, and works again after the next restart | **Yes, if that restart is a watchdog's.** The `dark` was answered 8, so the tracker goes on asking and staff are told |
+| A long time without power, and a tracker whose clock is wrong | No: a loss of power is never bridged. For a box that was held in a hang, the watchdog ends that within its own time |
+| The note lost, cut half way, or wiped with the flash full, and an old number sent again | No: a number of an earlier start is not taken |
+| A flash that stays dead | No: a resume needs a note, and a start needs its count |
 
 ## 7. The head's state, and what each lamp does
 
@@ -312,9 +361,9 @@ the 60 s if both did at once.
 | FREE: free, in a session opened as free | 1 | open | dark | the session's mode, if released |
 | LOST: unknown, in a session that was opened as fixed | 0 | open | dark | dark |
 | LOST-FREE: unknown, in a session opened as free | 0 | open | dark | dark |
-| KEPT-FIXED: restarted out of FIXED, its confirmation waits | 0 | open | dark | dark |
-| KEPT-FREED: restarted out of FREED, its confirmation waits | 0 | open | dark | dark |
-| KEPT-FREE: restarted out of FREE, its confirmation waits | 0 | open | dark | dark |
+| KEPT-FIXED: restarted out of FIXED without a loss of power, its confirmation waits | 0 | open | dark | dark |
+| KEPT-FREED: the same out of FREED, its confirmation waits | 0 | open | dark | dark |
+| KEPT-FREE: the same out of FREE, its confirmation waits | 0 | open | dark | dark |
 
 A box that has never had a note is in NONE.
 
@@ -324,16 +373,18 @@ A box that has never had a note is in NONE.
 - **The flash** follows the face trigger, so it needs the train running, also in EMPTY. Steady does not.
 
 **Every request and every event in every state.** A cell has the answer and the state after it. **`=`: nothing changes** in what the report says of the head and the lamps, what waits still waits, and the
-60 s and the 30 minutes run on. A cell with a state name goes dark first, also when it names the state it is in. "–" is an event without an answer. "New" is a confirmation never
-seen; "the last" is the one given last, which is in force in SETUP, EMPTY, FIXED, FREED and FREE, waits in the three KEPT states, and has ended in the others.
+60 s and the 30 minutes run on. A cell with a state name goes dark first, also when it names the state it is in. "–" is an event without an answer, "own" the answer that parts 2 to 4 give the request. "New" is a confirmation never
+seen, made for this start of the box; "of another start" is one never seen that was not; "the last" is the one given last, which is in force in SETUP, EMPTY, FIXED, FREED and FREE, waits in the three KEPT states, and has ended in the others.
 "Its session" is the open one, else the one that was open last. FIXED and FREE are here as `session_open` made them. The behavior lamps are released, and the notes can be written.
 
 | Event | NONE | SETUP | EMPTY | FIXED | FREED | FREE | LOST | LOST-FREE | KEPT-FIXED | KEPT-FREED | KEPT-FREE |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `head_fixed`, new | 0 SETUP | 0 SETUP | 0 SETUP | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
+| `head_fixed`, of another start | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `head_fixed`, the last | 6 = | 0 = | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `head_fixed`, 0 | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `no_animal`, new | 0 EMPTY | 0 EMPTY | 0 EMPTY | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
+| `no_animal`, of another start | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `no_animal`, the last | 6 = | 6 NONE | 0 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `no_animal`, 0 | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `lamp`, another level above 0 | 6 = | 0 that level | 0 that level | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
@@ -344,6 +395,7 @@ seen; "the last" is the one given last, which is in force in SETUP, EMPTY, FIXED
 | `behavior_lamps`, out of range | 2 = | 2 = | 2 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `session_open`, fixed, new | 0 FIXED | 0 FIXED | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `session_open`, free, new | 0 FREE | 0 FREE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
+| `session_open`, fixed, of another start | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `session_open`, another session with the last | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `session_open`, confirmation 0 | 6 = | 6 NONE | 6 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | `session_open`, out of range | 2 = | 2 NONE | 2 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
@@ -357,6 +409,7 @@ seen; "the last" is the one given last, which is in force in SETUP, EMPTY, FIXED
 | `session_resume`, out of range | 2 = | 2 NONE | 2 NONE | 2 LOST | 2 LOST | 2 LOST-FREE | 2 = | 2 = | 2 LOST | 2 LOST | 2 LOST-FREE |
 | `session_confirm`, its session, fixed, new | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 0 FIXED | 6 = | 0 FIXED | 0 FIXED | 6 LOST-FREE |
 | `session_confirm`, its session, free, new | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 0 FREED | 0 FREE | 0 FREED | 0 FREED | 0 FREE |
+| `session_confirm`, its session, free, of another start | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 6 = | 6 = | 6 LOST | 6 LOST | 6 LOST-FREE |
 | `session_confirm`, its session, the last | 7 = | 7 NONE | 7 NONE | 0 = | 0 = | 0 = | 6 = | 6 = | 6 LOST | 6 LOST | 6 LOST-FREE |
 | `session_confirm`, its session, the last with the other head | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 6 = | 6 = | 6 LOST | 6 LOST | 6 LOST-FREE |
 | `session_confirm`, its session, confirmation 0 | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 6 = | 6 = | 6 LOST | 6 LOST | 6 LOST-FREE |
@@ -371,9 +424,10 @@ seen; "the last" is the one given last, which is in force in SETUP, EMPTY, FIXED
 | `load_begin` | 0 = | 0 NONE | 0 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
 | 60 s without `lamp_alive`; for what waits, 60 s since the start | – = | – NONE | – NONE | – LOST | – LOST | – LOST-FREE | – = | – = | – LOST | – LOST | – LOST-FREE |
 | 30 minutes since the confirmation | – = | – NONE | – NONE | – = | – = | – = | – = | – = | – = | – = | – = |
-| the box restarts | – NONE | – NONE | – NONE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE | – LOST | – LOST-FREE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE |
+| the box restarts without a loss of power, and can tell | – NONE | – NONE | – NONE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE | – LOST | – LOST-FREE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE |
+| the box restarts after a loss of power, or for a cause that is not bridged | – NONE | – NONE | – NONE | – LOST | – LOST | – LOST-FREE | – LOST | – LOST-FREE | – LOST | – LOST | – LOST-FREE |
 | the box restarts, its note in doubt or missing | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE | – NONE |
-| any other request | – = | – = | – = | – = | – = | – = | – = | – = | – = | – = | – = |
+| any other request | own = | own = | own = | own = | own = | own = | own = | own = | own = | own = | own = |
 
 Read with it:
 - **`lamp` 0 and `behavior_lamps` 0 put out in any state and are never refused for it [dark]:** Call 4 refuses them with 1 in a session, Call 22 lets anything put a lamp out. In a session, one that puts out
@@ -396,7 +450,7 @@ Read with it:
 | Number | Means |
 |---|---|
 | 0 | nothing holds it dark: it is lit, or may be lit and nobody has asked for a level or a mode |
-| 1 | the box has started |
+| 1 | the box has started; in a session after a loss of power, until a person confirms |
 | 2 | the session was closed |
 | 3 | 60 s of silence, or 60 s after a restart without a resume |
 | 4 | the 30 minutes are over |
@@ -404,7 +458,7 @@ Read with it:
 | 6 | another session was named |
 | 7 | the head is free |
 | 8 | the behavior lamps' light has not been released |
-| 9 | the box could not write its note |
+| 9 | the box could not write its note, or cannot count its starts |
 
 It is written at these moments and stays until the next one. "Ends" is said of one that waits as well:
 
@@ -416,7 +470,7 @@ It is written at these moments and stays until the next one. "Ends" is said of o
 | a confirmation ends by its 30 minutes | 4 | 4 |
 | a confirmation ends by `dark`, `lamp` 0, `behavior_lamps` 0, a change of state, a refusal but 7, or `load_begin` | 5 | 5 |
 | a confirmation ends by a refusal 7 | 6 | 6 |
-| a note could not be written for a new confirmation | 9 | 9 |
+| a note could not be written for a confirmation that was to light, or the starts cannot be counted | 9 | 9 |
 | SETUP begins | 0 | stays |
 | EMPTY begins | 0 | 0 |
 | FIXED begins | 0 | 0, or 8 |
@@ -433,37 +487,52 @@ longer than the longest released, is opened all the same, with these lamps dark.
 ## 8. What the tracker keeps to
 
 The box cannot see any of this, and a lamp could stay lit without it. (Calls 21 to 23, 33, 34, 41; the plan's Tasks 14 to 16.) **"The copy" is the one that `xgaze-run`, the restarter, keeps for the next
-tracker:** the session, the confirmation with its kind, the numbers it was opened with, and when the last `lamp_alive` that was answered 0 was sent (point 5).
+tracker:** the session, the confirmation with its kind, the numbers it was opened with, when the last `lamp_alive` that was answered 0 was sent, and the restarts of the box since a person confirmed (point 5).
+**Every time in this part is taken on one clock: one that runs while the PC sleeps and never goes back or wraps** (`CLOCK_BOOTTIME` on Linux). What is under 5 s or 60 s old is counted from when it was **sent**, or for a sign from when it was given.
 
 1. **`lamp_alive` goes out once a second**, only while the tracker itself holds the confirmation, its console's thread gave a sign under 5 s ago, and so did `xgaze-run`. No sign is an old
    sign. It stops too when a close that `xgaze-run` marked as on its way has waited for over 5 s.
 2. **A confirmation is forgotten first, and what ends it is sent then. "Forgotten" means in every place: the tracker's own memory and the copy.** So it is before a `session_close`, a `dark` or a "free"; when an `open`
    fails or is refused by anybody; when a `lamp_alive` is refused, or a report asked for after it was given shows another state or another session, both but for point 5; after 60 s without a `lamp_alive` answered 0.
-   **`xgaze-box dark` and `xgaze-box close`, run by hand, erase the copy too, before they send.**
+   **`xgaze-box dark` and `xgaze-box close`, run by hand, forget it too, before they send:** `dark` erases the confirmation in the copy and leaves the session there, which stays open and for which a person confirms again; `close` erases both.
 3. **`session_close` and `dark` are sent again every 100 ms until they are answered 0**, or 7 for a close. Until then **nothing that lights is sent**, and the console says: "The lamps may still be on." On an 8 they are sent once a second, and
-   the console says instead that the box cannot keep its note and must be left without power or be repaired before anybody is in the booth. **The mark that an end is on its way is made with the forgetting, is kept beside the copy, and outlives
+   the console says instead: **"The eye box cannot store that the lamps are off. Take the animal out as usual, then switch off the lamps' power at the box."** The lamps are dark then, and the power is what keeps them so if the box restarts **[dark]**. **The mark that an end is on its way is made with the forgetting, is kept beside the copy, and outlives
    the tracker: only the box's answer takes it away.** A new tracker that finds it sends that `session_close` or `dark` before anything else but a report, and takes no confirmation from the copy.
-4. **`head_fixed`, `no_animal`, `lamp`, `behavior_lamps`, `session_open` and `session_confirm` are tried three times, 50 ms each**, after a restart of the box as well. Without an answer they have failed: the confirmation is dropped, and
+4. **A confirmation is made after a report**, with that report's `boot_count` in its upper 32 bits (part 6); with 0 there none is made, and what a person asked for fails as in point 13. **`head_fixed`, `no_animal`, `lamp`, `behavior_lamps`, `session_open` and `session_confirm` are tried three times, 50 ms each**, always with the same number, after a restart of the box as well: it is refused then (6), since it was made for another start. Without an answer they have failed: the confirmation is dropped, and
    `session_close` (after an open) or `dark` is sent until it is answered. A person confirms again.
-5. **A box that restarted** reports a higher `boot_count`. A refused `lamp_alive` may be the first sign of it, so it is judged only after a report that was asked for afterwards:
+5. **A box that restarted** reports another `boot_count`: a higher one, or 0. A refused `lamp_alive` may be the first sign of it, so it is judged only after a report that was asked for afterwards:
    - **a session's confirmation is then not forgotten but set aside**, no `lamp_alive` goes out, and `session_resume` is sent with that very number and the session's own;
+   - **that only if `reset_cause` is 2 and it is not the third restart within 10 minutes;** in any other case the confirmation is forgotten, `dark` is sent, and a person confirms again (below);
    - a setup's or "no animal"'s is forgotten;
    - with the same `boot_count` it is point 2, and dark.
    **`session_resume` is the tracker's to hold back.** It gives the box a fresh 60 s, so the first one and every repeat go out only while both signs of point 1 are under 5 s old and no end is on
    its way; without a sign the confirmation is forgotten. It is repeated until it is answered, or until 60 s have gone by **since the last `lamp_alive` that was answered 0 was sent**, on a clock that runs while the PC sleeps and never wraps. Before the first of
    these it is the request that brought the confirmation into force, or a resume, that counts. The box cannot time
    its own outage, so this is the only limit over it. A refusal forgets the confirmation, and `dark` follows.
-6. **A person's new number always goes by `session_confirm`**, whether the box restarted or not, and never by a resume. If the report names no session although the tracker has one, the box's note was lost: the session is closed and opened again.
+   - **After a loss of power nothing comes back by itself (the PI, 2026-12-25).** The box refuses the resume anyway; the tracker does not send it. The console says: **"The eye box lost its power, or restarted for a reason it cannot tell. The lamps
+     stay dark until a person looks and confirms the head again."**
+   - **Two restarts within any 10 minutes are bridged, the third is not (the PI, 2026-12-25).** The tracker keeps the time at which it learned of each restart since a person confirmed; one that nobody saw is found by the `boot_count`, whose
+     difference to the confirmation's own upper 32 bits is how often the box has started since, and is counted as of now. Exactly 10 minutes is still within. **A person's confirmation begins the count anew.** The times are in the copy, written before a
+     resume is sent; **a tracker that does not find them there, or finds times from the future, does not bridge.** `wl_xgaze.eyebox.Restarts` is the reference and `restarts.json` has its cases. The console says: **"The eye box restarts again and again.
+     The lamps stay dark until a person looks and confirms the head again. Have the box looked at."** That stays until the session is closed, also when the head has been confirmed.
+   - The box has no clock that outlives its restart, so it does not count the 10 minutes. The number that waits tells it how often it has started since a person confirmed, but no limit is drawn from that alone.
+6. **A person's new number always goes by `session_confirm`**, whether the box restarted or not, and never by a resume. A `head_fixed` or `no_animal` that is refused with 1 while the tracker holds no session means that one from before is still open, after a night say: the console says "A session from before is still open", and point 9's close
+   goes out first. If the report names no session although the tracker has one, the box's note was lost: the session is closed and opened again.
 7. **A head said to be free in a session** is `dark`, until answered, then `session_confirm` with `head` 1. **"Free" said again, with that confirmation in force, sends nothing.** If the head is fixed again: `dark`, then `session_confirm` with `head` 2, also when the box
    restarted in between. **The last word counts:** a session opened as fixed, said to be free and then fixed again resumes as fixed, with the last number, since that is the one the box holds. In a session opened as free, "fixed" is refused (6).
-8. **What lights is refused by the tracker** when it is over 5 s old, of unknown age or from the future, looked at just before the box is asked. What puts out is never refused for age.
+8. **What lights is refused by the tracker** when it was sent over 5 s ago (the clock above), of unknown age or from the future, looked at just before the box is asked. What puts out is never refused for age.
 9. **`session` is a random number, new at each `session_open`**, never 0, also when the same session is opened again. The box cannot check it, and a close that is late is harmless only by it.
    `session_close` 0 is sent only by a program that holds no session itself. **Since a session outlives the box's power, such a program sends it whenever a report names one [ours]:** without it nothing could be opened or set up on that box.
-10. **Before anything else a tracker reads a report**, and with `fw` 255.255.255 opens and lights nothing. **A new tracker knows no earlier `boot_count`: it takes the first one it reads as the one to compare with, and concludes nothing from it.** It holds nothing yet, sends
+10. **Before anything else a tracker reads a report**, and with `fw` 255.255.255 opens and lights nothing. **A new tracker compares the first `boot_count` with the restarts in the copy (point 5) and concludes nothing else from it.** It holds nothing yet, sends
     no `lamp_alive`, and goes by the report and the copy together. If there is no mark, the copy is under its 60 s, the report names the copy's session, and its `head` is the copy's kind or 0, then `session_resume` is its next request, under point 5's rules **[ours: after the
-    one report]**, whether the box restarted or not. A box that did not and has that confirmation in force answers 0 and changes nothing; one whose confirmation has ended answers 6. **In any other case they differ: the copy is erased and `dark` is sent**, or `session_close` if there is a mark for it.
+    one report]**, whether the box restarted or not. A box that did not and has that confirmation in force answers 0 and changes nothing; one whose confirmation has ended answers 6. **In any other case they differ: the confirmation in the copy is erased and `dark` is sent, the session stays open, and a person confirms again.** Only a mark for a close
+    sends `session_close`, and so does point 9, for a session that no copy names.
 11. **One program holds the line at a time.** No other one keeps a lamp lit, and `xgaze-box` has no word that lights one.
 12. **A session without eyes** (`without_eyes`, Call 40) is to the box always one with `head` 1 and `lamp_mv` 0, whatever a person says of the head, then and later. The tracker compares the report with **what it sent**, 1, and not with what the person said.
+13. **What the box cannot store it cannot light.** An 8 to `session_open`, `session_confirm`, `head_fixed`, `no_animal` or `session_resume`, or a `boot_count` of 0, has a word of its own, **`box_memory`**, for `open` and for `head` in a session (agreed with wl-xcon,
+    2026-12-25), and the sentence that staff read: **"The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box."** It is a settled refusal: nothing is tried again by itself. **A session
+    that is open stays open**, dark, with `head` unknown, and its behavior video goes on; it is not taken for one that hangs, nobody but a person closes it, and the warning is said once and then stands in `state`. The box is restarted **after** the
+    `session_close`, since it erases nothing while its note names an open session.
 
 **When somebody falls silent:**
 
@@ -473,7 +542,7 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
 | The tracker, or its console thread | Dark within about 65 s. A restart within 60 s takes the session up | A person confirms again |
 | `xgaze-run` | Dark within about 65 s | A person confirms again |
 | The link to the box, in one direction or both | Dark after 60 s, about 65 s at most | A person confirms again |
-| The box itself: a reset, a hang, no power | Dark within 50 ms, by circuit. Back within 60 s, it takes the session up | Later than that, a person confirms again |
+| The box itself: a reset, a hang, no power | Dark within 50 ms, by circuit. If only its own program restarted, it is back within 60 s, and it is not the third time in 10 minutes, it takes the session up | Else a person confirms again, always after a loss of power |
 
 **"Falls silent" is said of our own programs towards the box**, but for the first row: wl-xcon's silence darkens nothing. In the last row the box "takes the session up" by its note: only if a `session_resume` matches it.
 
@@ -482,49 +551,56 @@ These times are what the rules add up to, not measurements; the 50 ms is a TARGE
 ## 9. The reference and the golden files
 
 - **`wl_xgaze.eyebox`**: `encode_request`, `encode_reply`, `encode_batch` and `decode`; `pack_record` and `unpack_record`; `read_stream`, which takes a run of bytes apart; and `HeadState`, parts 6 and 7 on a clock it is given,
-  with `Memory`, a flash that can be told to fail or to lose power half way.
+  with `Memory`, a flash that can be told to fail or to lose power half way; and `Restarts`, the tracker's count (part 8, point 5).
 - **A golden case** is `name`, `direction` ("to box" or "from box"), `seq`, `message` and `wire` in hex. In `message`, `kind` and `status` are by name and every other field is the number of
   the tables; an answer has the request's name as its `kind`, an unasked batch has "batch". A frame of a kind not in the table is `kind` "unknown" with its `number` (without bit 7) and, in a request, its
   `payload` in hex. `records` is a list of the 32-bit words. **Confirmations and sessions use all 64 bits**: a JSON reader that makes them floating-point numbers reads them wrong.
 - **A case whose name ends in "largest"** holds each field's largest number, whether or not the box would take or say it: the codec carries every number that fits.
 - **A bad case** is `name`, `wire` and `error`, a word of part 1's table. Some have two faults, and show the order.
 - **A stream** is `name`, `reader` ("box" or "tracker"), `wire` and `found`: for each frame that is taken its `seq` and `message`, for each that is not the fault's word. What has no `0x00` yet at the end is not in it. For the box the number of faults is what `bad_frames` rises by.
-- **A trace** is `name`, `released` (null, or the modes and the longest flash) and `steps`, on a box that never had a note. **The firmware, `eyebox-sim` and the tracker's tests are all held to them.** Each step has `at` in ms, `do`, and `then`: what the report says after it, in this order:
-  `head`, `session`, `lamp_mv`, `lamps`, `dark_why`, `lamps_why`, `setup_left_s`, `faults` (bit 15 only). `do` is one of:
+- **A trace** is `name`, `released` (null, or the modes and the longest flash), `starts` and `steps`, on a box that never had a note and has started `starts` times before: its first `boot_count` is one more, by a power-on. **The firmware, `eyebox-sim` and the tracker's tests are all
+  held to them, and to every part of a step.** Each step has `at` in ms, `do`, and:
+  - `then`, what the report says after it: `head`, `session`, `lamp_mv`, `lamps`, `dark_why`, `lamps_why`, `setup_left_s`, `faults` (bits 15 and 16 only), `boot_count`, `reset_cause`, in this order;
+  - `out`, **the outputs** after it: the level in mV, the eye lamp driver's supply, the flash's delay and length in µs (0 and 0 without one), steady, the behavior lamps' supply, in this order, the switches as 0 or 1;
+  - `notes`, if any was begun in it: one for each, with `out`, **the outputs at the moment before its first byte**, and what it says: `session`, `right` (the kind and the number in force or waiting, or 0 and 0), `ended` in its order, `start` (the `boot_count`). Or `zeros`: the notes are made unreadable.
+    One that fails or is cut is there as well. The count of the starts is not a note.
+
+  `do` is one of:
   - `ask`: the request `kind` with its fields, and the `status` that is answered. With `cut`, the power goes while the note is written, no status is answered, and `then` is after the box has started again: "before" the first byte, "half" way, or "after" the
-    last byte and before a lamp lights. Its `kind` may be `load_begin`, which has no fields here.
+    last byte and before a lamp lights; the start after it is a power-on. Its `kind` may be `load_begin`, which has no fields here.
   - `wait`: only the time.
-  - `restart`: with `note`, what the box finds: "as it was", "missing", "damaged", "half written", or "another version".
-  - `flash`: from here on `is` "good", "full" (no note can be written, the old ones can be made unreadable) or "dead" (neither).
+  - `restart`: with `cause`, the `reset_cause`, and `note`, what the box finds: "as it was", "missing", "damaged", "half written", or "another version". With `count` "lost" the count of the starts cannot be read from here on. With `cut` the power goes
+    again while the count is raised ("before", "half" or "after"), and `then` is after the start that follows, a power-on.
+  - `flash`: from here on `is` "good", "nearly full" (room for fewer than 64 more, all is written), "full" (neither a note nor the count can be written, the old notes can be made unreadable) or "dead" (nothing at all).
+- **`restarts.json`:** each case is `name`, `confirm` (what a person confirmed, whose upper 32 bits are the start it was made in) and `reports`: the time in ms, the `boot_count`, and whether a resume may follow.
 - **The traces whose names begin with "table"** are part 7's table, one for each cell of it, but for "any other request".
 
 ## 10. Changing it
 
 Any change to a size, an offset, a list, a state or a meaning takes a new version, new golden files in a new directory, and both sides' agreement. `version`, `kind`, `seq` and the CRC stay where they are, so that
-each side can tell. A box and a tracker of different versions do not hear each other: no lamp is lit. Two changes stay in version 1, since no board exists: Task 9's `load_*` payloads, and
-whatever the PI changes on seeing the lamps' rules as built.
+each side can tell. A box and a tracker of different versions do not hear each other: no lamp is lit. These changes stay in version 1, since no board exists: Task 9's `load_*` payloads,
+whatever the PI changes on seeing the lamps' rules as built, and `faults` of 32 bits (2026-12-25; it had 16, all used).
 
 ## What the sources left open
 
-**For the PI's review as built, with the lamps' rules (all [dark]):**
+**For the PI's review as built, with the lamps' rules (all [dark]).** The numbers are those of the first list, which others name.
 
 | | Left open, or not in agreement | Written here |
 |---|---|---|
 | 1 | `lamp` 0 and `behavior_lamps` 0 in a session: refused with 1 (Call 4), or always allowed (Call 22) | always allowed; it does not come back without a new confirmation |
 | 2 | A second `head_fixed` with a new number while the lamp is lit in a setup: taken (Call 4), or refused (a test's name in Task 6) | taken, and dark at once, until the next `lamp` |
-| 3 | What a refused `head_fixed`, `no_animal` or `session_confirm` does to a lamp that is lit: only `session_open` and `session_resume` are described | dark, unless the refusal is 1 |
-| 4 | Whether a refusal ends the number carried in the four others than `session_open` | it does |
-| 5 | `session_resume` of the open session, right confirmation, another level, mode or flash | 6, and dark |
-| 6 | `session_close` naming a session while none is open, in a setup or in "no animal" | 0, and dark |
 | 7 | `behavior_lamps` 0 in a session: the rulings on the memory name `lamp` 0 only | it ends the confirmation too, or a restart would bring these lamps back |
-| 8 | A setup's and "no animal"'s confirmation: the rulings put only a session's numbers into the note | written among the ended ones when given, or a tracker that forgets wrongly could use it again after a restart |
+| 8 | A setup's and "no animal"'s confirmation: the rulings put only a session's numbers into the note | written among the ended ones when given. Since a number is good for one start only, this is a second lock |
 | 9 | `dark` and `session_close` are never refused, and their note cannot be written and the old one not be made unreadable | dark, and 8, so that the tracker does not take it as done |
-| 10 | `session_confirm` with the number that waits after a restart | 6, and it has ended |
+| 3, 4, 5, 6, 10 | **A wrong or old request makes it dark:** a refused `head_fixed`, `no_animal` or `session_confirm` (3); the number that a refused request carried (4); a resume with another level, mode or flash (5); a `session_close` that names a session while none is open (6); `session_confirm` with the number that waits (10) | dark, and the number has ended; unless the refusal is 1 |
+| 11 | An animal is in the booth and `dark` is answered 8 | staff take it out as usual, then switch off the lamps' power at the box |
+| 12 | `reset_cause` 3, the held break: a reset without a loss of power, but the chip cannot tell it from one | not bridged |
+| 13 | A loss of power in a session with a free head: the PI was asked about the eye lamp | the behavior lamps stay dark too, until a person says "free" again |
 
 **Gaps that light nothing (all [ours]):** what the box does with empty runs and with kind 0x40; a new `seq` for each try; frames that went the wrong way; that `move` is never repeated; what a new train does to the eyes; a second change of an eye
 while one waits, the same one again, and one without a train; the order of the cameras' fault bits; a record that contradicts itself; a flash of 0 µs; status 2 where Call 4's rows do not name it (`eye`, `records`, `relay`, `session_confirm`);
 reason 5 for a refusal and for `load_begin`; `pulse` before the first whole one; that a tracker started again asks for one report before its resume, which Call 23 calls its first request, so that the bench
-image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 15, for a flash that is nearly full as well.
+image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 16; where the first count of the starts comes from; the marker beside `reset_cause` 2.
 
 ## Where the methods come from
 

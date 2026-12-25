@@ -198,7 +198,8 @@ and [its plan](../superpowers/plans/2026-12-25-eye-box.md); the new commands wil
 **7.1 to 7.3 are welfare item 2 and 7.4 is welfare item 1: the PI reviews your half and ours, as built, before any animal.**
 
 You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Everything here is agreed**, also the two points that came up in writing it
-down: what to do while the two figures of the count check are not measured (7.4, point 6), and `head` in a session without eyes (7.2b).
+down: what to do while the two figures of the count check are not measured (7.4, point 6), and `head` in a session without eyes (7.2b). `box_memory` and what the box does after a loss of power and after repeated restarts (7.2c; 7.3, points 4 and 9) came later the same day, and you agreed to
+them then.
 
 **"60 s of silence" is always the silence of our own programs towards the box:** the tracker or `xgaze-run` hangs, or the link to the box is cut. It is never yours. When wl-xcon falls silent, nothing goes
 dark (the PI, 2026-12-25; 7.3, point 8).
@@ -265,6 +266,7 @@ until it answers; and `not_known`, or no answer at all. In the last case and for
 | `no_lamp_level` | There is no measured voltage for this lamp level. Choose another level in setup, or call whoever keeps the light meter |
 | `not_watched` | The tracker was started without the program that watches it, so no lamp may be lit. Start it with `xgaze-run` |
 | `box_silent` | The eye box does not answer. The lamps may still be on: keep the animal out, and check the box's fiber and power |
+| `box_memory` | The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box |
 | `box_refused` | The eye box refused to open the session (its reason is named). Try once more, then call for help |
 | `tracker_starting` | The eye tracker is being started. Wait a few seconds and try again |
 | `tracker_stopped` | The eye tracker is stopped, and why is named. Press "start the tracker again" |
@@ -291,6 +293,13 @@ a head that was last said to be free.
 - **`head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
   for "fixed"; `state`'s `head` gives the word the person said, with `without_eyes` beside it, so that your comparison (7.2a) holds, and the behavior lamps come back. **The eye lamp stays dark with both.**
 
+**7.2c. When the box cannot store a confirmation, `box_memory`: agreed (2026-12-25).** The box lights nothing that it could not write down first. This is a settled refusal: show our sentence, and offer no "try again".
+- **At `open`:** a person may go on without eyes, and you send the one `open` with `without_eyes: true` (7.2b).
+- **At `head`, in a session that is open:** there is no new command. You send nothing more until `close`. The session stays open here, the eye lamp stays dark, behavior video goes on, and `state`'s `head` stays "unknown". You stop waiting for `pulses` and samples, and record from when, and by whose choice, eyes were not
+  looked for. If a person asks for eyes back you send `head` as usual, which may be refused with `box_memory` again.
+- **What we owe for it:** we do not take such a session for one that hangs, do not close it, and do not warn without end.
+- The box is restarted **after** the `close` was answered: it makes no room for new notes while a session is open.
+
 ### 7.3 In a session, and at its end: **agreed**
 
 1. **Every command that acts on a session names it by `session` and `recording`**, always: `close`, `apply`, `video`, and in a session `head`, `start_eye`, `go_on_unmatched`
@@ -303,6 +312,7 @@ a head that was last said to be free.
    after it. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
 4. **When all lamps went dark after 60 s of silence of our own programs towards the box (a hang, or the link cut; never wl-xcon's silence), a person must say how the head is before they come back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
    `warnings` ask for it. `confirmed` is true only if a person has just confirmed that very thing; no program remembers it or fills it in.
+   **You do the same after the box lost its power, and at its third restart within 10 minutes** (the PI, 2026-12-25): `head` is "unknown", a person confirms, you send `head`. A single short restart of the box's own program brings the lamps back by itself.
 5. **Setup has a confirmation of its own.** To aim the eye cameras before a session, a person confirms that the head is fixed (`head` "fixed", `confirmed` true); it holds for 30 minutes
    at most, and never counts for an opening.
 6. **An empty booth has another one, "no animal"** (`head` "no animal", `confirmed` true), for the light meter, the model eye and focusing: a button and a sentence of its own, not to be taken
@@ -311,6 +321,16 @@ a head that was last said to be free.
    over 5 s old, but cannot see how long it waited on your side or on the network.
 8. **If wl-xcon itself is gone while a session is open, the lamps stay on until a person closes it** (the PI, 2026-12-25). Nothing of ours darkens them. Your page says so plainly when it has
    lost wl-xcon: "The session is still open and the lamps are on."
+9. **`state` carries each warning as text for staff, beside its code.** Those of the box:
+
+   | Code | What staff read |
+   |---|---|
+   | `box_memory` | The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box |
+   | `box_power_lost` | The eye box lost its power, or restarted for a reason it cannot tell. The lamps stay dark until a person looks and confirms the head again |
+   | `box_restarts` | The eye box restarts again and again. The lamps stay dark until a person looks and confirms the head again. Have the box looked at |
+   | `box_restart_soon` | The eye box needs a restart soon. Restart it after this session has been closed |
+
+   You agreed to `box_memory` by its name. The names of the other three are ours, and yours to object to.
 
 ### 7.4 An eye whose pictures cannot be matched to their pulses (welfare item 1; it touches item 3)
 

@@ -1,0 +1,11 @@
+[
+{"name": "two are bridged, the third is not", "confirm": 73014445033, "reports": [[0, 17, true], [60000, 18, true], [120000, 19, true], [180000, 20, false]]},
+{"name": "the third at 10 minutes to the ms is not", "confirm": 73014445033, "reports": [[1000, 18, true], [2000, 19, true], [601000, 20, false]]},
+{"name": "the third 1 ms later is, and the next is not", "confirm": 73014445033, "reports": [[1000, 18, true], [2000, 19, true], [601001, 20, true], [601002, 21, false]]},
+{"name": "one every 6 minutes goes on", "confirm": 73014445033, "reports": [[360000, 18, true], [720000, 19, true], [1080000, 20, true], [1440000, 21, true], [1800000, 22, true], [2160000, 23, true], [2520000, 24, true]]},
+{"name": "one that nobody saw counts as of now", "confirm": 73014445033, "reports": [[0, 17, true], [60000, 19, true], [120000, 20, false]]},
+{"name": "three that nobody saw", "confirm": 73014445033, "reports": [[60000, 20, false]]},
+{"name": "asked again it counts once", "confirm": 73014445033, "reports": [[1000, 18, true], [1100, 18, true], [1200, 18, true], [2000, 19, true], [2100, 19, true]]},
+{"name": "a count that is 0 or goes back", "confirm": 73014445033, "reports": [[1000, 0, false], [2000, 16, false], [3000, 17, true], [4000, 18, true]]},
+{"name": "a clock that goes back", "confirm": 73014445033, "reports": [[5000, 18, true], [4000, 19, false]]}
+]

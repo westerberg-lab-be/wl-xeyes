@@ -238,7 +238,9 @@ lamp could go on shining on an animal whose head was released after its session.
   keeps a permanent note of the session and of what was last confirmed in it, and lights only if that still holds: the same session, the same confirmation, the same
   level, within 60 seconds of its start. A head said to be free, a close, going dark or 60 seconds of silence end that in the note before they are answered. A note that
   is missing, damaged, half written or of another version lights nothing. A lamp lights only after its note has been written and read back. So a
-  tracker or a restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that and as long as its note can be read.
+  tracker or a restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that and as long as its note can be read. **Amended again the same day (PI: "Only after a restart"; "After 3 in 10 minutes").**
+  This holds only for a restart of the box's own program. After a loss of power, or for a cause that the box cannot tell, it ends the confirmation itself, and the lamps stay dark until a
+  person confirms again; the session stays open. And two restarts within 10 minutes are bridged, the third is not: the lamps stay dark with a warning until a person confirms, which begins the count anew.
 - **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
@@ -317,7 +319,7 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 6. The eye lamp at each level from 2 W/m² up: steady, and the same after a restart.
 7. **Dark in every case it must be:** no state, a free head (the eye lamp; changed 2026-12-25), no confirmation, after a close, after
    60 seconds of silence, another session's
-   name, a restart of the box, of the tracker and of both, the box without power for more than 60 seconds while the tracker runs, a level output stuck high, and the control fiber pulled.
+   name, a restart of the box, of the tracker and of both, the box without power for any time (2026-12-25), its third restart in 10 minutes, a level output stuck high, and the control fiber pulled.
 8. The behavior lamps: every single fault on the two lines, in both modes.
 9. The noise near the animal: with the coax connected and not, and with the lamps flashing 100 times a second and not.
 10. **The behavior lamps' light at the nearest place the eyes can reach**, computed and then measured, seen by the PI before they are lit in
@@ -358,6 +360,8 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | wl-xcon stops during a session (§6.3; welfare item 2) | "Stay on until closed" |
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
 | The box itself restarts in a session (§6.3; welfare item 2) | "Back on by itself, with memory", between that, "a person confirms" and "keep the current plan" |
+| The same after a real power cut (§6.3; welfare item 2) | "Only after a restart" |
+| A box that restarts again and again (§6.3; welfare item 2) | "After 3 in 10 minutes" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
 | An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
 | When the eye lamp comes on (§6.3; welfare item 2) | "At opening" |

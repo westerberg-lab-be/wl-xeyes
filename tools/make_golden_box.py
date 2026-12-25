@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the eye box's golden files, `tests/golden/box-v1/`, or check them.
 
-    python tools/make_golden_box.py           write cases, bad, records, stream and traces.json
+    python tools/make_golden_box.py           write cases, bad, records, stream, traces and restarts.json
     python tools/make_golden_box.py --check   change nothing; exit 1 and name every file that differs
 
 The box's Rust, the tracker's C++ and Python are all held against these (`docs/contracts/eye-box.md`, part 9). Every number here is an
@@ -20,7 +20,7 @@ from wl_xgaze.eyebox import BATCH_HEAD, KINDS, RECORD, REPORT, REQUESTS, STATUS,
 
 GOLDEN = Path(__file__).resolve().parent.parent / "tests" / "golden" / "box-v1"
 LARGEST = {"B": 0xFF, "H": 0xFFFF, "I": 0xFFFFFFFF, "Q": 0xFFFFFFFFFFFFFFFF, "i": 0x7FFFFFFF}
-CONFIRM = 0x8F3A_91C2_5E07_D46B
+CONFIRM = 0x0000_0011_5E07_D46B  #: made in the start whose `boot_count` is 17
 SESSION = 0xC1D2_E3F4_0516_2738
 OPEN = {"session": SESSION, "head": 2, "confirm": CONFIRM, "lamp_mv": 143, "lamps": 1, "flash_delay_us": 70, "flash_us": 1050}
 FREE = OPEN | {"head": 1, "lamp_mv": 0}
@@ -52,7 +52,7 @@ USUAL: list[tuple[str, str, dict]] = [
 #: What each request can be refused with, as the contract's table says.
 REFUSED = {
     "train": (1, 2), "eye": (2, 3), "records": (2, 3), "head_fixed": (1, 6, 8), "dark": (8,), "lamp": (1, 2, 6, 8),
-    "session_open": (1, 2, 6, 8), "session_resume": (2, 6, 7), "session_confirm": (2, 6, 7, 8), "session_close": (7, 8), "lamp_alive": (6,),
+    "session_open": (1, 2, 6, 8), "session_resume": (2, 6, 7, 8), "session_confirm": (2, 6, 7, 8), "session_close": (7, 8), "lamp_alive": (6,),
     "no_animal": (1, 6, 8), "behavior_lamps": (1, 2, 6, 8), "relay": (1, 2), "move": (1, 2, 3),
 }  # fmt: skip
 IN_A_SESSION = {
@@ -184,7 +184,7 @@ def bad() -> list[dict]:
         ("a-lamp-of-3-bytes", eyebox.frame(KINDS["lamp"], 7, b"\x8f\0\0"), "length"),
         ("an-open-without-its-last-byte", eyebox.frame(KINDS["session_open"], 7, b"\x02" * 23), "length"),
         ("an-answer-without-a-status", eyebox.frame(KINDS["dark"] | answer, 7, b""), "length"),
-        ("a-report-of-71-bytes", eyebox.frame(report | answer, 7, b"\0" * 71), "length"),
+        ("a-report-of-73-bytes", eyebox.frame(report | answer, 7, b"\0" * 73), "length"),
         ("a-report-that-is-a-status", eyebox.frame(report | answer, 7, b"\0"), "length"),
         ("records-that-say-only-ok", eyebox.frame(KINDS["records"] | answer, 7, b"\0"), "length"),
         ("a-batch-with-a-record-too-few", eyebox.frame(KINDS["batch"], 7, ten[:-4]), "length"),
@@ -234,19 +234,29 @@ def streams() -> list[dict]:
 FLASH = {"lamps": 1, "flash_delay_us": 70, "flash_us": 1050}
 STEADY = {"lamps": 2, "flash_delay_us": 70, "flash_us": 1050}
 NO_LAMPS = {"lamps": 0, "flash_delay_us": 0, "flash_us": 0}
-FIRST, LAST, NEW, NEWER = 1000, 1001, 2002, 3003
+START = 17  #: the first `boot_count` of a trace's box: its flash has counted one less
+AFTER = 1 << 32  #: what a number made one start later has more
+
+
+def of(number: int, start: int = START) -> int:
+    """A confirmation made for that start of the box."""
+    return start * AFTER + number
+
+
+FIRST, LAST, NEW, NEWER, FOREIGN = of(1000), of(1001), of(2002), of(3003), of(4004, START - 1)
 OURS, OTHER = 77, 88
 AS_FIXED = {"session": OURS, "head": 2, "lamp_mv": 1500} | FLASH
 AS_FREE = {"session": OURS, "head": 1, "lamp_mv": 0} | FLASH
-THEN = ("head", "session", "lamp_mv", "lamps", "dark_why", "lamps_why", "setup_left_s", "faults")
+THEN = ("head", "session", "lamp_mv", "lamps", "dark_why", "lamps_why", "setup_left_s", "faults", "boot_count", "reset_cause")
+OUT = ("level_mv", "eye_lamp_supply", "flash_delay_us", "flash_us", "steady", "behavior_supply")
 
 
 def ask(kind: str, at: int = 0, **fields) -> dict:
     return {"at": at, "do": "ask", "kind": kind, **fields}
 
 
-def restart(at: int = 0, note: str = "as it was") -> dict:
-    return {"at": at, "do": "restart", "note": note}
+def restart(at: int = 0, note: str = "as it was", cause: int = eyebox.WATCHDOG, **more: str) -> dict:
+    return {"at": at, "do": "restart", "cause": cause, "note": note, **more}
 
 
 def wait(at: int) -> dict:
@@ -283,6 +293,11 @@ def of_free(state: str) -> bool:
     return "FREE" in state
 
 
+def new(state: str) -> int:
+    """A number never seen, made for the start in which the box is there."""
+    return NEW + AFTER * state.startswith("KEPT")
+
+
 def the_same_open(state: str) -> dict:
     return {"confirm": FIRST if "FREED" in state else LAST} | (AS_FREE if of_free(state) and "FREED" not in state else AS_FIXED)
 
@@ -297,10 +312,12 @@ def confirming(confirm: int, head: int, session: int = OURS) -> dict:
 
 #: The contract's events, by the words of its table.
 EVENTS = {
-    "head_fixed, new": lambda s: ("head_fixed", {"confirm": NEW}),
+    "head_fixed, new": lambda s: ("head_fixed", {"confirm": new(s)}),
+    "head_fixed, of another start": lambda s: ("head_fixed", {"confirm": FOREIGN}),
     "head_fixed, the last": lambda s: ("head_fixed", {"confirm": LAST}),
     "head_fixed, 0": lambda s: ("head_fixed", {"confirm": 0}),
-    "no_animal, new": lambda s: ("no_animal", {"confirm": NEW}),
+    "no_animal, new": lambda s: ("no_animal", {"confirm": new(s)}),
+    "no_animal, of another start": lambda s: ("no_animal", {"confirm": FOREIGN}),
     "no_animal, the last": lambda s: ("no_animal", {"confirm": LAST}),
     "no_animal, 0": lambda s: ("no_animal", {"confirm": 0}),
     "lamp, another level above 0": lambda s: ("lamp", {"mv": 5000}),
@@ -309,39 +326,42 @@ EVENTS = {
     "behavior_lamps, another mode or flash": lambda s: ("behavior_lamps", STEADY),
     "behavior_lamps, dark": lambda s: ("behavior_lamps", NO_LAMPS),
     "behavior_lamps, out of range": lambda s: ("behavior_lamps", FLASH | {"flash_us": 1051}),
-    "session_open, fixed, new": lambda s: ("session_open", {"confirm": NEW} | AS_FIXED | {"session": OTHER}),
-    "session_open, free, new": lambda s: ("session_open", {"confirm": NEW} | AS_FREE | {"session": OTHER}),
+    "session_open, fixed, new": lambda s: ("session_open", {"confirm": new(s)} | AS_FIXED | {"session": OTHER}),
+    "session_open, free, new": lambda s: ("session_open", {"confirm": new(s)} | AS_FREE | {"session": OTHER}),
+    "session_open, fixed, of another start": lambda s: ("session_open", {"confirm": FOREIGN} | AS_FIXED | {"session": OTHER}),
     "session_open, another session with the last": lambda s: ("session_open", {"confirm": LAST} | AS_FIXED | {"session": OTHER}),
     "session_open, confirmation 0": lambda s: ("session_open", {"confirm": 0} | AS_FIXED | {"session": OTHER}),
-    "session_open, out of range": lambda s: ("session_open", {"confirm": NEW} | AS_FIXED | {"session": OTHER, "lamp_mv": 5001}),
+    "session_open, out of range": lambda s: ("session_open", {"confirm": new(s)} | AS_FIXED | {"session": OTHER, "lamp_mv": 5001}),
     "session_open, the one that opened its session, again": lambda s: ("session_open", the_same_open(s)),
     "session_resume, its session, the last": lambda s: ("session_resume", the_same_resume(s)),
     "session_resume, its session, the last, another level, mode, flash or head": lambda s: (
         "session_resume", the_same_resume(s) | {"flash_us": 1049}),
-    "session_resume, its session as free, new": lambda s: ("session_resume", {"confirm": NEW} | AS_FREE),
-    "session_resume, its session as fixed, new": lambda s: ("session_resume", {"confirm": NEW} | AS_FIXED),
+    "session_resume, its session as free, new": lambda s: ("session_resume", {"confirm": new(s)} | AS_FREE),
+    "session_resume, its session as fixed, new": lambda s: ("session_resume", {"confirm": new(s)} | AS_FIXED),
     "session_resume, its session, confirmation 0": lambda s: ("session_resume", the_same_resume(s) | {"confirm": 0}),
-    "session_resume, another session, new": lambda s: ("session_resume", {"confirm": NEW} | AS_FIXED | {"session": OTHER}),
-    "session_resume, out of range": lambda s: ("session_resume", {"confirm": NEW} | AS_FREE | {"lamp_mv": 1}),
-    "session_confirm, its session, fixed, new": lambda s: ("session_confirm", confirming(NEW, 2)),
-    "session_confirm, its session, free, new": lambda s: ("session_confirm", confirming(NEW, 1)),
+    "session_resume, another session, new": lambda s: ("session_resume", {"confirm": new(s)} | AS_FIXED | {"session": OTHER}),
+    "session_resume, out of range": lambda s: ("session_resume", {"confirm": new(s)} | AS_FREE | {"lamp_mv": 1}),
+    "session_confirm, its session, fixed, new": lambda s: ("session_confirm", confirming(new(s), 2)),
+    "session_confirm, its session, free, new": lambda s: ("session_confirm", confirming(new(s), 1)),
+    "session_confirm, its session, free, of another start": lambda s: ("session_confirm", confirming(FOREIGN, 1)),
     "session_confirm, its session, the last": lambda s: ("session_confirm", confirming(LAST, 1 if of_free(s) else 2)),
     "session_confirm, its session, the last with the other head": lambda s: ("session_confirm", confirming(LAST, 2 if of_free(s) else 1)),
     "session_confirm, its session, confirmation 0": lambda s: ("session_confirm", confirming(0, 1)),
-    "session_confirm, another session, new": lambda s: ("session_confirm", confirming(NEW, 1, OTHER)),
-    "session_confirm, head not 1 or 2": lambda s: ("session_confirm", confirming(NEW, 3)),
+    "session_confirm, another session, new": lambda s: ("session_confirm", confirming(new(s), 1, OTHER)),
+    "session_confirm, head not 1 or 2": lambda s: ("session_confirm", confirming(new(s), 3)),
     "session_close, its session": lambda s: ("session_close", {"session": OURS}),
     "session_close, 0": lambda s: ("session_close", {"session": 0}),
     "session_close, another session": lambda s: ("session_close", {"session": OTHER}),
     "dark": lambda s: ("dark", {}),
     "lamp_alive, the last": lambda s: ("lamp_alive", {"confirm": LAST}),
-    "lamp_alive, another or 0": lambda s: ("lamp_alive", {"confirm": NEW}),
+    "lamp_alive, another or 0": lambda s: ("lamp_alive", {"confirm": new(s)}),
     "load_begin": lambda s: ("load_begin", {}),
 }  # fmt: skip
 #: Those that no request makes.
 SILENT = "60 s without lamp_alive; for what waits, 60 s since the start"
 OVER = "30 minutes since the confirmation"
-RESTARTS = "the box restarts"
+RESTARTS = "the box restarts without a loss of power, and can tell"
+POWER_LOST = "the box restarts after a loss of power, or for a cause that is not bridged"
 IN_DOUBT = "the box restarts, its note in doubt or missing"
 
 
@@ -352,18 +372,21 @@ def by_event(event: str, state: str) -> list[dict]:
         return [*(ask("lamp_alive", at, confirm=LAST) for at in range(50_000, 1_800_000, 50_000)), wait(1_799_999), wait(1_800_000)]
     if event == RESTARTS:
         return [restart(500)]
+    if event == POWER_LOST:
+        return [restart(500, cause=eyebox.POWER_ON)]
     if event == IN_DOUBT:
         return [restart(500, "damaged")]
     kind, fields = EVENTS[event](state)
     return [ask(kind, 500, **fields)]
 
 
-def confirmed_by(state: str) -> dict:
+def confirmed_by(state: str, come_from: str = "NONE") -> dict:
     """What gives that state a new confirmation."""
+    confirm = new(come_from)
     return {
-        "SETUP": ask("head_fixed", 500, confirm=NEW), "EMPTY": ask("no_animal", 500, confirm=NEW),
-        "FIXED": ask("session_open", 500, confirm=NEW, **AS_FIXED), "FREE": ask("session_open", 500, confirm=NEW, **AS_FREE),
-        "FREED": says(1, NEW, 500),
+        "SETUP": ask("head_fixed", 500, confirm=confirm), "EMPTY": ask("no_animal", 500, confirm=confirm),
+        "FIXED": ask("session_open", 500, confirm=confirm, **AS_FIXED), "FREE": ask("session_open", 500, confirm=confirm, **AS_FREE),
+        "FREED": says(1, confirm, 500),
     }[state]  # fmt: skip
 
 
@@ -374,107 +397,275 @@ STORIES: dict[str, list[dict]] = {
                           AGAIN | {"at": 2150}, ask("lamp_alive", 3000, confirm=LAST), wait(62_999), wait(63_000)],
     "said free, box restarts, a tracker that forgot wrongly": [OPENED, DARK, says(1, NEW), restart(100), AGAIN | {"at": 200}, says(2, LAST, 300),
                                                                says(2, NEW, 400), ask("session_resume", 500, confirm=NEW, **AS_FREE)],
-    "dark, box restarts, the old copy": [OPENED, DARK, restart(100), AGAIN | {"at": 200}, says(2, NEW, 300)],
+    "dark, box restarts, the old copy": [OPENED, DARK, restart(100), AGAIN | {"at": 200}, says(2, NEW + AFTER, 300)],
     "closed, box restarts, the old copy": [OPENED, ask("session_close", session=OURS), restart(100), AGAIN | {"at": 200}, says(2, LAST, 300),
                                            ask("head_fixed", 400, confirm=LAST), ask("session_open", 500, confirm=LAST, **AS_FIXED)],
     "silence, box restarts, the old copy": [OPENED, wait(60_000), restart(60_100), AGAIN | {"at": 60_200}],
-    "lamp 0, box restarts, the old copy": [OPENED, ask("lamp", mv=0), restart(100), AGAIN | {"at": 200}, says(2, NEW, 300)],
+    "lamp 0, box restarts, the old copy": [OPENED, ask("lamp", mv=0), restart(100), AGAIN | {"at": 200}, says(2, NEW + AFTER, 300)],
     "lamp 0 just after a restart": [OPENED, restart(100), ask("lamp", 200, mv=0), AGAIN | {"at": 300}],
     "behavior_lamps 0, box restarts, the old copy": [OPENED, ask("behavior_lamps", **NO_LAMPS), restart(100), AGAIN | {"at": 200}],
     "dark just after a restart": [OPENED, restart(100), DARK | {"at": 200}, AGAIN | {"at": 300}],
     "a refused resume, box restarts, the right one": [OPENED, restart(100), AGAIN | {"at": 200, "lamp_mv": 1499}, restart(300), AGAIN | {"at": 400}],
     "a setup's confirmation after a restart": [*INTO["SETUP"], restart(100), ask("head_fixed", 200, confirm=LAST), ask("no_animal", 200, confirm=LAST),
-                                               ask("head_fixed", 300, confirm=NEW)],
+                                               ask("head_fixed", 300, confirm=NEW + AFTER)],
     "fixed, free, fixed again, box restarts": [OPENED, DARK, says(1, NEW), DARK, says(2, NEWER), restart(100),
                                                ask("session_resume", 200, confirm=NEWER, **AS_FIXED)],
     "opened free, box restarts, fixed is refused": [OPENED_FREE, restart(100), ask("session_resume", 200, confirm=LAST, **AS_FREE), DARK | {"at": 300},
-                                                    says(2, NEW, 400)],
+                                                    says(2, NEW + AFTER, 400)],
     "a resume as free never lights the eye lamp": [OPENED, restart(100), ask("session_resume", 200, confirm=LAST, **AS_FREE), AGAIN | {"at": 300}],
-    "a resume never brings a new number": [OPENED, DARK, restart(100), ask("session_resume", 200, confirm=NEW, **AS_FIXED), says(2, NEW, 300),
-                                           says(2, NEWER, 400)],
+    "a resume never brings a new number": [OPENED, DARK, restart(100), ask("session_resume", 200, confirm=NEW + AFTER, **AS_FIXED),
+                                           says(2, NEW + AFTER, 300), says(2, NEWER + AFTER, 400)],
     "59.999 s after the start": [OPENED, restart(5000), AGAIN | {"at": 64_999}],
     "60 s after the start": [OPENED, restart(5000), wait(64_999), AGAIN | {"at": 65_000}, restart(65_100), AGAIN | {"at": 65_200}],
     "a resume gives a fresh 60 s": [OPENED, restart(5000), AGAIN | {"at": 30_000}, AGAIN | {"at": 50_000}, wait(89_999), wait(90_000)],
     "the same open again after a restart": [OPENED, restart(100), OPENED | {"at": 200}, AGAIN | {"at": 300}],
     "two restarts": [OPENED, restart(5000), restart(50_000), AGAIN | {"at": 109_999}],
-    "a restart in a session keeps what it forbids": [OPENED, restart(100), ask("load_begin", 200), ask("head_fixed", 200, confirm=NEW),
-                                                     ask("no_animal", 200, confirm=NEWER), AGAIN | {"at": 300}],
+    "a restart in a session keeps what it forbids": [OPENED, restart(100), ask("load_begin", 200), ask("head_fixed", 200, confirm=NEW + AFTER),
+                                                     ask("no_animal", 200, confirm=NEWER + AFTER), AGAIN | {"at": 300}],
     "a session from before is closed with 0": [OPENED, restart(100), wait(100_000), ask("session_close", 100_100, session=0),
-                                               ask("head_fixed", 100_200, confirm=NEW)],
+                                               ask("head_fixed", 100_200, confirm=NEW + AFTER)],
     "a close of another session just after a restart": [OPENED, restart(100), ask("session_close", 200, session=OTHER), AGAIN | {"at": 300}],
-    "a number refused with 1 has ended after a restart too": [OPENED, ask("head_fixed", confirm=NEW), restart(100),
-                                                             ask("session_close", 200, session=OURS), ask("head_fixed", 300, confirm=NEW)],
+    "a number refused with 1 has ended": [OPENED, ask("head_fixed", confirm=NEW), ask("session_close", 200, session=OURS), ask("head_fixed", 300, confirm=NEW)],
+    "a number refused with 1, box restarts": [OPENED, ask("head_fixed", confirm=NEW), restart(100), ask("session_close", 200, session=OURS),
+                                              ask("head_fixed", 300, confirm=NEW)],
     "lit past 2^32 ms": [OPENED | {"at": 2**32 - 30_000}, wait(2**32 + 29_999), wait(2**32 + 30_000)],
     "without eyes, a box restart": [ask("session_open", confirm=LAST, **AS_FREE), DARK, says(1, NEW), restart(100),
                                     ask("session_resume", 200, confirm=NEW, **AS_FREE)],
 }  # fmt: skip
 for _note in ("missing", "damaged", "half written", "another version"):
-    STORIES[f"a note that is {_note}"] = [OPENED, restart(100, _note), AGAIN | {"at": 200}, says(2, NEW, 300), ask("session_open", 400, confirm=NEWER, **AS_FIXED),
-                                          restart(500), ask("session_resume", 600, confirm=NEWER, **AS_FIXED)]  # fmt: skip
+    STORIES[f"a note that is {_note}"] = [OPENED, restart(100, _note), AGAIN | {"at": 200}, says(2, NEW + AFTER, 300),
+                                          ask("session_open", 400, confirm=NEWER + AFTER, **AS_FIXED), restart(500),
+                                          ask("session_resume", 600, confirm=NEWER + AFTER, **AS_FIXED)]  # fmt: skip
 for _how in ("full", "dead"):
     for _state, _from in (("SETUP", "NONE"), ("EMPTY", "NONE"), ("FIXED", "SETUP"), ("FREE", "NONE"), ("FREED", "LOST"), ("FREED", "KEPT-FIXED")):
-        STORIES[f"a flash that is {_how}: {_from} to {_state}"] = [*INTO[_from], flash(_how), confirmed_by(_state), flash("good", 600), DARK | {"at": 700}]
+        STORIES[f"a flash that is {_how}: {_from} to {_state}"] = [*INTO[_from], flash(_how), confirmed_by(_state, _from), flash("good", 600), DARK | {"at": 700}]
     for _end in (DARK, ask("session_close", session=OURS), ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS)):
         STORIES[f"a flash that is {_how}: {_end['kind']} in FIXED"] = [
             OPENED, flash(_how), _end | {"at": 500}, _end | {"at": 600}, flash("good", 700), _end | {"at": 800}, restart(900), AGAIN | {"at": 1000}]  # fmt: skip
     STORIES[f"a flash that is {_how}: 60 s of silence"] = [OPENED, flash(_how), wait(60_000), DARK | {"at": 60_100}]
 for _cut in ("before", "half", "after"):
     for _state, _from in (("FIXED", "NONE"), ("FIXED", "SETUP"), ("FREED", "LOST"), ("FREED", "KEPT-FIXED")):
-        _asked = confirmed_by(_state)
+        _asked = confirmed_by(_state, _from)
         STORIES[f"power cut {_cut}: {_from} to {_state}"] = [*INTO[_from], _asked | {"cut": _cut},
-                                                             ask("session_resume", 600, confirm=NEW, **(AS_FREE if _state == "FREED" else AS_FIXED)),
+                                                             ask("session_resume", 600, confirm=new(_from), **(AS_FREE if _state == "FREED" else AS_FIXED)),
                                                              AGAIN | {"at": 700}]  # fmt: skip
     for _end in (DARK, ask("session_close", session=OURS), ask("lamp", mv=0)):
         for _from in ("FIXED", "KEPT-FIXED"):
             STORIES[f"power cut {_cut}: {_end['kind']} in {_from}"] = [*INTO[_from], _end | {"at": 500, "cut": _cut}, _end | {"at": 600}, AGAIN | {"at": 700}]
-NOT_RELEASED = {
-    "nothing released": [OPENED, ask("behavior_lamps", **NO_LAMPS), restart(100), AGAIN | {"at": 200}, says(1, NEW, 300), DARK | {"at": 300}, says(1, NEWER, 400)],
-}
+for _how in ("full", "dead"):
+    STORIES |= {
+        f"a flash that is {_how}: a resume lights nothing": [OPENED, restart(100), flash(_how, 200), AGAIN | {"at": 300}, AGAIN | {"at": 400}, DARK | {"at": 500},
+                                                             flash("good", 600), says(2, NEW + AFTER, 700)],
+        f"a flash that is {_how}: a request refused with 1 beside a lamp": [OPENED, flash(_how), ask("head_fixed", 100, confirm=NEW),
+                                                                          ask("session_open", 100, confirm=NEWER, **AS_FREE), flash("good", 200), restart(300),
+                                                                          AGAIN | {"at": 400}],
+        f"a flash that is {_how} as the box starts: no count, no light": [
+            OPENED, flash(_how, 100), restart(200), AGAIN | {"at": 300}, says(2, of(2002, 0), 400), says(1, NEW, 500), ask("session_close", 600, session=OURS),
+            ask("session_open", 700, confirm=of(3003, 0), **AS_FIXED), ask("head_fixed", 700, confirm=of(5005, 0)), ask("lamp", 700, mv=900),
+            ask("no_animal", 700, confirm=of(6006, 0)), flash("good", 800), restart(900), ask("head_fixed", 1000, confirm=NEW + AFTER)],
+        f"a flash that is {_how} for one start only": [OPENED, flash(_how, 100), restart(200), flash("good", 300), restart(400), AGAIN | {"at": 500}],
+    }  # fmt: skip
+_CLOSED = ask("session_close", 200, session=OURS)
+for _cause in range(7):
+    STORIES[f"a restart for cause {_cause}"] = [
+        OPENED, restart(100, cause=_cause), AGAIN | {"at": 200}, AGAIN | {"at": 300}, says(2, NEW + AFTER, 400), restart(500),
+        ask("session_resume", 600, confirm=NEW + AFTER, **AS_FIXED)]  # fmt: skip
+STORIES |= {
+    "a power cut, then a restart that would be bridged": [OPENED, restart(100, cause=eyebox.POWER_ON), restart(200), AGAIN | {"at": 300}],
+    "a restart that is bridged, then a power cut": [OPENED, restart(100), restart(200, cause=eyebox.POWER_ON), AGAIN | {"at": 300}],
+    "a power cut with a free head": [OPENED_FREE, restart(100, cause=eyebox.POWER_ON), ask("session_resume", 200, confirm=LAST, **AS_FREE), says(1, NEW + AFTER, 300)],
+    "a power cut, a flash that is full": [OPENED, flash("full"), restart(100, cause=eyebox.POWER_ON), flash("good", 200), restart(300), AGAIN | {"at": 400}],
+}  # fmt: skip
+STORIES |= {
+    "zeros are something that was there": [OPENED, flash("full"), DARK, flash("good", 100), restart(200), restart(300),
+                                           ask("session_open", 400, confirm=NEW + 2 * AFTER, **AS_FIXED)],
+    "a flash that is nearly full": [flash("nearly full"), OPENED, DARK | {"at": 100}, restart(200), says(2, NEW + AFTER, 300)],
+    "the count of the starts is lost": [OPENED, restart(100, count="lost"), AGAIN | {"at": 200}, says(2, of(2002, 0), 300), says(2, NEW, 300), says(2, NEW + AFTER, 300),
+                                        _CLOSED | {"at": 400}, ask("head_fixed", 500, confirm=of(3003, 0)), ask("lamp", 500, mv=900), restart(600),
+                                        ask("head_fixed", 700, confirm=NEW + AFTER)],
+    "an old number, its note gone": [OPENED, DARK, restart(100, "missing"), ask("session_open", 200, confirm=LAST, **AS_FIXED), ask("head_fixed", 300, confirm=LAST),
+                                     ask("no_animal", 300, confirm=LAST)],
+    "a number never seen, made before the restart": [restart(100), ask("head_fixed", 200, confirm=NEW), ask("session_open", 200, confirm=NEWER, **AS_FIXED)],
+    "a number made for a start to come": [ask("head_fixed", confirm=NEW + AFTER), restart(100), ask("head_fixed", 200, confirm=NEW + AFTER)],
+    "the 64 that ended last": [*(ask("head_fixed", confirm=of(n)) for n in range(1, 66)), ask("lamp", mv=900), DARK, ask("head_fixed", confirm=of(2)),
+                               ask("no_animal", confirm=of(3)), ask("session_open", confirm=of(4), **AS_FIXED)],
+    "two restarts, a resume, and a third": [OPENED, restart(100), restart(200), AGAIN | {"at": 300}, restart(400), AGAIN | {"at": 500}, DARK | {"at": 600},
+                                            restart(700), AGAIN | {"at": 800}],
+}  # fmt: skip
+for _cut in ("before", "half", "after"):
+    STORIES |= {
+        f"power cut {_cut} the count of a start": [OPENED, restart(100, cut=_cut), AGAIN | {"at": 200}],
+        f"power cut {_cut}: a resume": [OPENED, restart(100), AGAIN | {"at": 200, "cut": _cut}, AGAIN | {"at": 300}],
+        f"power cut {_cut}: the same number after it": [ask("session_open", confirm=NEW, cut=_cut, **AS_FIXED), ask("session_open", 100, confirm=NEW, **AS_FIXED)],
+    }
+#: What Call 4 and part 7 refuse with 2, and the most that they take.
+OUT_OF_RANGE: list[dict] = [
+    {"session": 0}, {"head": 0}, {"head": 3}, {"lamp_mv": 5001}, {"head": 1, "lamp_mv": 1}, {"lamps": 3}, {"flash_delay_us": 501},
+    {"flash_us": 1051}, {"flash_us": 0}, {"lamps": 2, "flash_us": 1051}, {"lamps": 0, "flash_delay_us": 501},
+]  # fmt: skip
+for _wrong in OUT_OF_RANGE:
+    _words = " ".join(f"{field} {value}" for field, value in _wrong.items())
+    STORIES[f"out of range: session_open, {_words}"] = [*INTO["SETUP"], ask("session_open", 100, confirm=NEW, **AS_FIXED | _wrong)]
+    STORIES[f"out of range: session_resume, {_words}"] = [OPENED, restart(100), AGAIN | {"at": 200} | _wrong, AGAIN | {"at": 300}]
+    if not _wrong.keys() & {"session", "head", "lamp_mv"}:
+        STORIES[f"out of range: behavior_lamps, {_words}"] = [*INTO["EMPTY"], ask("behavior_lamps", 100, **FLASH | _wrong)]
+for _other in ({"session": OTHER}, {"lamp_mv": 1499}, {"lamps": 2}, {"lamps": 0}, {"flash_delay_us": 71}, {"flash_us": 1049}, {"head": 1, "lamp_mv": 0}):
+    _words = " ".join(f"{field} {value}" for field, value in _other.items())
+    STORIES[f"a resume with another number: {_words}"] = [OPENED, restart(100), AGAIN | {"at": 200} | _other, AGAIN | {"at": 300}]
+_MOST = {"lamps": 1, "flash_delay_us": 500, "flash_us": 1050}
+STORIES["the most that is taken"] = [
+    ask("no_animal", confirm=LAST), ask("lamp", mv=5000), ask("behavior_lamps", **_MOST), ask("head_fixed", 100, confirm=NEW), ask("lamp", 100, mv=5000),
+    ask("session_open", 200, confirm=NEWER, **AS_FIXED | _MOST | {"lamp_mv": 5000})]  # fmt: skip
+
+
+def renewing(state: str) -> list[tuple[str, dict]]:
+    """Requests that come while a confirmation is in force there, and leave it in force: all but `lamp_alive` with it."""
+    left = []
+    for event, asks in EVENTS.items():
+        box = HeadState(Release(3), Memory())
+        for step in INTO[state]:
+            play(box, step)
+        kind, fields = asks(state)
+        box.ask(0, kind, **fields)
+        if event != "lamp_alive, the last" and box.confirm == LAST:
+            left.append((kind, fields))
+    return left
+
+
+def edges() -> dict[str, list[dict]]:
+    """What must not lengthen a time, asked in the middle of it, and then the time's last ms."""
+    told = {}
+    for state in ("SETUP", "EMPTY", "FIXED", "FREED", "FREE"):
+        between = [ask(kind, 30_000 + 100 * at, **fields) for at, (kind, fields) in enumerate(renewing(state))]
+        told[f"only lamp_alive moves the 60 s: {state}"] = [*INTO[state], *between, wait(59_999), wait(60_000)]
+        alive = [ask("lamp_alive", at, confirm=LAST) for at in range(50_000, 1_800_000, 50_000)]
+        if state in ("SETUP", "EMPTY"):
+            late = [step | {"at": 1_720_000 + step["at"] // 100} for step in between]
+            told[f"nothing lengthens the 30 minutes: {state}"] = [*INTO[state], *alive[:34], *late, alive[34], wait(1_799_999), wait(1_800_000)]
+    told["a resume again does not move the 60 s"] = [OPENED, restart(1000), AGAIN | {"at": 11_000}, AGAIN | {"at": 41_000}, wait(70_999), wait(71_000)]
+    told["a level in a setup, and what is left of its time"] = [ask("head_fixed", confirm=LAST), ask("lamp", 20_000, mv=900), ask("lamp", 40_000, mv=901), wait(59_999), wait(60_000)]
+    return told
+
+
+_FOR_1000 = {"lamps": 1, "flash_delay_us": 70, "flash_us": 1000}
+#: What was released, and the flash or the mode of a session that is opened then, restarted, resumed, and said to be free.
+RELEASES = [(None, FLASH), (None, STEADY), (None, NO_LAMPS), ([1, 1050], FLASH), ([1, 1050], STEADY), ([2, 1050], FLASH), ([2, 1050], STEADY), ([1, 1000], FLASH),
+            ([1, 1000], _FOR_1000), ([1, 999], _FOR_1000), ([3, 1000], STEADY), ([3, 1050], NO_LAMPS)]  # fmt: skip
+
+
+def by_release() -> list[tuple[str, list | None, list[dict]]]:
+    told = []
+    for released, how in RELEASES:
+        fixed, free = AS_FIXED | how, AS_FREE | how
+        name = f"released {released or 'nothing'}, opened with {how['lamps']} of {how['flash_us']} us"
+        told.append((name, released, [
+            ask("session_open", confirm=LAST, **fixed), restart(100), ask("session_resume", 200, confirm=LAST, **fixed), ask("behavior_lamps", 250, **NO_LAMPS),
+            DARK | {"at": 300}, says(1, NEW + AFTER, 300), DARK | {"at": 400}, says(1, NEWER + AFTER, 400), ask("session_close", 500, session=OURS),
+            ask("session_open", 600, confirm=of(5005, START + 1), **free), ask("session_close", 700, session=OURS),
+            ask("no_animal", 800, confirm=of(6006, START + 1)), ask("behavior_lamps", 800, **FLASH)]))  # fmt: skip
+    return told
+
+
+SHOWN = ("status", "then", "out", "notes")
+
+
+def outputs(box: HeadState) -> list[int]:
+    """In `OUT`'s order; no flash is 0 and 0."""
+    out = box.outputs()
+    delay, length = out["flash"] or (0, 0)
+    return [out["level_mv"], int(out["eye_lamp_supply"]), delay, length, int(out["steady"]), int(out["behavior_supply"])]
 
 
 def play(box: HeadState, step: dict) -> dict:
-    """One step on a box: the step with what was answered and what the report says then."""
+    """One step on a box: the step with what was answered, what the report says and the outputs are then, and what they were at each note."""
     at, do, memory = step["at"], step["do"], box.memory
-    done = {key: value for key, value in step.items() if key not in ("status", "then")}
+    done = {key: value for key, value in step.items() if key not in SHOWN}
+    notes: list[dict] = []
+
+    def watch(note: eyebox.Note | None) -> None:
+        said = {"zeros": True} if note is None else {
+            "session": note.session.session if note.session else 0, "right": list(note.right or (0, 0)), "ended": list(note.ended), "start": note.start}  # fmt: skip
+        notes.append({"out": outputs(box)} | said)
+
+    memory.watch = watch
     if do == "ask":
         memory.cut = step.get("cut")
         try:
-            done["status"] = box.ask(at, step["kind"], **{k: v for k, v in step.items() if k not in ("at", "do", "kind", "cut", "status", "then")})
+            done["status"] = box.ask(at, step["kind"], **{k: v for k, v in step.items() if k not in ("at", "do", "kind", "cut", *SHOWN)})
         except eyebox.PowerCut:
-            box.restart()
+            box.restart(eyebox.POWER_ON)
     elif do == "wait":
         box.tick(at)
     elif do == "restart":
         box.tick(at)
         memory.spoil(step["note"])
-        box.restart()
+        if step.get("count") == "lost":
+            memory.starts = None
+        memory.cut = step.get("cut")
+        try:
+            box.restart(step["cause"])
+        except eyebox.PowerCut:
+            box.restart(eyebox.POWER_ON)
     elif do == "flash":
         box.tick(at)
         memory.flash = step["is"]
     else:
         raise ValueError(do)
     said = box.report()
-    return done | {"then": [said[name] for name in THEN]}
+    return done | {"then": [said[name] for name in THEN], "out": outputs(box)} | ({"notes": notes} if notes else {})
+
+
+def box_of(trace: dict) -> HeadState:
+    """The box that a trace begins with."""
+    return HeadState(Release(*trace["released"]) if trace["released"] else None, Memory(trace["starts"]))
 
 
 def traces() -> list[dict]:
-    told = [(name, [3, 1050], steps) for name, steps in STORIES.items()]
-    told += [(name, None, steps) for name, steps in NOT_RELEASED.items()]
-    for event in (*EVENTS, SILENT, OVER, RESTARTS, IN_DOUBT):
+    told = [(name, [3, 1050], steps) for name, steps in (STORIES | edges()).items()] + by_release()
+    for event in (*EVENTS, SILENT, OVER, RESTARTS, POWER_LOST, IN_DOUBT):
         told += [(f"table: {event}: {state}", [3, 1050], [*into, *by_event(event, state)]) for state, into in INTO.items()]
+    starts = dict.fromkeys((name for name, _, _ in told), START - 1)
+    last = eyebox.COUNT_MAX
+    told.append(("the last start that can be counted", [3, 1050], [
+        ask("head_fixed", confirm=of(1, last)), DARK, ask("session_open", confirm=of(2, last), **AS_FIXED), restart(100),
+        ask("session_resume", 200, confirm=of(2, last), **AS_FIXED), says(2, of(3, 0), 300)]))  # fmt: skip
+    starts[told[-1][0]] = last - 1
     made = []
     for name, released, steps in told:
-        box, done = HeadState(Release(*released) if released else None, Memory()), []
+        trace = {"name": name, "released": released, "starts": starts[name], "steps": []}
+        box = box_of(trace)
         for step in steps:
-            done.append(play(box, step))
-            assert ("cut" in step) == ("status" not in done[-1]) or step["do"] != "ask", f"{name}: no note was being written"
-        made.append({"name": name, "released": released, "steps": done})
+            trace["steps"].append(play(box, step))
+            assert step["do"] != "ask" or ("cut" in step) == ("status" not in trace["steps"][-1]), f"{name}: no note was being written"
+        made.append(trace)
+    assert len(starts) == len(made), "two traces of one name"
     return made
+
+
+def restarts() -> list[dict]:
+    """The tracker's count of the box's restarts: at each report the time, the `boot_count`, and whether a resume may follow."""
+    minute = 60_000
+    made = {
+        "two are bridged, the third is not": [(0, 17), (minute, 18), (2 * minute, 19), (3 * minute, 20)],
+        "the third at 10 minutes to the ms is not": [(1000, 18), (2000, 19), (601_000, 20)],
+        "the third 1 ms later is, and the next is not": [(1000, 18), (2000, 19), (601_001, 20), (601_002, 21)],
+        "one every 6 minutes goes on": [(6 * minute * n, 17 + n) for n in range(1, 8)],
+        "one that nobody saw counts as of now": [(0, 17), (minute, 19), (2 * minute, 20)],
+        "three that nobody saw": [(minute, 20)],
+        "asked again it counts once": [(1000, 18), (1100, 18), (1200, 18), (2000, 19), (2100, 19)],
+        "a count that is 0 or goes back": [(1000, 0), (2000, 16), (3000, 17), (4000, 18)],
+        "a clock that goes back": [(5000, 18), (4000, 19)],
+    }
+    told = []
+    for name, seen in made.items():
+        count = eyebox.Restarts(LAST)
+        told.append({"name": name, "confirm": LAST, "reports": [[now, boot, count.bridged(now, boot)] for now, boot in seen]})
+    return told
 
 
 def files() -> dict[str, bytes]:
     """One case a line, so that a change shows which."""
-    made = {"cases.json": cases(), "bad.json": bad(), "records.json": records(), "stream.json": streams(), "traces.json": traces()}
+    made = {"cases.json": cases(), "bad.json": bad(), "records.json": records(), "stream.json": streams(), "traces.json": traces(), "restarts.json": restarts()}
     return {name: ("[\n" + ",\n".join(json.dumps(case) for case in listed) + "\n]\n").encode() for name, listed in made.items()}
 
 
