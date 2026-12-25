@@ -76,6 +76,7 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 | Eye video: the rig keeps every 4th picture during a session, and makes the small permanent copy after it. The tracker's share of the lab's storage design: go ahead | 2026-12-25 |
 | The eye measurements are sent first, the video later | 2026-12-25 |
 | Each recording ends with 30 seconds in full. *Replaces 2 minutes at the end* | 2026-12-25 |
+| The roughly three full-quality sessions an animal also keep every 4th image unchanged, for the whole session: "Yes, keep them". About 0.8 TB an hour more for both eyes, before packing. Chosen before the rig clears the session, or not at all | 2026-12-25 |
 | By calculation that takes an 8 TB drive an eye, instead of 4 TB, and about 26 GB of memory. How long making the copies takes is measured before anything is bought | 2026-12-25 |
 | The live trace never changes. An improved re-read is a separate, versioned file, and each analysis says which it used | 11 |
 

@@ -303,12 +303,13 @@ two events has its run's first image's `lab_ns` and its count's `run`.
 
 **You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Two things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
 
-**After an independent review (2026-12-25; not yet sent)** some things changed that you read. The list is [§27](../superpowers/specs/2026-12-23-files-v2-design.md#27-what-the-independent-review-changed-2026-12-25). What concerns you:
+**After an independent review (2026-12-25; answered that day: yes to all, and nothing of yours removes anything at the rig)** some things changed that you read. The list is [§27](../superpowers/specs/2026-12-23-files-v2-design.md#27-what-the-independent-review-changed-2026-12-25). What concerns you:
 - **May the comparison of the two barcodes (§4.6) and the learned delay (§5) be put off?** The planned cameras do not read the line, and the eye box proves each image's pulse. `eyes_compared` and its reader stay; `by` is then `box`, and without a box the state is `not known`.
-- A listed file that is absent refuses only itself. The reader says "handed over; ask the lab storage's record", and takes that record as an argument. **In which form would you give it?** A path with what became of it and when would do.
+- A listed file that is absent refuses only itself. The reader says "handed over; ask the lab storage's record", and takes that record as an argument. You will give a plain list: session, file as `VIDEO_DONE` lists it, when, why as a code. **We need its shape before our Task 26b.**
 - `VIDEO_DONE` without `DONE` means "wait", not "refuse".
 - New in `video.json`: the fates `damaged` and `lost`. At `minimal` the table of the 4th file is sent alone.
 - The one call decodes with dav1d's own program, so your machines need `dav1d`, and nothing of ours.
+- **Full-quality sessions keep every 4th image** (the PI, 2026-12-25). The rig does it for `original`, or for a hold set there before the session's `video.json` is written. **If you raise a closed session later, only its originals are left to keep.** So a suggestion helps only if it is confirmed before that. `video.json` has `fourth` and `settled_lab_ns`.
 - The test's range of µm per pixel no longer reaches past what was tested.
 
 What was asked:
