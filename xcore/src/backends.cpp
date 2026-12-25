@@ -2,11 +2,14 @@
 
 #include <stdexcept>
 
+#include "xcore/only_camera_errors.hpp"
+
 namespace xcore {
 
 std::unique_ptr<Camera> BackEnd::camera(const BackEndAsked<kBackEndInterface>& asked) const {
-  std::unique_ptr<Camera> made = make(asked);
-  if (!made) throw CameraError(std::string(name) + ":" + asked.serial + ": its back end gave no camera, and no reason");
+  const std::string who = std::string(name) + ":" + asked.serial;
+  std::unique_ptr<Camera> made = only_camera_errors(who, [&] { return make(asked); });
+  if (!made) throw CameraError(who + ": its back end gave no camera, and no reason");
   return made;
 }
 

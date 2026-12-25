@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "xcore/bytes.hpp"
+#include "xcore/only_camera_errors.hpp"
 
 namespace xcore {
 namespace {
@@ -225,7 +226,7 @@ Camera::Camera(CameraFacts facts) : facts_(std::move(facts)) {
 
 void Camera::open() {
   if (state_ != State::closed) throw CameraError(facts_.name + ": already open");
-  do_open();
+  only_camera_errors(facts_.name, [this] { do_open(); });
   state_ = State::open;
   over_ = Ended{"not armed"};
 }
@@ -234,7 +235,7 @@ bool Camera::set(std::string_view name, double value) noexcept { return do_set(n
 
 void Camera::arm() {
   if (state_ != State::open) throw CameraError(facts_.name + (armed() ? ": already armed" : ": not open"));
-  do_arm();
+  only_camera_errors(facts_.name, [this] { do_arm(); });
   state_ = State::armed;
   over_ = Waited{};
 }

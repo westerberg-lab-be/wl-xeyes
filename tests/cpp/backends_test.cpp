@@ -3,6 +3,7 @@
 
 #include <array>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,6 +36,59 @@ WL_CAMERA_BACK_END(gives_none, 1, asked) {
 }
 
 namespace {
+
+enum class Thrown { nothing, camera_error, text, memory, number };
+
+void throws(Thrown what) {
+  switch (what) {
+    case Thrown::nothing: return;
+    case Thrown::camera_error: throw xcore::CameraError("its own words");
+    case Thrown::text: throw std::runtime_error("the device is gone");
+    case Thrown::memory: throw std::bad_alloc();
+    case Thrown::number: throw 5;
+  }
+}
+
+/// What came out, if it was a `CameraError`; else that something else did.
+template <class Do>
+std::string came_out(Do&& it) {
+  try {
+    it();
+  } catch (const xcore::CameraError& e) {
+    return e.what();
+  } catch (...) {
+    return "NOT A CAMERA ERROR";
+  }
+  return "nothing";
+}
+
+Thrown when_made = Thrown::nothing;
+
+}  // namespace
+
+WL_CAMERA_BACK_END(throws_it, 1, asked) {
+  throws(when_made);
+  return std::make_unique<xcore::SimCamera>(asked.facts, std::vector(1, std::vector<std::uint8_t>(8)), asked.facts.rate_hz);
+}
+
+namespace {
+
+class Throws final : public Camera {
+ public:
+  Throws() : Camera(small()) {}
+  Thrown opening = Thrown::nothing, arming = Thrown::nothing;
+  int stopped = 0;
+
+ private:
+  void do_open() override { throws(opening); }
+  void do_arm() override { throws(arming); }
+  xcore::Next do_next(std::chrono::nanoseconds) noexcept override { return xcore::Waited{}; }
+  void do_stop() noexcept override { ++stopped; }
+};
+
+/// What is thrown, and the words a person then reads after the camera's name.
+const std::vector<std::pair<Thrown, std::string>> kThrown{
+    {Thrown::text, "the device is gone"}, {Thrown::memory, std::bad_alloc().what()}, {Thrown::number, "it threw something that is no error, and says nothing"}};
 
 constexpr std::array<BackEnd, 2> kTwo{{{"made_up", "abc", &wl_camera_made_up}, {"gives_none", "not a checkout", &wl_camera_gives_none}}};
 
@@ -82,6 +136,51 @@ TEST(BackEnds, one_that_gives_no_camera_is_a_camera_error) {
   } catch (const xcore::CameraError& e) {
     EXPECT_STREQ(e.what(), "gives_none:17: its back end gave no camera, and no reason");
   }
+}
+
+TEST(BackEnds, only_a_camera_error_leaves_the_making_of_a_camera) {
+  constexpr BackEnd one{"throws_it", "abc", &wl_camera_throws_it};
+  xcore::SteppedClock clock;
+  const auto made = [&] { one.camera({small(), "17", "", clock}); };
+  for (const auto& [what, words] : kThrown) {
+    when_made = what;
+    EXPECT_EQ(came_out(made), "throws_it:17: " + words);
+  }
+  when_made = Thrown::camera_error;
+  EXPECT_EQ(came_out(made), "its own words");
+  when_made = Thrown::nothing;
+  EXPECT_EQ(came_out(made), "nothing");
+}
+
+TEST(BackEnds, only_a_camera_error_leaves_open_and_the_camera_is_closed) {
+  Throws camera;
+  for (const auto& [what, words] : kThrown) {
+    camera.opening = what;
+    EXPECT_EQ(came_out([&] { camera.open(); }), "made up: " + words);
+    EXPECT_EQ(came_out([&] { camera.arm(); }), "made up: not open");
+  }
+  camera.opening = Thrown::camera_error;
+  EXPECT_EQ(came_out([&] { camera.open(); }), "its own words");
+  camera.stop();
+  EXPECT_EQ(camera.stopped, 0) << "it was never open";
+  camera.opening = Thrown::nothing;
+  EXPECT_EQ(came_out([&] { camera.open(); }), "nothing");
+}
+
+TEST(BackEnds, only_a_camera_error_leaves_arm_and_the_camera_is_open_still) {
+  Throws camera;
+  camera.open();
+  for (const auto& [what, words] : kThrown) {
+    camera.arming = what;
+    EXPECT_EQ(came_out([&] { camera.arm(); }), "made up: " + words);
+    EXPECT_TRUE(std::holds_alternative<xcore::Ended>(camera.next(std::chrono::seconds(0))));
+  }
+  camera.arming = Thrown::camera_error;
+  EXPECT_EQ(came_out([&] { camera.arm(); }), "its own words");
+  camera.arming = Thrown::nothing;
+  EXPECT_EQ(came_out([&] { camera.arm(); }), "nothing");
+  camera.stop();
+  EXPECT_EQ(camera.stopped, 1);
 }
 
 }  // namespace
