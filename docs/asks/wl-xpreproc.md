@@ -310,6 +310,8 @@ two events has its run's first image's `lab_ns` and its count's `run`.
 - New in `video.json`: the fates `damaged` and `lost`. At `minimal` the table of the 4th file is sent alone.
 - The one call decodes with dav1d's own program, so your machines need `dav1d`, and nothing of ours.
 - **Full-quality sessions keep every 4th image** (the PI, 2026-12-25). The rig does it for `original`, or for a hold set there before the session's `video.json` is written. **If you raise a closed session later, only its originals are left to keep.** So a suggestion helps only if it is confirmed before that. `video.json` has `fourth` and `settled_lab_ns`.
+- A new kind of file, `kept`: the 4th images near blinks and losses, unchanged. **Treat it as an original**: two weeks at `small`.
+- No program clears the session's folder at the rig. A person does, by your list, which waits for `VIDEO_DONE`.
 - The test's range of µm per pixel no longer reaches past what was tested.
 
 What was asked:
