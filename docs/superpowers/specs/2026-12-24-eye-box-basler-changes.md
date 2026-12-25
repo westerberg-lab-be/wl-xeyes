@@ -96,8 +96,9 @@ marks those samples as of uncertain time, and no vergence is sent.
 
 **If the doubt lasts (PI, 2026-12-25: "Finish the trial, then restart"),** the running trial is scored as normal and its samples are marked.
 The tracker starts that eye again once the trial is wholly over: the blink wait passed, the trial scored, its reward ordered. The next trial
-waits for it. After 3 seconds **[call]** the tracker gives the eye up, and the session waits between trials without a limit until a person
-decides **[our reading, from the answer above; the PI is being asked]**.
+waits for it. After 3 seconds **[call]** the tracker gives the eye up. **Then: "Pause and call a person" (PI, 2026-12-25).** wl-xcon goes
+into its normal pause with a loud warning. A person tries again, ends the session, or lets it go on with that eye's timing marked as
+uncertain. This pause has no time limit of its own.
 
 **The barcode is the box's, and is kept as the box's** (agreed with wl-xpreproc, 2026-12-23). It is stored once for each pulse. **It is never
 written into both eyes' `barcode` fields**: these stay "unknown", since two copies of one reading would always agree, even when one camera
@@ -212,10 +213,19 @@ lamp could go on shining on an animal whose head was released after its session.
   person confirms that no animal is in the booth. It lasts 30 minutes at most, is dark after 60 seconds without contact, and can never be
   used for a session: the box refuses to open one. Everything that ends "fixed" ends it. It is a state of its own with a confirmation of its
   own, never taken for "fixed". The behavior lamps may be lit in it too, under the same limits (PI, 2026-12-25: "Yes, same confirmation").
-- "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
-  own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
+- "Fixed" is given for one setup, or for one session, by a person's confirmation. The confirmation is a field of its own in the command. No
+  program may remember it or fill it in for a later session, and opening the same session again needs a new one.
 - **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown. So when a head
   is said to be free in an open session, the behavior lamps go off for a moment too, and come back (2026-12-25).
+- **Opening a session asks whether the head is fixed (PI, 2026-12-25: "On at opening, head asked").** If yes, all lamps come on at that
+  moment, with no separate step. If the head is free, only the behavior lamps come on (§5, once released). The answer is the person's
+  confirmation and is sent with the opening. It has no default and is never remembered. An opening that is refused leaves the lamps dark. A
+  setup before it stays possible, and the opening asks again. A head fixed later, in a session opened with a free head, needs a close and a
+  new opening.
+- **This question is the second confirmation above, if it stays a second one:** wl-xcon's form declares the session head-fixed, and the
+  question asks the person again. The eye lamp needs both. It must not be answered from the form **[our condition]**.
+- The eye lamp opens at the level set in setup since the last close, else at the same animal's last level that day, else at 2 **[call]**. A
+  level set under "no animal" never counts.
 - A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **(PI, §12)**.
 
 **When the tracker and the box disagree, or do not hear each other:**
@@ -308,8 +318,9 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 
 ## 11. What it asks of others
 
-- **wl-xcon:** the head's state with its second confirmation, before setup turns on the lamp; a close that reaches the box, or a clear
-  warning; what it wants to be sent in a head-free session; bonded coax connectors in the wall panel.
+- **wl-xcon:** the head's state with its second confirmation, before setup turns on the lamp; the question at every opening, sent with it
+  (2026-12-25); a close that reaches the box, or a clear warning; what it wants to be sent in a head-free session; bonded coax connectors in
+  the wall panel.
 - **wl-xspectator:** the lamps' connector and the levels of the flash and mode lines, safe when both are active; the light at the nearest place the
   eyes can reach; network cables that do not join the grounds.
 - **wl-xpreproc:** the pulse records as a source for version 2 of the files.
@@ -340,6 +351,8 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | wl-xcon stops during a session (§6.3; welfare item 2) | "Stay on until closed" |
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
+| An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
+| When the eye lamp comes on (§6.3; welfare item 2) | "On at opening, head asked" |
 
 **Seen again as built, before any animal:** all lamps, the flash and mode lines, the head-free rule, and the measured light, at the nearest
 reachable place too.
