@@ -449,7 +449,7 @@ STORIES: dict[str, list[dict]] = {
     "without eyes, a box restart": [ask("session_open", confirm=LAST, **AS_FREE), DARK, says(1, NEW), restart(100),
                                     ask("session_resume", 200, confirm=NEW, **AS_FREE)],
 }  # fmt: skip
-for _note in ("missing", "damaged", "half written", "another version"):
+for _note in ("missing", "damaged", "half written", "another version", "another length"):
     STORIES[f"a note that is {_note}"] = [OPENED, restart(100, _note), AGAIN | {"at": 200}, says(2, NEW + AFTER, 300),
                                           ask("session_open", 400, confirm=NEWER + AFTER, **AS_FIXED), restart(500),
                                           ask("session_resume", 600, confirm=NEWER + AFTER, **AS_FIXED)]  # fmt: skip
@@ -576,6 +576,9 @@ STORIES |= {
     "behavior lamps back: our own silence, then the count is lost": [OPENED, wait(60_000), restart(60_100, count="lost"), come(-START, 60_200)],
     "behavior lamps back: dark after 60 s of silence": [OPENED, CUT, come(1, 200), ask("lamp_alive", 1000, confirm=of(7007, START + 1)), wait(60_999), wait(61_000),
                                                         restart(61_100, cause=eyebox.POWER_ON), come(2, 61_200)],
+    "a number the box never saw: refused while free is in force, and after a silence": [
+        OPENED, DARK | {"at": 100}, says(1, NEW, 200), says(2, NEWER, 300), wait(60_300), says(2, NEWER, 60_400)],
+    "a number the box never saw: free, then a silence": [OPENED, DARK | {"at": 100}, says(1, NEW, 200), wait(60_200), says(2, NEWER, 60_300)],
     "behavior lamps back: silence before the cut": [OPENED, wait(60_000), restart(60_100, cause=eyebox.POWER_ON), come(1, 60_200)],
     "behavior lamps back: another session's number": [OPENED, CUT, come(1, 200, session=OTHER), come(1, 300, 7008)],
     "behavior lamps back: session 0": [OPENED, CUT, come(1, 200, session=0), come(1, 300, 7008)],
@@ -599,7 +602,7 @@ for _end in (DARK, ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS), ask("se
     STORIES[f"behavior lamps back: not after {_end['kind']} in FIXED"] = [OPENED, _end, CUT, come(1, 200)]
     STORIES[f"behavior lamps back: {_end['kind']} just after the cut"] = [OPENED, CUT, _end | {"at": 200}, come(1, 300)]
     STORIES[f"behavior lamps back: {_end['kind']}, and another cut"] = [OPENED, CUT, come(1, 200), _end | {"at": 300}, restart(400, cause=eyebox.POWER_ON), come(2, 500)]
-for _note in ("missing", "damaged", "half written", "another version"):
+for _note in ("missing", "damaged", "half written", "another version", "another length"):
     STORIES[f"behavior lamps back: a note that is {_note}"] = [OPENED, restart(100, _note, eyebox.POWER_ON), come(1, 200)]
 for _how in ("full", "no notes", "dead"):
     STORIES[f"behavior lamps back: a flash that is {_how}"] = [OPENED, CUT, flash(_how, 150), come(1, 200), flash("good", 300), come(1, 400, 7008)]

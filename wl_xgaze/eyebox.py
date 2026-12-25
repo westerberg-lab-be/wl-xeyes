@@ -390,6 +390,8 @@ class Memory:
         if len(self.data) < 3 or not any(self.data) or crc16(self.data[:-2]) != int.from_bytes(self.data[-2:], "little") or self.data[0] != self.VERSION:
             return None
         head = struct.Struct("<BI QBHBHH BQ BB")
+        if len(self.data) < head.size + 2 or len(self.data) != head.size + 8 * self.data[head.size - 1] + 2:
+            return None  # the last byte of the head is how many numbers follow; a check of 16 bits can be right by chance
         _, start, *opening, kind, confirm, behavior, n = head.unpack_from(self.data)
         ended = struct.unpack_from(f"<{n}Q", self.data, head.size)
         return Note(Opening(*opening) if opening[0] else None, (kind, confirm) if confirm else None, ended, start, bool(behavior))
@@ -405,7 +407,8 @@ class Memory:
         return data + struct.pack("<H", crc16(data))
 
     def spoil(self, how: str) -> None:
-        """What a box finds when it starts: "as it was", "missing", "damaged", "half written" or "another version"."""
+        """What a box finds when it starts: "as it was", "missing", "damaged", "half written", "another version" or "another length" (its
+        count says one number more than follows). The last two pass the check."""
         if how == "missing":
             self.data = b""
         elif how == "damaged":
@@ -415,6 +418,11 @@ class Memory:
         elif how == "another version":
             whole = bytes([self.VERSION + 1]) + (self.data or self._coded(Note()))[1:-2]
             self.data = whole + struct.pack("<H", crc16(whole))
+        elif how == "another length":
+            if self.read():  # else it is in doubt already
+                whole = bytearray((self.data or self._coded(Note()))[:-2])
+                whole[31] += 1
+                self.data = bytes(whole) + struct.pack("<H", crc16(bytes(whole)))
         elif how != "as it was":
             raise ValueError(how)
 

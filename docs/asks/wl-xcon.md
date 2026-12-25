@@ -197,11 +197,13 @@ Rests on [the live sample](../contracts/live-sample.md), [the files](../contract
 behavior cameras need. The eye lamp is safe for a head at one known distance only. So it may be lit for a head that is fixed, or in an empty booth, and never for a free
 head. The box cannot see a head: it knows what a person told your console. Nothing of the box is built yet. What we ask rests on [its design](../superpowers/specs/2026-12-24-eye-box-basler-changes.md)
 and [its plan](../superpowers/plans/2026-12-25-eye-box.md); the new commands will be in [the commands](../contracts/control.md) when they are built (the plan's Tasks 15 to 19).
-**7.1 to 7.3 are welfare item 2 and 7.4 is welfare item 1: the PI reviews your half and ours, as built, before any animal.**
+**7.1 to 7.3 and 7.8 are welfare item 2 and 7.4 is welfare item 1: the PI reviews your half and ours, as built, before any animal.**
 
 You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Everything here is agreed**, also the two points that came up in writing it
 down: what to do while the two figures of the count check are not measured (7.4, point 6), and `head` in a session without eyes (7.2b). `box_memory` and what the box does after a loss of power and after repeated restarts (7.2c; 7.3, points 4 and 9) came later the same day, and you agreed to
 them then.
+
+**New since your agreement (2026-12-25).** Agreed with you the same day: `order` and `highest_order` (7.8), the connection dropped after an unanswered request that lights (7.2b, 7.8), and the 0.5 s after which you warn (7.3, point 3). **Sent to you and not answered yet:** the word `box_restarting`, `lamps_dark` in the answer to `head` "free" (7.3, point 3), and the new sentence of `box_silent` (7.2). Marked **[new]** below.
 
 **"60 s of silence" is always the silence of our own programs towards the box:** the tracker or `xgaze-run` hangs, or the link to the box is cut. It is never yours. When wl-xcon falls silent, nothing goes
 dark (the PI, 2026-12-25; 7.3, point 8).
@@ -228,7 +230,7 @@ dark (the PI, 2026-12-25; 7.3, point 8).
 8. **The form can show the level that the eye lamp will open at**: ask `check` with `what` "opening" and the `animal`, and show `lamp_w_m2`. It is the level last set in setup, else the same animal's of
    that day, else the lowest start level, and it stays for the whole session. If `check` does not answer, your form says that the level is not known.
 
-### 7.2 When `open` is refused, or its answer is lost: **agreed**, the table's words too
+### 7.2 When `open` is refused, or its answer is lost: **agreed**, the table's words too, but for what is marked [new]
 
 **What you do.** The console shows our reason and two choices, and no run starts until a person has made one:
 - **choose the head's state again**, starting empty, and try once more. The old choice is never sent again;
@@ -264,10 +266,11 @@ until it answers; and `not_known`, or no answer at all. In the last case and for
 | `count_too_high` | The tracker has run for too long to begin a session. Start it again, then try again |
 | `count_check` | The pictures of one eye (it is named) do not match the box's pulses, after two tries. Start that eye again, or go on without the proof, which marks its samples |
 | `no_animal` | The booth was confirmed empty, and an animal may come now. That confirmation has ended and the lamps are dark. Look at the head, choose, and try again |
-| `too_old` | The request waited too long to be safe. Look at the head again, and choose again |
+| `too_old` | The request waited too long to be safe, or one that you sent later was here first (7.8). Look at the head again, and choose again |
 | `no_lamp_level` | There is no measured voltage for this lamp level. Choose another level in setup, or call whoever keeps the light meter |
 | `not_watched` | The tracker was started without the program that watches it, so no lamp may be lit. Start it with `xgaze-run` |
-| `box_silent` | The eye box does not answer. The lamps may still be on: keep the animal out, and check the box's fiber and power |
+| `box_silent` | The eye box does not answer. The lamps may still be on: take the animal out as usual, or do not bring it in, and check the box's fiber and power. **[new]** |
+| `box_restarting` **[new]** | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |
 | `box_memory` | The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box |
 | `box_refused` | The eye box refused to open the session (its reason is named). Try once more, then call for help |
 | `tracker_starting` | The eye tracker is being started. Wait a few seconds and try again |
@@ -275,6 +278,8 @@ until it answers; and `not_known`, or no answer at all. In the last case and for
 | `busy` | The eye tracker has too much to answer. Try again |
 | `bad_request` | wl-xcon sent something the tracker cannot read (it is named). This is a fault of the programs: call for help |
 | `not_known` | The eye tracker did not answer in time, or stopped before it did. The session may be open all the same: the console looks |
+
+**`head`, `lamp` and `behavior_lamps` are refused with words of the same table:** `too_old`, `bad_request`, `cannot_write`, `box_memory`, `box_restarting`.
 
 The rows from `count_check` to `box_refused` come with the box, and `already_done` is new; the others can happen today, in words that say less about what to do.
 
@@ -286,14 +291,14 @@ The rows from `count_check` to `box_refused` come with the box, and `already_don
 The case behind it: a first `open` with "fixed" was slow, a person then chose "free", and the first one was taken after all, so the eye lamp is on for
 a head that was last said to be free.
 
-**What we owe for it:** `state`'s `head` is what was sent last and taken, `open`'s or that of a later `head`, or "unknown" as above; it is never left out. It is so in a session without eyes too (7.2b), where `without_eyes` is true beside it.
+**What we owe for it:** `state`'s `head` is what was sent last and taken, `open`'s or that of a later `head`, or "unknown" as above; it is never left out. **After `head` "free" it is "free", after `box_memory` too:** it is what a person said last and we took. It is so in a session without eyes too (7.2b), where `without_eyes` is true beside it.
 
 **7.2b. Going on without eye tracking: agreed.** A person chooses it, and you send `open` once more, with a field of its own, **`without_eyes: true`**, beside the `head` that your form says.
 - **What it does:** the eye lamp is dark whatever `head` is, and the behavior lamps come on, once the PI has released them. Our files record it as a person's choice, with who made it.
 - **When you send it:** only after a settled refusal. After `session_open` you send nothing.
 - **After `not_known`, or no answer to an `open` with eyes, you ask `state` until it answers (settled 2026-12-25):**
   - **It names your session:** it is open, and you join it. To go on without eyes you send `close` without `over`, and once that is answered an `open` with `without_eyes: true`, which gets the next recording number.
-  - **It names none:** you wait until 5 s after the first `open` was sent, ask `state` again, and only then send the one without eyes. The first is `too_old` by then. If it was on the network for so long that we cannot see its age, it finds your session open and is refused (`session_open`), and lights nothing. **One gap remains:** an `open` that the network held back until after that session's `close`. So drop the connection that an unanswered `open` went out on, before you send anything else.
+  - **It names none:** you wait until 5 s after the first `open` was sent, ask `state` again, and only then send the one without eyes. The first is `too_old` by then. If it was on the network for so long that we cannot see its age, it finds your session open and is refused (`session_open`), and lights nothing. An `open` that the network held back until after that session's `close` is `too_old` by its `order` (7.8). And you close the connection that an unanswered `open` went out on for good, before you send anything else.
 - **It never fails because of the box (agreed 2026-12-25)**, also if the box is dead, unplugged or does not answer. Our session opens, all our lamps stay dark until its `close`, behavior video is recorded if its cameras run, and `state`'s `warnings` says why. An `open` with eyes is refused as before.
 - **Never a third time by itself.** If this `open` is refused for another reason, you show the reason and send nothing more.
 - **`head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
@@ -301,7 +306,7 @@ a head that was last said to be free.
 
 **7.2c. When the box cannot store a confirmation, `box_memory`: agreed (2026-12-25).** The box lights nothing that it could not write down first. This is a settled refusal: show our sentence, and offer no "try again".
 - **At `open`:** a person may go on without eyes, and you send the one `open` with `without_eyes: true` (7.2b), which the box cannot make fail.
-- **At `head`, in a session that is open:** there is no new command. **You still send `head` "free" when a person releases the head (2026-12-25), and it is never refused:** all lamps are dark and stay so, and the behavior lamps come on only if the box can store it. Of what lights you send nothing by yourself. The session stays open here, the eye lamp stays dark, behavior video goes on, and `state`'s `head` stays "unknown". You stop waiting for `pulses` and samples, and record from when, and by whose choice, eyes were not
+- **At `head`, in a session that is open:** there is no new command. **You still send `head` "free" when a person releases the head (2026-12-25), and it is never refused:** all lamps are dark and stay so, and the behavior lamps come on only if the box can store it. Of what lights you send nothing by yourself. The session stays open here, the eye lamp stays dark, behavior video goes on, and `state`'s `head` is "unknown" until you send "free", and "free" from then on. You stop waiting for `pulses` and samples, and record from when, and by whose choice, eyes were not
   looked for. If a person asks for eyes back you send `head` as usual, which may be refused with `box_memory` again.
 - **What we owe for it:** we do not take such a session for one that hangs, do not close it, and do not warn without end.
 - The box is restarted **after** the `close` was answered: it makes no room for new notes while a session is open.
@@ -312,21 +317,21 @@ a head that was last said to be free.
    and `check` with "triggers". The answer has `session_is`: "open"; "closed", which means that it was done before, and nothing changes; or "not known", and nothing changes. So a command that
    comes late never reaches the next session.
 2. **`close` is repeated until it is answered**, and until then the console says loudly that the lamps may be on. When the box has not answered us, our own answer says so too, in these
-   words: "The lamps may still be on." **`DONE` and `VIDEO_DONE` do not come at the `close`:** the copying to the lab's storage writes them, once all of it is there. Every closed session gets a `VIDEO_DONE` in the end, also one without video; it then says that there is none (corrected 2026-12-25).
+   words: "The lamps may still be on." **A session that nobody wants must be closed, also after a night without power:** else it counts as open, and the behavior lamps come on when the power is back. **`DONE` and `VIDEO_DONE` do not come at the `close`:** the copying to the lab's storage writes them, once all of it is there. Every closed session gets a `VIDEO_DONE` in the end, also one without video; it then says that there is none (corrected 2026-12-25).
 3. **When the head is released in a session, send `head` with "free"**, by a person's act. All lamps go dark, and a moment later the behavior lamps come back. No device of ours notices
    a released head. This is never refused, and needs no `confirmed`. **You build a button of its own for it, "The head is released"**, and repeat the command until it is answered; no run that needs eyes starts
-   after it. **Our answer comes only when the box has answered that the lamps are dark** (2026-12-25). Without one after 0.5 s [ours, not measured] you show "The lamps may still be on. Keep trying, or pull the box's plug." and repeat it. Two times are for your welfare review, and neither is measured yet: from your `head` "free" to the dark eye lamp (`tools/box_free_time.py`), and from the last contact to
+   after it. **Our answer comes only when the box has answered that the lamps are dark** (2026-12-25), with `lamps_dark` true **[new]**. **One exception [new]:** in a session that the box never took (dead or unplugged, 7.2b) we answer at once, with `lamps_dark` null for "not known", and our warning stands; you show that once and do not repeat the command for ever. Without an answer after 0.5 s [ours, not measured] you show "The lamps may still be on. Keep trying, or pull the box's plug." and repeat it. Two times are for your welfare review, and neither is measured yet: from your `head` "free" to the dark eye lamp (`tools/box_free_time.py`), and from the last contact to
    dark lamps when the link is cut, about 65 s by design (`tools/box_silence_time.py`; the plan's Task 30). You never say "dark" because of the second. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
 4. **When all lamps went dark after 60 s of silence of our own programs towards the box (a hang, or the link cut; never wl-xcon's silence), a person must say how the head is before the eye lamp comes back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
    `warnings` ask for it. `confirmed` is true only if a person has just confirmed that very thing; no program remembers it or fills it in.
    **You do the same after the box lost its power, and at its third restart within 10 minutes** (the PI, 2026-12-25): `head` is "unknown", a person confirms, you send `head`.
-   **After every restart of the box and after every such silence, also when our PC was off for hours, the behavior lamps come back by themselves meanwhile if the session is still open, and only the eye lamp waits** (the PI, later that day: "Come back at any time", "Come back in these cases too", "Behavior lamps come back too"; for the link alone it is our rule): `behavior_lamps_lit` goes false and then true while `head` stays "unknown", so never take it for a confirmation. Not if these lamps had been put out. **So a session that you no longer want must be closed: a `close` that was not answered is repeated, also after our PC has been off.** You send nothing for it. A single short restart of the box's own program brings all lamps back by itself.
+   **After every restart of the box and after every such silence, also when our PC was off for hours, the behavior lamps come back by themselves meanwhile if the session is still open, and only the eye lamp waits** (the PI, later that day: "Come back at any time", "Come back in these cases too", "Behavior lamps come back too"; for the link alone it is our rule): `behavior_lamps_lit` goes false and then true while `head` stays "unknown", so never take it for a confirmation. Not if these lamps had been put out. **So a session that you no longer want must be closed: a `close` that was not answered is repeated, also after our PC has been off.** You send nothing for it. After a short restart of the box's own program all lamps come back by themselves, up to two in 10 minutes.
 5. **Setup has a confirmation of its own.** To aim the eye cameras before a session, a person confirms that the head is fixed (`head` "fixed", `confirmed` true); it holds for 30 minutes
    at most, and never counts for an opening.
 6. **An empty booth has another one, "no animal"** (`head` "no animal", `confirmed` true), for the light meter, the model eye and focusing: a button and a sentence of its own, not to be taken
    for "fixed". 30 minutes at most. While it holds, show it with the minutes left; `open` is refused.
 7. **Send what lights a lamp without a queue, never repeat it, and drop it when no answer comes**: `open`, `head` with "fixed" or "no animal", `lamp` above 0, `behavior_lamps`. We refuse one that is
-   over 5 s old, but cannot see how long it waited on your side or on the network.
+   over 5 s old, but cannot see how long it waited on your side or on the network. `order` is for that (7.8).
 8. **If wl-xcon itself is gone while a session is open, the lamps stay on until a person closes it** (the PI, 2026-12-25). Nothing of ours darkens them. Your page says so plainly when it has
    lost wl-xcon: "The session is still open and the lamps are on."
 9. **`state`'s `warnings` stays a list of texts for staff. The codes stand in a list beside it**, of the same length and in the same order, with an empty code where a warning has none (agreed 2026-12-25). We call that list `warning_codes`, a name you may object to. Those of the box:
@@ -342,7 +347,7 @@ a head that was last said to be free.
 
    After that one, `box_power_lost` and `box_restarts` the same text goes on with what our last report says of the behavior lamps: "The behavior lamps came back by themselves.", "The behavior lamps are dark." or "It is not known whether the behavior lamps are lit." We say that they came back only when the box reports them lit.
 
-   **Two more sentences for your page.** When you send `head` or `open` with a confirmation just while the box restarts, we refuse it, and the reason that staff read is: "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again." Beside each control of yours that turns a lamp off, in a session with both lamps: "This turns off all lamps in this session. To light them again, confirm the head."
+   **Two more sentences for your page.** When you send `head` or `open` with a confirmation just while the box restarts, we refuse it with `box_restarting` **[new]**, and the reason that staff read is: "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again." Beside each control of yours that turns a lamp off, in a session with both lamps: "This turns off all lamps in this session. To light them again, confirm the head."
 
    You agreed to `box_memory` by its name. The names of the other three are ours, and yours to object to.
 
@@ -421,3 +426,13 @@ All nine go into your rig's specification as requirements, with our UNVERIFIED m
    with the plan's Task 15.
 2. **The rig's folder is cleared by a person**, by the list that wl-xsavefile gives, and only after `VIDEO_DONE`. No program of yours or ours clears it by itself. Agreed by you and by wl-xsavefile on 2026-12-25;
    `VIDEO_DONE` was not yet in wl-xsavefile's documents on its `main` that day.
+
+### 7.8 `order`: what you sent earlier is never taken after what you sent later: **agreed (2026-12-25), your idea**
+
+1. **`order` is a whole number from 1 to 2^63 − 1 that always rises**, one counter for all of wl-xcon's processes, written to your disk before you send. It stands only in requests that act on lamps: `open`, `head`, `lamp`, `behavior_lamps` and `close`; not in `state`, `facts` or `check`.
+2. **A request that could light is refused with `too_old` unless its `order` is higher than the highest we have seen** (an equal one is old), and with `bad_request` without one. These are `open`, `head` "fixed" and "no animal", `lamp` above 0, and `behavior_lamps` on. An `open` while a session is open stays `session_open` and changes nothing, whatever its `order`.
+3. **A request that darkens is never refused for its `order`, or for a missing one**, and it raises the highest.
+4. **The highest lies on our PC's disk**, forced there, its folder too, before we light anything. A request that darkens does not wait for the disk to go dark, only to be answered. If the highest is lost or unreadable, only a request that darkens sets it, and nothing is lit until then.
+5. **`state` gives it as `highest_order`**, null if there is none. So it is at our very first start too: `head` "free" sets it.
+6. **`head` "free" is taken at any time, without a session too**, then without `session` and `recording`: all goes dark, a setup's confirmation ends, nothing is lit, and the highest is set. **In an open session it darkens that session.**
+7. **Your part:** after a request that could light and was not answered, you close that connection for good (linger 0). You never repeat one after `too_old`. You compare what we hold with the permission on your own disk.

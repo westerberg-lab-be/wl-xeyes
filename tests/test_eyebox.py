@@ -513,7 +513,7 @@ def test_the_events_without_an_answer(state):
         assert name_of(box) == lost and is_dark(box) and whys(box) == (1, 1) and box.report()["reset_cause"] == cause
         assert box.ask(1, "session_resume", **golden.the_same_resume(state)) != "ok"
 
-    for note, then in (("as it was", restart), ("missing", doubt), ("damaged", doubt), ("half written", doubt), ("another version", doubt)):
+    for note, then in (("as it was", restart), ("missing", doubt), ("damaged", doubt), ("half written", doubt), ("another version", doubt), ("another length", doubt)):
         box = in_state(state)
         box.memory.spoil(note)
         box.restart(eyebox.WATCHDOG)
@@ -1246,7 +1246,7 @@ def test_a_new_number_is_taken_only_if_it_was_made_for_this_start(state):
 
 
 def test_a_number_from_before_a_restart_is_refused_whatever_became_of_the_note():
-    for state, note in itertools.product(STATES, ("as it was", "missing", "damaged", "half written", "another version")):
+    for state, note in itertools.product(STATES, ("as it was", "missing", "damaged", "half written", "another version", "another length")):
         for kind, more in (("head_fixed", {}), ("no_animal", {}), ("session_open", FIXED), ("session_confirm", {"session": OURS, "head": 2}), ("session_resume", FIXED)):
             for number in (golden.FIRST, LAST, NEW, FOREIGN):
                 box = in_state(state)
@@ -1484,7 +1484,7 @@ def test_a_dark_that_was_answered_8_is_done_when_it_is_said_again():
 
 
 def test_the_box_never_goes_back_to_an_older_note():
-    for note in ("half written", "damaged", "another version"):
+    for note in ("half written", "damaged", "another version", "another length"):
         box = in_state("FIXED")
         box.memory.spoil(note)
         for _ in range(2):
@@ -1492,6 +1492,23 @@ def test_the_box_never_goes_back_to_an_older_note():
             assert box.session is None and box.report()["faults"] == 0x8000
             assert box.ask(1, "session_resume", confirm=LAST, **FIXED) == "another_session" and is_dark(box)
             box.memory.spoil(note)
+
+
+def test_a_note_whose_length_does_not_fit_is_in_doubt():
+    """Its check can be right all the same: 16 bits are right by chance once in 65536."""
+    for state in ("FIXED", "FREE"):  # byte 31 is the count of the numbers that have ended
+        box = in_state(state)
+        for step in range(5):  # so that some numbers have ended
+            box.ask(1 + step, "dark", silence=0)
+            box.ask(1 + step, "session_confirm", session=OURS, head=1, confirm=of(50 + step, box.boot_count))
+        whole = box.memory.data[:-2]
+        assert box.memory.read() is not None
+        for body in [whole[:size] for size in range(1, len(whole))] + [whole + bytes(more) for more in (1, 7, 8, 16)] + [
+            whole[:31] + bytes([count]) + whole[32:] for count in range(256) if count != whole[31]]:
+            box.memory.data = body + eyebox.crc16(body).to_bytes(2, "little")
+            assert box.memory.read() is None, (state, len(body))
+            box.restart(eyebox.WATCHDOG)
+            assert is_dark(box) and box.session is None and box.waits is None and box.report()["faults"] == 0x8000
 
 
 # A tracker that forgets wrongly -------------------------------------------------------------------------------------------------------
@@ -1710,6 +1727,8 @@ def test_staff_read_the_same_words_everywhere():
                      "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again.",
                      "This turns off all lamps in this session. To light them again, confirm the head."):  # fmt: skip
         assert sentence in task and sentence in asks
+    assert "| `box_restarting` **[new]** | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |" in asks
+    assert "`box_restarting`" in task and "`highest_order`" in task and "`highest_order`" in asks
     assert f"| `box_memory` | {rows['box_memory']} |" in asks.replace("   | `box_memory`", "")
 
 
@@ -1746,7 +1765,7 @@ def test_no_old_number_ever_lights_after_an_answered_dark():
                     if broken and box.memory.flash == "good":
                         box.memory.flash = rng.choice(broken)
                     elif "note" in faults:
-                        box.memory.spoil(rng.choice(("missing", "damaged", "half written")))
+                        box.memory.spoil(rng.choice(("missing", "damaged", "half written", "another length")))
                         box.restart(eyebox.WATCHDOG)
                 elif rng.random() < 0.3:
                     number = rng.choice((old, of(step + 1, box.boot_count)))
