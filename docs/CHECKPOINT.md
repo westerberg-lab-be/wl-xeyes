@@ -16,7 +16,14 @@ so it still names the programs and modules by their old names. The dated design,
 `knows_time` in `xcore/include/xcore/camera.hpp`). Nothing is found on such an image, its pulse is a row without that eye's image, and it is counted
 apart (`images_incomplete`). `Next` has a fifth answer: visit it with `Answers`. Simulated cameras break images when asked (`Faults::broken_every`);
 no real back end does yet (XY-002). The files cannot tell it from a lost image before version 2 (XY-138). Merged 2026-12-24.
-**Next for the cameras:** the way in for back ends from outside this repository, after `xcore` below.
+**Next for the cameras:** the way in for back ends from outside this repository, below.
+
+## The way in for cameras from elsewhere (2026-12-24, branch `camera-way-in`, cut from `xcore-1`, not merged)
+
+**A camera back end that lives outside this repository can be built in by name** (`WL_CAMERA_BACKENDS`, `xcore/include/xcore/backends.hpp`; how, and what is
+promised: `docs/xcore.md`), and `xgaze-track --left NAME:SERIAL` takes its camera. None is built in by default; a name that is not there refuses to start. Tried with
+a dummy only (`tests/backends/`, `tests/test_backends.py`; the tests that build it are `long`). **No release may have one:** `xcore/cmake/no_back_ends.cmake` checks.
+**Next:** the first real back end, outside this repository.
 
 ## The shared layer (2026-12-24, branch `xcore-1`, not merged)
 

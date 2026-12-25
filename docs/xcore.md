@@ -44,8 +44,63 @@ Under `xcore/include/xcore/`:
 | `bytes.hpp` | `ByteWriter`, `ByteReader` |
 | `udp.hpp` | `connected_udp` |
 | `toml_file.hpp` | `parsed_toml`. Needs `xcore::toml` |
+| `backends.hpp` | `BackEndAsked`, `MakesCamera`, `BackEnd`, `back_ends`, `back_end_named`, `kBackEndInterface`, and the macro `WL_CAMERA_BACK_END`. Needs `xcore::backends`. New: [below](#camera-back-ends-from-elsewhere) |
 | `barcode.hpp` | `Barcode`, `kErrorUnknown`. New: they were in `include/xgaze/live.hpp`, which now takes them from here |
 | `version.hpp` | `version`. New |
 
 **Not in it, though near:** `kAnswerWithinS`, which is `xgaze-run`'s and stays in `src/control_shape.hpp`; `src/trigger_match.hpp`; what a
 restart keeps (`src/kept.hpp`); the pictures, the commands, the sender, the recorder and the copy.
+
+## Camera back ends from elsewhere
+A back end that cannot be in this public repository is **built in by name**. Without one, everything builds, tests and runs on the cameras that need no
+hardware, as always.
+
+### Building one in
+```
+cmake -S . -B build -DWL_CAMERA_BACKENDS="NAME=FOLDER;NAME=FOLDER"
+```
+- A name is a small letter, and then small letters, digits and `_`; not `sim`, `file` or `push`. A relative folder is from the top `CMakeLists.txt`.
+- CMake refuses, naming the entry: one that is not `NAME=FOLDER`, a bad name, a name twice, a folder that is not there or has no `CMakeLists.txt`, one that makes no
+  library `wl_camera_NAME`, and a library of that name that something else made.
+- **The build writes the table of names itself** (`wl_camera_table.cpp`), with each function in it, so the linker cannot drop one unseen.
+- **Each one's commit is found when CMake configures, and only then**: `git rev-parse HEAD` of its folder, with `-dirty` if anything in that checkout had changed
+  or was new; "not a checkout" where git does not hold the folder. **Configure again after a commit there**, or the program names the one before.
+- A program of your own links `xcore::backends` beside `xcore::xcore`, finds one with `back_end_named(name)` and makes the camera with its `camera({facts, serial, settings, clock})`.
+
+`xgaze-track --left NAME:SERIAL --left-back-end FILE` then takes that camera; `--right` likewise. **A name that is not in the build refuses to start**, "NAME: not in this
+build", with the names that are; it is never simulated. A camera that is in the build and cannot be opened is treated as any other camera that cannot.
+
+### Writing one
+The folder's `CMakeLists.txt` makes one library, and the library has one function of the same name:
+```cmake
+add_library(wl_camera_dummy STATIC dummy.cpp)
+target_link_libraries(wl_camera_dummy PRIVATE xcore::xcore xcore::toml)
+```
+```cpp
+WL_CAMERA_BACK_END(dummy, 1, asked) {  // 1: the interface it was written for
+  return std::make_unique<Dummy>(asked.facts, asked.serial, read(asked.settings), asked.clock);
+}
+```
+`tests/backends/dummy/` is a whole one, to start from. What it is given, and what it must keep to:
+- **`facts`**, the camera's public file, which holds numbers only and stays strict; **`serial`**; **`settings`**, the path of a file of its own for everything else
+  the camera needs, as the person gave it, or empty; and **`clock`**. It refuses an unknown or a missing key by name. Whether it can do without the file is its own to say.
+- **It makes the camera and does not open it.** Opening, setting and failing are `Camera`'s (`camera.hpp`). It throws `CameraError` for what it cannot use.
+- **One function, one camera; one thread per camera. The order of opening does not matter.** What two cameras share, a card for one, it keeps inside itself: losing one
+  camera leaves the other running, losing the card is `Lost` for each.
+- `report` says what the camera itself answered, never what a file asked for.
+
+**What is promised:** `kBackEndInterface` goes up when a back end written before would be wrong now. The number stated is a plain one, and a back end that states another **does
+not compile**; the message has both.
+
+### What says which were built in
+- `xgaze-track --back-ends` prints `NAME COMMIT`, one a line, and nothing when there are none. The program also says any there are on stderr at its start, and in `facts`
+  (`docs/contracts/control.md`).
+- **A recording says what read each camera**: the back end and its commit stand in brackets at the end of that eye's `camera_read.read` in `live.json`, which says how the
+  camera was asked. The format has no field of its own for it before version 2 (XY-143).
+
+### No release may have one
+There is no release step yet. **Whatever makes one must call this**, on each program that takes cameras, and stop where it fails:
+```
+cmake -DPROGRAM=build/xgaze-track -P xcore/cmake/no_back_ends.cmake
+```
+It asks the program itself, and fails if any is built in or the program cannot say.
