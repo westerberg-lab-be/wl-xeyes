@@ -15,6 +15,7 @@ so it still names the programs and modules by their old names. The dated design,
 **Designed, reviewed and planned, not built** (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
 2026-12-23 and reviewed Part 2 on 2026-12-25; §26 lists what that changed. It holds every 4th image, small lossy copies made after the session, measurements first under
 `DONE` and video later under `VIDEO_DONE`, 30 s held in memory, the pupil's outline, the setting `eye_video`, and the eye box's record of every pulse.
+**The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, 33 tasks, not reviewed, none started. Tasks 1, 2, 7, 9 and 11 wait for nothing; Task 2's tool decides which PC is bought.
 **Open elsewhere:** wl-xsavefile's own reader needs the PI's yes on how two eyes are lined up. No real session with the planned cameras before version 2.
 
 ## Images that came incomplete (2026-12-24, branch `broken-images`)

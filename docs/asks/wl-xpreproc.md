@@ -303,6 +303,8 @@ two events has its run's first image's `lab_ns` and its count's `run`.
 
 **You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Three things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); how the range of µm per pixel follows from the one-time test (§16); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
 
+**One new question (not yet sent):** the reader's one call decodes the small copy through a small program of ours, `xgaze-frames`. May your machines have it? If not, we find another way, and no format changes.
+
 What was asked:
 
 [The design's sections 13 to 25](../superpowers/specs/2026-12-23-files-v2-design.md#part-2-new-since-the-agreement-2026-12-25), and the notes marked **[new 2026-12-25]** in sections 1 to 12. The rest is as you agreed on 2026-12-23. It follows your storage design of 2026-12-25.
