@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -19,7 +18,9 @@ from wl_xgaze import live
 
 DUMMY = ROOT / "tests" / "backends" / "dummy"
 TRACK = "xgaze-track"
-RELEASE = ROOT / "xcore" / "cmake" / "no_back_ends.cmake"
+XCORE = ROOT / "xcore"
+RELEASE = XCORE / "cmake" / "no_back_ends.cmake"
+JOBS = "3"
 
 
 def _run(*command, says: int | None = 0, **more) -> subprocess.CompletedProcess:
@@ -92,7 +93,9 @@ def test_a_name_that_is_not_in_the_build_refuses_to_start_and_never_simulates(fo
 
 
 def test_xgaze_run_says_so_too_and_does_not_try_again(folder, listener):
-    done = _run(program("xgaze-run"), "--", *_asked(folder, _to(listener), "absent:17", "absent:18", "--control", "127.0.0.1:0"), says=1, timeout=60)
+    """Nor does it go on with the other eye's camera alone, as it would without one that cannot be opened."""
+    right = f"sim:{folder / 'right.ximg'}"
+    done = _run(program("xgaze-run"), "--", *_asked(folder, _to(listener), "absent:17", right, "--control", "127.0.0.1:0"), says=1, timeout=60)
     assert done.stderr.count("started xgaze-track") == 1
     assert "it never began." in done.stderr and "absent: not in this build" in done.stderr.split("it never began.")[1]
 
@@ -191,7 +194,7 @@ def test_what_cannot_be_built_in_is_refused_by_name(tmp_path):
 
 
 def _git(folder: Path, *command) -> str:
-    return _run("git", "-c", "user.name=a", "-c", "user.email=a@example.invalid", "-c", "commit.gpgsign=false", *command, cwd=folder).stdout.strip()
+    return _run("git", "-c", "user.name=a", "-c", "user.email=none", "-c", "commit.gpgsign=false", *command, cwd=folder).stdout.strip()
 
 
 @pytest.mark.long
@@ -230,6 +233,12 @@ def test_the_table_says_the_commit_of_each_as_it_is_when_configured(tmp_path):
 # The dummy, built in ----------------------------------------------------------------------------------------------------------------
 
 
+def _fetched() -> list[str]:
+    """What the build that runs these tests has fetched, by hash, is not fetched again."""
+    return [f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={path}" for name in ("tomlplusplus", "nlohmann_json", "libzmq", "cppzmq", "zstd", "blake3")
+            if (path := program(TRACK).parent.resolve() / "_deps" / f"{name}-src").is_dir()]
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory) -> tuple[Path, str]:
     """A build of the tracker with two back ends, the dummy and a copy of it by another name in a checkout of its own; and that one's commit."""
@@ -241,13 +250,10 @@ def built(tmp_path_factory) -> tuple[Path, str]:
     _git(second, "init", "-q")
     _git(second, "add", ".")
     _git(second, "commit", "-q", "-m", "a second one")
-    # What the build that runs these tests has fetched, by hash, is not fetched again.
-    fetched = [f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={path}" for name in ("tomlplusplus", "nlohmann_json", "libzmq", "cppzmq", "zstd", "blake3")
-               if (path := program(TRACK).parent.resolve() / "_deps" / f"{name}-src").is_dir()]
     build = folder / "build"
     _run("cmake", "-S", ROOT, "-B", build, "-G", "Ninja", "-DBUILD_TESTING=OFF", f"-DCMAKE_CXX_COMPILER={_cached('CMAKE_CXX_COMPILER')}",
-         f"-DWL_CAMERA_BACKENDS=dummy={DUMMY.relative_to(ROOT)};second={second}", *fetched)
-    _run("cmake", "--build", build, "--parallel", os.environ.get("XGAZE_JOBS", "3"), "--target", "xgaze_track", "xgaze_run")
+         f"-DWL_CAMERA_BACKENDS=dummy={DUMMY.relative_to(ROOT)};second={second}", *_fetched())
+    _run("cmake", "--build", build, "--parallel", JOBS, "--target", "xgaze_track", "xgaze_run")
     return build, _git(second, "rev-parse", "HEAD")
 
 
@@ -327,3 +333,23 @@ def test_the_console_is_told_and_two_trackers_never_have_one_camera(built, folde
         videos(elsewhere)
         with Console(elsewhere, *settings, left="dummy:20", right="second:19", run=()) as other:
             assert other.state()["running"] == "running" and console.state()["running"] == "running"
+
+
+@pytest.mark.long
+def test_a_program_that_has_xcore_alone_takes_them_too(tmp_path, folder):
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.28)\nproject(consumer LANGUAGES CXX)\nset(CMAKE_CXX_STANDARD 20)\nset(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n"
+        f'add_subdirectory("{XCORE}" xcore)\nadd_executable(consumer main.cpp)\ntarget_link_libraries(consumer PRIVATE xcore::backends)\n', encoding="utf-8")
+    (tmp_path / "main.cpp").write_text("""\
+#include <cstdio>
+#include "xcore/backends.hpp"
+int main(int, char** given) {
+  const auto camera = xcore::back_end_named("dummy").camera({xcore::load_camera(given[1]), "17", given[2], xcore::real_clock()});
+  camera->open();
+  std::printf("%zu %s", xcore::back_ends().size(), camera->report().serial->c_str());
+}
+""", encoding="utf-8")
+    _run("cmake", "-S", tmp_path, "-B", tmp_path / "build", "-G", "Ninja", f"-DCMAKE_CXX_COMPILER={_cached('CMAKE_CXX_COMPILER')}",
+         f"-DWL_CAMERA_BACKENDS=dummy={DUMMY}", *_fetched())
+    _run("cmake", "--build", tmp_path / "build", "--parallel", JOBS, "--target", "consumer")
+    assert _run(tmp_path / "build" / "consumer", camera_file(folder, 420, 360, 500.0), folder / "left.toml").stdout == "1 17"
