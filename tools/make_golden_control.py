@@ -31,7 +31,7 @@ STEPS = [
     ("facts", "facts", {}),
     ("state", "state", {}),
     ("lamp", "lamp", {"who": WHO, "level_w_m2": 20}),
-    ("lamp-no-such-level", "lamp", {"who": WHO, "level_w_m2": 45}),
+    ("lamp-no-such-level", "lamp", {"who": WHO, "level_w_m2": 80}),
     ("speed", "speed", {"who": WHO, "rate_hz": 1000}),
     ("speed-no-such-speed", "speed", {"who": WHO, "rate_hz": 750}),
     ("move-nobody-there", "move", {"who": WHO, "slide": "sideways", "um": 200, "person_at_rig": False}),

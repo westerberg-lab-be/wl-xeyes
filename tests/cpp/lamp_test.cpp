@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "xgaze/motors.hpp"
 
@@ -26,8 +27,32 @@ struct CountingLamp final : Lamp {
   }
 };
 
+/// The PI's list (2026-12-24), written out: a level added, left out or changed is a change for the PI to see.
+TEST(Lamp, the_levels_are_exactly_these) {
+  EXPECT_EQ(std::vector<int>(kLampLevels.begin(), kLampLevels.end()),
+            (std::vector{0, 2, 3, 4, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70}));
+  EXPECT_EQ(kHighestLampLevel, 70);
+}
+
+TEST(Lamp, none_above_70_can_be_made) {
+  CountingLamp lamp;
+  for (const int level : {71, 75, 80, 85, 88}) {
+    EXPECT_FALSE(LampLevel::of(level)) << level;
+    EXPECT_NE(set_lamp(lamp, level, false), "") << level;
+  }
+  EXPECT_EQ(lamp.asked, 0);
+  EXPECT_FALSE(lamp.level());
+  for (const int level : kLampLevels) EXPECT_LE(level, 70);
+}
+
+/// All lamps share one allowance at the animal's eyes, about 90 W/m². The behavior cameras' lamps come to 16 if they stay on at their own
+/// limit, and the eye lamp's two sealed current limits may differ by 2% (COMPUTED; the light meter's certificate redoes it, XY-009).
+TEST(Lamp, the_sum_with_the_behavior_lamps_steady_is_under_90) {
+  EXPECT_LT(*std::max_element(kLampLevels.begin(), kLampLevels.end()) * 1.02 + 16, 90);
+  EXPECT_LT(kHighestLampLevel * 1.02 + 16, 90);
+}
+
 TEST(Lamp, a_level_off_the_list_does_not_exist) {
-  EXPECT_EQ(*std::max_element(kLampLevels.begin(), kLampLevels.end()), 88);
   CountingLamp lamp;
   int taken = 0;
   for (std::int64_t level = -1'000; level <= 100'000; ++level) {
@@ -48,7 +73,7 @@ TEST(Lamp, a_level_off_the_list_does_not_exist) {
     EXPECT_NE(set_lamp(lamp, level, false), "");
   }
   EXPECT_EQ(lamp.asked, taken);
-  EXPECT_NE(set_lamp(lamp, 89, false).find("0, 10, 20"), std::string::npos) << "says which there are";
+  EXPECT_NE(set_lamp(lamp, 71, false).find(": 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70"), std::string::npos) << "says which there are";
 }
 
 TEST(Lamp, stays_as_it_is_while_a_session_is_recorded) {

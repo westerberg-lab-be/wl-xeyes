@@ -119,6 +119,7 @@ the session is not gone on with all the same, and `close` with `over` asked agai
 
 Suggestions that nobody had accepted; `last_changes`, `last_recording` and the counts in `state`, which begin anew; the last 0.3 s of measurements, and up to a
 second of video. If a level had just been asked of the lamp and not been answered, its level is not known: **it is then set to 0, and `warnings` says so.**
+The same if the list does not have its level any more, as 80 and 88 since 2026-12-25.
 Otherwise it is set to the level that it had, never to another.
 
 ## The settings of `xgaze-run`
