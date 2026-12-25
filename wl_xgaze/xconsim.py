@@ -238,7 +238,7 @@ class ImagedEye(simeye.Eye):
 
     def look_at(self, x: float, y: float) -> None:
         """Look there, degrees, between trials: a rest goes by, so no judge of speeds sees the jump. No picture comes in it, so the first value
-        after it waits for the next to agree, and that first poll has no sample (weakness A8)."""
+        after it waits for the next to agree, and that first poll has both eyes lost (weakness A8)."""
         self._x, self._y = x, y
         self._time_s += REST_S
 
