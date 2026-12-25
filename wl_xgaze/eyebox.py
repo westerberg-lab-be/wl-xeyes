@@ -36,6 +36,7 @@ REQUESTS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
     "lamp_alive": (0x17, (("confirm", "Q"),)),
     "no_animal": (0x18, (("confirm", "Q"),)),
     "behavior_lamps": (0x19, (("lamps", "B"), ("flash_delay_us", "H"), ("flash_us", "H"))),
+    "behavior_return": (0x1A, (("session", "Q"), ("number", "Q"))),
     "relay": (0x20, (("on", "B"),)),
     "move": (0x21, (("slide", "B"), ("steps", "i"))),
 }
@@ -291,6 +292,7 @@ NOTE_ROOM = 1 << 16  #: there is little room left for notes
 COUNT_MAX = 0xFFFFFFFF
 CAUSE_UNKNOWN, POWER_ON, WATCHDOG, HELD_BREAK, LOADED, BROWN_OUT = range(6)  #: the report's `reset_cause`
 BRIDGED = (WATCHDOG,)  #: the box did not lose its power, and can tell
+LOST_POWER = (POWER_ON, BROWN_OUT)  #: the behavior lamps may come back when they are asked for
 RESTARTS_MS = 600_000  #: the tracker's: the third restart within this is not bridged
 RESTARTS_BRIDGED = 2
 
@@ -325,9 +327,10 @@ class Note:
     right: tuple[int, int] | None = None
     ended: tuple[int, ...] = ()
     start: int = 0
+    behavior: bool = False  #: the behavior lamps may come back in this session: nobody has put them out
 
     def says(self) -> tuple:
-        return self.session, self.right, self.ended
+        return self.session, self.right, self.ended, self.behavior
 
 
 class PowerCut(Exception):
@@ -338,7 +341,8 @@ class Memory:
     """The flash, as far as part 6 needs it. How the notes lie in it is this reference's own: the firmware's may differ.
 
     `flash`: "good", "nearly full" (all is written, and there is little room), "full" (nothing can be written, the old note can be made
-    unreadable), "no notes" (only the starts can be counted) or "dead". `cut`: where in the next write the power goes. `starts`: how often the box has started; None if that cannot be read.
+    unreadable), "no notes" (only the starts can be counted) or "dead". `cut`: where in the next write the power goes.
+    `starts`: how often the box has started; None if that cannot be read.
     `watch` is told of every note before its first byte, and with None of the zeros."""
 
     VERSION = 1
@@ -386,17 +390,17 @@ class Memory:
             return Note()
         if len(self.data) < 3 or not any(self.data) or crc16(self.data[:-2]) != int.from_bytes(self.data[-2:], "little") or self.data[0] != self.VERSION:
             return None
-        head = struct.Struct("<BI QBHBHH BQ B")
-        _, start, *opening, kind, confirm, n = head.unpack_from(self.data)
+        head = struct.Struct("<BI QBHBHH BQ BB")
+        _, start, *opening, kind, confirm, behavior, n = head.unpack_from(self.data)
         ended = struct.unpack_from(f"<{n}Q", self.data, head.size)
-        return Note(Opening(*opening) if opening[0] else None, (kind, confirm) if confirm else None, ended, start)
+        return Note(Opening(*opening) if opening[0] else None, (kind, confirm) if confirm else None, ended, start, bool(behavior))
 
     def _coded(self, note: Note) -> bytes:
         s = note.session or Opening(0, 0, 0, 0, 0, 0)
         kind, confirm = note.right or (0, 0)
         data = struct.pack(
-            "<BI QBHBHH BQ B", self.VERSION, note.start, s.session, s.head, s.lamp_mv, s.lamps, s.flash_delay_us, s.flash_us, kind, confirm,
-            len(note.ended),
+            "<BI QBHBHH BQ BB", self.VERSION, note.start, s.session, s.head, s.lamp_mv, s.lamps, s.flash_delay_us, s.flash_us, kind, confirm,
+            note.behavior, len(note.ended),
         )  # fmt: skip
         data += struct.pack(f"<{len(note.ended)}Q", *note.ended)
         return data + struct.pack("<H", crc16(data))
@@ -431,7 +435,8 @@ class HeadState:
         self.restart(POWER_ON)
 
     def restart(self, cause: int) -> None:
-        """All dark; what the note says is still known. What was in force in its session waits if the power was not lost, and has ended if it was."""
+        """All dark; what the note says is still known. What was in force in its session waits if the power was not lost, and has ended if it was: then
+        only the behavior lamps may come back, and only when `behavior_return` asks for it."""
         marker, self.marker = self.marker, 0
         if cause == WATCHDOG and not marker:
             cause = CAUSE_UNKNOWN
@@ -445,15 +450,19 @@ class HeadState:
         self.confirm = 0  #: the one in force; 0 none
         self.session = note.session  #: the open one, as it was opened
         self.waits = note.right  #: after a restart: the kind and the number that a resume may bring back
+        self.returns = note.behavior  #: the behavior lamps are lit in this session, or may come back after a restart
         self.spent = list(note.ended)
         self.level_mv = 0
         self.lamps = (DARK, 0, 0)  #: the behavior lamps' mode, the flash's delay and length
         self.dark_why = self.lamps_why = STARTED
         self.alive_at = self.given_at = self.now  #: for what waits, the start
-        if self.waits and cause not in BRIDGED:
+        if (self.waits or self.returns) and cause not in BRIDGED:
+            returns = self.returns and cause in LOST_POWER
             self._end(STARTED)
+            self.returns = returns
             self._keep()
             if not self.note_in_order:
+                self.returns = False
                 return  # the old note may still say that something waits: the next start must not bridge it
         self.marker = self.boot_count
 
@@ -469,7 +478,7 @@ class HeadState:
         if now < self.now:
             raise ValueError("the clock went back")
         self.now = now
-        if not self.confirm and not self.waits:
+        if not self.confirm and not self.waits and not self.returns:
             return
         silent, over = self.alive_at + SILENCE_MS, self.given_at + SETUP_MS
         if self.session or silent <= over:
@@ -507,11 +516,11 @@ class HeadState:
             self.spent = [*self.spent, confirm][-SPENT_KEPT:]
 
     def _end(self, why: int) -> None:
-        """All dark, and the state unknown. Whoever calls it keeps the note next."""
-        if not self.confirm and not self.waits:
+        """All dark, and the state unknown; the behavior lamps do not come back either. Whoever calls it keeps the note next."""
+        if not self.confirm and not self.waits and not self.returns:
             return
         self._spend(self.waits[1] if self.waits else self.confirm)
-        self.confirm, self.head, self.waits = 0, UNKNOWN, None
+        self.confirm, self.head, self.waits, self.returns = 0, UNKNOWN, None, False
         self.level_mv, self.lamps = 0, (DARK, 0, 0)
         self.dark_why = self.lamps_why = why
 
@@ -519,11 +528,11 @@ class HeadState:
         """The note as it should be now, written if it says something else, or `anew`. If it cannot be, none is left. False: an old one may still
         be there. Whoever calls it has made all dark."""
         right, ended = self.waits, self.spent
-        if self.confirm and self.session:
+        if self.confirm and self.session and self.head != UNKNOWN:
             right = (self.head, self.confirm)
         elif self.confirm:
-            ended = [*ended, self.confirm][-SPENT_KEPT:]  # a setup's is never taken again after a restart
-        note = Note(self.session, right, tuple(ended), self.boot_count)
+            ended = [*ended, self.confirm][-SPENT_KEPT:]  # a setup's, or that of `behavior_return`, is never taken again after a restart
+        note = Note(self.session, right, tuple(ended), self.boot_count, self.returns)
         if not anew and self.written and note.says() == self.written.says():
             return True
         self.note_in_order = self.memory.write(note)
@@ -531,6 +540,8 @@ class HeadState:
             self.written = note
         else:
             self.written = Note() if self.memory.void() else None
+        if self.written is None:
+            self.marker = 0  # an old note may say too much: no restart is bridged before this box has started anew
         return self.written is not None
 
     def _fresh(self, confirm: int) -> bool:
@@ -549,6 +560,7 @@ class HeadState:
         before, self.session = self.session, session
         self.head, self.confirm = head, confirm
         self.alive_at = self.given_at = self.now
+        self.returns = session is not None and session.lamps != DARK
         self._keep()
         if self.note_in_order:
             return True
@@ -567,11 +579,11 @@ class HeadState:
 
     def _light_session(self) -> str:
         self.level_mv, self.lamps, self.lamps_why = self._gives(self.head)
-        self.dark_why = 0 if self.head == FIXED else HEAD_FREE
+        self.dark_why = {FIXED: 0, FREE: HEAD_FREE, UNKNOWN: STARTED}[self.head]
         return "ok"
 
     def _refuse(self, status: str, confirm: int) -> str:
-        """For the five requests that carry a confirmation."""
+        """For the five requests that carry a confirmation, and `behavior_return`."""
         if status != "session_open":
             self._end(OTHER_SESSION if status == "another_session" else ASKED)
         if confirm != self.confirm and not (self.waits and confirm == self.waits[1]):
@@ -607,9 +619,9 @@ class HeadState:
         return "ok" if self._keep() else "not_kept"
 
     def _given(self) -> tuple[int, tuple[int, int, int], int]:
-        """What the session's confirmation gives, in force or waiting."""
+        """What the session's confirmation gives, in force or waiting; after a loss of power what `behavior_return` gave or may give."""
         head = self.waits[0] if self.waits else self.head
-        return self._gives(head) if self.session and head != UNKNOWN else (0, (DARK, 0, 0), 0)
+        return self._gives(head) if self.session and (head != UNKNOWN or self.returns) else (0, (DARK, 0, 0), 0)
 
     def _lamp(self, mv: int) -> str:
         if mv == 0 and self._given()[0]:
@@ -670,7 +682,7 @@ class HeadState:
     def _session_resume(self, confirm: int, **fields: int) -> str:
         asked, opened = Opening(**fields), self.session
         kind, number = self.waits or (self.head, self.confirm)
-        if opened and number:
+        if opened and number and kind != UNKNOWN:
             level = opened.lamp_mv if kind == FIXED else 0
             held = Opening(opened.session, kind, level, opened.lamps, opened.flash_delay_us, opened.flash_us)
             if (asked, confirm) == (held, number):
@@ -696,15 +708,25 @@ class HeadState:
 
     def _session_confirm(self, session: int, head: int, confirm: int) -> str:
         ours = self.session is not None and session == self.session.session
-        if ours and confirm and (head, confirm) == (self.head, self.confirm):
-            return "ok"
         if head not in (FREE, FIXED):
             return self._refuse("out_of_range", confirm)
+        if ours and confirm and (head, confirm) == (self.head, self.confirm):
+            return "ok"
         if not ours:
             return self._refuse("another_session", confirm)
         if self.head != UNKNOWN or not self._fresh(confirm) or (head == FIXED and self.session.head == FREE):
             return self._refuse("not_confirmed", confirm)
         return self._light_session() if self._begin(head, confirm, self.session) else "not_kept"
+
+    def _behavior_return(self, session: int, number: int) -> str:
+        """After a restart, the behavior lamps alone, as the session was opened. `number` keeps them lit and confirms nothing."""
+        if not self.session or session != self.session.session:
+            return self._refuse("another_session", number)
+        if number and number == self.confirm and self.head == UNKNOWN:
+            return "ok"
+        if not self.returns or self.confirm or self.waits or not self._fresh(number):
+            return self._refuse("not_confirmed", number)
+        return self._light_session() if self._begin(UNKNOWN, number, self.session) else "not_kept"
 
     def _session_close(self, session: int) -> str:
         if self.session and session not in (0, self.session.session):
@@ -731,7 +753,7 @@ class HeadState:
 
 _LAMP_REQUESTS = (
     "head_fixed", "no_animal", "dark", "lamp", "behavior_lamps", "session_open", "session_resume", "session_confirm", "session_close",
-    "lamp_alive", "load_begin",
+    "lamp_alive", "load_begin", "behavior_return",
 )  # fmt: skip
 
 

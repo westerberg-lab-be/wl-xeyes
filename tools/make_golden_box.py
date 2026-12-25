@@ -45,6 +45,7 @@ USUAL: list[tuple[str, str, dict]] = [
     ("session_close-whichever", "session_close", {"session": 0}),
     ("lamp_alive", "lamp_alive", {"confirm": CONFIRM}),
     ("no_animal", "no_animal", {"confirm": CONFIRM}),
+    ("behavior_return", "behavior_return", {"session": SESSION, "number": CONFIRM}),
     ("behavior_lamps", "behavior_lamps", {"lamps": 2, "flash_delay_us": 70, "flash_us": 1050}),
     ("relay", "relay", {"on": 1}),
     ("move-back", "move", {"slide": 2, "steps": -200}),
@@ -53,7 +54,7 @@ USUAL: list[tuple[str, str, dict]] = [
 REFUSED = {
     "train": (1, 2), "eye": (2, 3), "records": (2, 3), "head_fixed": (1, 6, 8), "dark": (8,), "lamp": (1, 2, 6, 8),
     "session_open": (1, 2, 6, 8), "session_resume": (2, 6, 7, 8), "session_confirm": (2, 6, 7, 8), "session_close": (7, 8), "lamp_alive": (6,),
-    "no_animal": (1, 6, 8), "behavior_lamps": (1, 2, 6, 8), "relay": (1, 2), "move": (1, 2, 3),
+    "no_animal": (1, 6, 8), "behavior_lamps": (1, 2, 6, 8), "behavior_return": (6, 7, 8), "relay": (1, 2), "move": (1, 2, 3),
 }  # fmt: skip
 IN_A_SESSION = {
     "fw_major": 0, "fw_minor": 1, "fw_patch": 2, "boot_count": 17, "reset_cause": 1, "uptime_ms": 3_600_250,
@@ -141,7 +142,7 @@ def cases() -> list[dict]:
     add("report.answer.in-a-session", eyebox.encode_reply(seq(), "report", **IN_A_SESSION))
     add("report.answer.just-started", eyebox.encode_reply(seq(), "report", **STARTED))
     add("report.answer.each-its-own", eyebox.encode_reply(seq(), "report", **each_its_own(REPORT)))
-    for kind in ("train", "eye", "records", "session_open", "session_resume", "session_confirm", "behavior_lamps", "move"):
+    for kind in ("train", "eye", "records", "session_open", "session_resume", "session_confirm", "behavior_lamps", "behavior_return", "move"):
         add(f"{kind}.request.each-its-own", eyebox.encode_request(seq(), kind, **each_its_own(REQUESTS[kind][1])))
     add("batch.each-its-own", eyebox.encode_batch(seq(), **each_its_own(BATCH_HEAD) | {"n": 3, "records": [ONE_WORD, 1, 2]}))
     add("unknown.request.a-full-group-ends-it", full_group())
@@ -274,6 +275,7 @@ def says(head: int, confirm: int, at: int = 0) -> dict:
 OPENED = ask("session_open", confirm=LAST, **AS_FIXED)
 OPENED_FREE = ask("session_open", confirm=LAST, **AS_FREE)
 DARK, AGAIN = ask("dark"), ask("session_resume", confirm=LAST, **AS_FIXED)
+COME = ask("behavior_return", session=OURS, number=LAST + AFTER)
 #: How a new box comes into each of the contract's states at 0 ms, lit as far as the state allows. `LAST` is the last confirmation.
 INTO = {
     "NONE": [OPENED, ask("session_close", session=OURS)],
@@ -286,6 +288,8 @@ INTO = {
     "LOST-FREE": [OPENED_FREE, DARK],
 }
 INTO |= {f"KEPT-{state}": [*INTO[state], restart()] for state in ("FIXED", "FREED", "FREE")}
+INTO |= {"CUT": [OPENED, restart(cause=eyebox.POWER_ON)], "CUT-FREE": [OPENED_FREE, restart(cause=eyebox.POWER_ON)]}
+INTO |= {"BACK": [*INTO["CUT"], COME], "BACK-FREE": [*INTO["CUT-FREE"], COME]}
 
 
 def of_free(state: str) -> bool:
@@ -295,7 +299,12 @@ def of_free(state: str) -> bool:
 
 def new(state: str) -> int:
     """A number never seen, made for the start in which the box is there."""
-    return NEW + AFTER * state.startswith("KEPT")
+    return NEW + AFTER * state.startswith(("KEPT", "CUT", "BACK"))
+
+
+def last(state: str) -> int:
+    """The number given last: the confirmation, or in BACK the one that keeps the behavior lamps lit."""
+    return LAST + AFTER * state.startswith("BACK")
 
 
 def the_same_open(state: str) -> dict:
@@ -303,7 +312,7 @@ def the_same_open(state: str) -> dict:
 
 
 def the_same_resume(state: str) -> dict:
-    return {"confirm": LAST} | (AS_FREE if of_free(state) else AS_FIXED)
+    return {"confirm": last(state)} | (AS_FREE if of_free(state) else AS_FIXED)
 
 
 def confirming(confirm: int, head: int, session: int = OURS) -> dict:
@@ -314,11 +323,11 @@ def confirming(confirm: int, head: int, session: int = OURS) -> dict:
 EVENTS = {
     "head_fixed, new": lambda s: ("head_fixed", {"confirm": new(s)}),
     "head_fixed, of another start": lambda s: ("head_fixed", {"confirm": FOREIGN}),
-    "head_fixed, the last": lambda s: ("head_fixed", {"confirm": LAST}),
+    "head_fixed, the last": lambda s: ("head_fixed", {"confirm": last(s)}),
     "head_fixed, 0": lambda s: ("head_fixed", {"confirm": 0}),
     "no_animal, new": lambda s: ("no_animal", {"confirm": new(s)}),
     "no_animal, of another start": lambda s: ("no_animal", {"confirm": FOREIGN}),
-    "no_animal, the last": lambda s: ("no_animal", {"confirm": LAST}),
+    "no_animal, the last": lambda s: ("no_animal", {"confirm": last(s)}),
     "no_animal, 0": lambda s: ("no_animal", {"confirm": 0}),
     "lamp, another level above 0": lambda s: ("lamp", {"mv": 5000}),
     "lamp, 0": lambda s: ("lamp", {"mv": 0}),
@@ -329,7 +338,7 @@ EVENTS = {
     "session_open, fixed, new": lambda s: ("session_open", {"confirm": new(s)} | AS_FIXED | {"session": OTHER}),
     "session_open, free, new": lambda s: ("session_open", {"confirm": new(s)} | AS_FREE | {"session": OTHER}),
     "session_open, fixed, of another start": lambda s: ("session_open", {"confirm": FOREIGN} | AS_FIXED | {"session": OTHER}),
-    "session_open, another session with the last": lambda s: ("session_open", {"confirm": LAST} | AS_FIXED | {"session": OTHER}),
+    "session_open, another session with the last": lambda s: ("session_open", {"confirm": last(s)} | AS_FIXED | {"session": OTHER}),
     "session_open, confirmation 0": lambda s: ("session_open", {"confirm": 0} | AS_FIXED | {"session": OTHER}),
     "session_open, out of range": lambda s: ("session_open", {"confirm": new(s)} | AS_FIXED | {"session": OTHER, "lamp_mv": 5001}),
     "session_open, the one that opened its session, again": lambda s: ("session_open", the_same_open(s)),
@@ -344,8 +353,8 @@ EVENTS = {
     "session_confirm, its session, fixed, new": lambda s: ("session_confirm", confirming(new(s), 2)),
     "session_confirm, its session, free, new": lambda s: ("session_confirm", confirming(new(s), 1)),
     "session_confirm, its session, free, of another start": lambda s: ("session_confirm", confirming(FOREIGN, 1)),
-    "session_confirm, its session, the last": lambda s: ("session_confirm", confirming(LAST, 1 if of_free(s) else 2)),
-    "session_confirm, its session, the last with the other head": lambda s: ("session_confirm", confirming(LAST, 2 if of_free(s) else 1)),
+    "session_confirm, its session, the last": lambda s: ("session_confirm", confirming(last(s), 1 if of_free(s) else 2)),
+    "session_confirm, its session, the last with the other head": lambda s: ("session_confirm", confirming(last(s), 2 if of_free(s) else 1)),
     "session_confirm, its session, confirmation 0": lambda s: ("session_confirm", confirming(0, 1)),
     "session_confirm, another session, new": lambda s: ("session_confirm", confirming(new(s), 1, OTHER)),
     "session_confirm, head not 1 or 2": lambda s: ("session_confirm", confirming(new(s), 3)),
@@ -353,15 +362,21 @@ EVENTS = {
     "session_close, 0": lambda s: ("session_close", {"session": 0}),
     "session_close, another session": lambda s: ("session_close", {"session": OTHER}),
     "dark": lambda s: ("dark", {}),
-    "lamp_alive, the last": lambda s: ("lamp_alive", {"confirm": LAST}),
+    "lamp_alive, the last": lambda s: ("lamp_alive", {"confirm": last(s)}),
     "lamp_alive, another or 0": lambda s: ("lamp_alive", {"confirm": new(s)}),
+    "behavior_return, its session, new": lambda s: ("behavior_return", {"session": OURS, "number": new(s)}),
+    "behavior_return, its session, of another start": lambda s: ("behavior_return", {"session": OURS, "number": FOREIGN}),
+    "behavior_return, its session, the last": lambda s: ("behavior_return", {"session": OURS, "number": last(s)}),
+    "behavior_return, its session, 0": lambda s: ("behavior_return", {"session": OURS, "number": 0}),
+    "behavior_return, another session, new": lambda s: ("behavior_return", {"session": OTHER, "number": new(s)}),
     "load_begin": lambda s: ("load_begin", {}),
 }  # fmt: skip
 #: Those that no request makes.
 SILENT = "60 s without lamp_alive; for what waits, 60 s since the start"
 OVER = "30 minutes since the confirmation"
 RESTARTS = "the box restarts without a loss of power, and can tell"
-POWER_LOST = "the box restarts after a loss of power, or for a cause that is not bridged"
+POWER_LOST = "the box restarts after a loss of power"
+UNCLEAR = "the box restarts for a cause that is neither"
 IN_DOUBT = "the box restarts, its note in doubt or missing"
 
 
@@ -369,11 +384,13 @@ def by_event(event: str, state: str) -> list[dict]:
     if event == SILENT:
         return [wait(59_999), wait(60_000)]
     if event == OVER:
-        return [*(ask("lamp_alive", at, confirm=LAST) for at in range(50_000, 1_800_000, 50_000)), wait(1_799_999), wait(1_800_000)]
+        return [*(ask("lamp_alive", at, confirm=last(state)) for at in range(50_000, 1_800_000, 50_000)), wait(1_799_999), wait(1_800_000)]
     if event == RESTARTS:
         return [restart(500)]
     if event == POWER_LOST:
         return [restart(500, cause=eyebox.POWER_ON)]
+    if event == UNCLEAR:
+        return [restart(500, cause=eyebox.HELD_BREAK)]
     if event == IN_DOUBT:
         return [restart(500, "damaged")]
     kind, fields = EVENTS[event](state)
@@ -479,6 +496,8 @@ STORIES |= {
     "a power cut, a flash that takes no note and no zeros, then a restart that would be bridged": [
         OPENED, flash("no notes", 100), restart(200, cause=eyebox.POWER_ON), AGAIN | {"at": 250}, flash("good", 300), restart(400), AGAIN | {"at": 500},
         says(2, NEW + 2 * AFTER, 600), restart(700), ask("session_resume", 800, confirm=NEW + 2 * AFTER, **AS_FIXED)],
+    "a power cut, a flash that takes no note and no zeros, nothing asked, then a restart that would be bridged": [
+        OPENED, flash("no notes", 100), restart(200, cause=eyebox.POWER_ON), flash("good", 300), restart(400), AGAIN | {"at": 500}],
     "a flash that takes no note and no zeros, a restart that is bridged": [OPENED, flash("no notes", 100), restart(200), AGAIN | {"at": 300}],
     "a power cut, a flash that is full": [OPENED, flash("full"), restart(100, cause=eyebox.POWER_ON), flash("good", 200), restart(300), AGAIN | {"at": 400}],
 }  # fmt: skip
@@ -504,6 +523,72 @@ for _cut in ("before", "half", "after"):
         f"power cut {_cut}: a resume": [OPENED, restart(100), AGAIN | {"at": 200, "cut": _cut}, AGAIN | {"at": 300}],
         f"power cut {_cut}: the same number after it": [ask("session_open", confirm=NEW, cut=_cut, **AS_FIXED), ask("session_open", 100, confirm=NEW, **AS_FIXED)],
     }
+# After a loss of power the behavior lamps come back when they are asked for, and the eye lamp never by that (the PI, 2026-12-25)
+
+
+def come(starts: int, at: int, number: int = 7007, session: int = OURS) -> dict:
+    return ask("behavior_return", at, session=session, number=of(number, START + starts))
+
+
+CUT = restart(100, cause=eyebox.POWER_ON)
+STORIES |= {
+    "behavior lamps back: fixed, and a person confirms": [OPENED, CUT, come(1, 200), come(1, 300), ask("lamp_alive", 300, confirm=of(7007, START + 1)),
+                                                          says(2, NEW + AFTER, 400), DARK | {"at": 500}, come(1, 600, 7008)],
+    "behavior lamps back: free, and a person confirms": [OPENED_FREE, CUT, come(1, 200), says(1, NEW + AFTER, 300)],
+    "behavior lamps back: said to be free before the cut": [*INTO["FREED"], CUT, come(1, 200), says(2, NEW + AFTER, 300)],
+    "behavior lamps back: the eye lamp by no old number": [OPENED, CUT, come(1, 200), AGAIN | {"at": 300}, come(1, 400, 7008)],
+    "behavior lamps back: their number is no confirmation": [OPENED, CUT, come(1, 200), says(2, of(7007, START + 1), 300), says(2, of(7007, START + 1), 400)],
+    "behavior lamps back: their number is no confirmation, with head 0": [OPENED, CUT, come(1, 200), says(0, of(7007, START + 1), 300)],
+    "behavior lamps back: their number does not resume": [OPENED, CUT, come(1, 200), ask("session_resume", 300, confirm=of(7007, START + 1), **AS_FIXED)],
+    "behavior lamps back: their number does not resume, with head 0": [
+        OPENED, CUT, come(1, 200), ask("session_resume", 300, confirm=of(7007, START + 1), **AS_FREE | {"head": 0})],
+    "behavior lamps back: lamp in that state": [OPENED, CUT, come(1, 200), ask("lamp", 300, mv=1500), ask("lamp", 300, mv=0), wait(400)],
+    "behavior lamps back: a brown-out": [OPENED, restart(100, cause=eyebox.BROWN_OUT), come(1, 200)],
+    "behavior lamps back: twice": [OPENED, CUT, come(1, 200), restart(300, cause=eyebox.POWER_ON), come(1, 400), come(2, 500)],
+    "behavior lamps back: twice, the right number at once": [OPENED, CUT, come(1, 200), restart(300, cause=eyebox.POWER_ON), come(2, 400)],
+    "behavior lamps back: then the box's own program restarts": [OPENED, CUT, come(1, 200), restart(300), come(2, 400), AGAIN | {"at": 500}],
+    "behavior lamps back: a cut while a confirmation waits": [OPENED, restart(100), restart(200, cause=eyebox.POWER_ON), come(2, 300)],
+    "behavior lamps back: not in place of a resume": [OPENED, restart(100), come(1, 200), AGAIN | {"at": 300}],
+    "behavior lamps back: 59.999 s after the start": [OPENED, CUT, come(1, 60_099)],
+    "behavior lamps back: 60 s after the start": [OPENED, CUT, come(1, 60_100), restart(60_200, cause=eyebox.POWER_ON), come(2, 60_300)],
+    "behavior lamps back: dark after 60 s of silence": [OPENED, CUT, come(1, 200), ask("lamp_alive", 1000, confirm=of(7007, START + 1)), wait(60_999), wait(61_000),
+                                                        restart(61_100, cause=eyebox.POWER_ON), come(2, 61_200)],
+    "behavior lamps back: silence before the cut": [OPENED, wait(60_000), restart(60_100, cause=eyebox.POWER_ON), come(1, 60_200)],
+    "behavior lamps back: another session's number": [OPENED, CUT, come(1, 200, session=OTHER), come(1, 300, 7008)],
+    "behavior lamps back: session 0": [OPENED, CUT, come(1, 200, session=0), come(1, 300, 7008)],
+    "behavior lamps back: a session that was closed": [OPENED, ask("session_close", session=OURS), CUT, come(1, 200)],
+    "behavior lamps back: no session ever": [CUT, come(1, 200), come(1, 300, 7008, 0)],
+    "behavior lamps back: opened without them": [ask("session_open", confirm=LAST, **AS_FIXED | NO_LAMPS), CUT, come(1, 200)],
+    "behavior lamps back: steady as it was opened": [ask("session_open", confirm=LAST, **AS_FREE | STEADY), CUT, come(1, 200)],
+    "behavior lamps back: number 0": [OPENED, CUT, come(1, 200) | {"number": 0}],
+    "behavior lamps back: a number of an earlier start": [OPENED, CUT, come(0, 200)],
+    "behavior lamps back: a flash that is dead for one start only": [OPENED, flash("dead", 50), CUT, come(1, 200), flash("good", 300),
+                                                                     restart(400, cause=eyebox.POWER_ON), come(1, 500)],
+    "behavior lamps back: a flash that is dead, and a restart before anything is asked": [
+        OPENED, flash("dead", 50), CUT, flash("good", 300), restart(400), come(1, 500)],
+    "behavior lamps back: a number that has ended": [*INTO["SETUP"], restart(50), ask("head_fixed", 60, confirm=NEW + AFTER),
+                                                     ask("session_open", 70, confirm=NEWER + AFTER, **AS_FIXED), restart(80, cause=eyebox.POWER_ON),
+                                                     ask("head_fixed", 90, confirm=of(7007, START + 2)), come(2, 200)],
+}  # fmt: skip
+for _cause in (*range(8), 255):
+    STORIES[f"behavior lamps back: cause {_cause}"] = [OPENED, DARK, says(1, NEW), restart(100, cause=_cause), come(1, 200)]
+for _end in (DARK, ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS), ask("session_close", session=OURS)):
+    STORIES[f"behavior lamps back: not after {_end['kind']} in FIXED"] = [OPENED, _end, CUT, come(1, 200)]
+    STORIES[f"behavior lamps back: {_end['kind']} just after the cut"] = [OPENED, CUT, _end | {"at": 200}, come(1, 300)]
+    STORIES[f"behavior lamps back: {_end['kind']}, and another cut"] = [OPENED, CUT, come(1, 200), _end | {"at": 300}, restart(400, cause=eyebox.POWER_ON), come(2, 500)]
+for _note in ("missing", "damaged", "half written", "another version"):
+    STORIES[f"behavior lamps back: a note that is {_note}"] = [OPENED, restart(100, _note, eyebox.POWER_ON), come(1, 200)]
+for _how in ("full", "no notes", "dead"):
+    STORIES[f"behavior lamps back: a flash that is {_how}"] = [OPENED, CUT, flash(_how, 150), come(1, 200), flash("good", 300), come(1, 400, 7008)]
+STORIES["behavior lamps back: the count is lost"] = [OPENED, restart(100, cause=eyebox.POWER_ON, count="lost"), come(-START, 200), come(1, 300)]
+for _cut in ("before", "half", "after"):
+    STORIES[f"behavior lamps back: power cut {_cut} their note"] = [OPENED, CUT, come(1, 200) | {"cut": _cut}, come(1, 300)]
+    STORIES[f"behavior lamps back: power cut {_cut} their note, then the right number"] = [OPENED, CUT, come(1, 200) | {"cut": _cut}, come(2, 300)]
+STORIES |= {
+    f"an answer 8 to {_end['kind']}, then a restart that would be bridged": [OPENED, flash("dead"), _end, flash("good", 50), restart(100), AGAIN | {"at": 200}]
+    for _end in (DARK, ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS), ask("session_close", session=OURS))}  # fmt: skip
+STORIES["an answer 8 to dark, then 0, then a restart"] = [OPENED, flash("dead"), DARK, flash("good", 50), DARK | {"at": 60}, says(2, NEW, 70), restart(100),
+                                                          ask("session_resume", 200, confirm=NEW, **AS_FIXED)]  # fmt: skip
 #: What Call 4 and part 7 refuse with 2, and the most that they take.
 OUT_OF_RANGE: list[dict] = [
     {"session": 0}, {"head": 0}, {"head": 3}, {"lamp_mv": 5001}, {"head": 1, "lamp_mv": 1}, {"lamps": 3}, {"flash_delay_us": 501},
@@ -533,7 +618,7 @@ def renewing(state: str) -> list[tuple[str, dict]]:
             play(box, step)
         kind, fields = asks(state)
         box.ask(0, kind, **fields)
-        if event != "lamp_alive, the last" and box.confirm == LAST:
+        if event != "lamp_alive, the last" and box.confirm == last(state):
             left.append((kind, fields))
     return left
 
@@ -541,7 +626,7 @@ def renewing(state: str) -> list[tuple[str, dict]]:
 def edges() -> dict[str, list[dict]]:
     """What must not lengthen a time, asked in the middle of it, and then the time's last ms."""
     told = {}
-    for state in ("SETUP", "EMPTY", "FIXED", "FREED", "FREE"):
+    for state in ("SETUP", "EMPTY", "FIXED", "FREED", "FREE", "BACK"):
         between = [ask(kind, 30_000 + 100 * at, **fields) for at, (kind, fields) in enumerate(renewing(state))]
         told[f"only lamp_alive moves the 60 s: {state}"] = [*INTO[state], *between, wait(59_999), wait(60_000)]
         alive = [ask("lamp_alive", at, confirm=LAST) for at in range(50_000, 1_800_000, 50_000)]
@@ -569,6 +654,8 @@ def by_release() -> list[tuple[str, list | None, list[dict]]]:
             DARK | {"at": 300}, says(1, NEW + AFTER, 300), DARK | {"at": 400}, says(1, NEWER + AFTER, 400), ask("session_close", 500, session=OURS),
             ask("session_open", 600, confirm=of(5005, START + 1), **free), ask("session_close", 700, session=OURS),
             ask("no_animal", 800, confirm=of(6006, START + 1)), ask("behavior_lamps", 800, **FLASH)]))  # fmt: skip
+        told.append((f"behavior lamps back: {name}", released, [
+            ask("session_open", confirm=LAST, **fixed), CUT, come(1, 200), ask("behavior_lamps", 300, **NO_LAMPS), come(1, 400, 7008)]))  # fmt: skip
     return told
 
 
@@ -590,7 +677,7 @@ def play(box: HeadState, step: dict) -> dict:
 
     def watch(note: eyebox.Note | None) -> None:
         said = {"zeros": True} if note is None else {
-            "session": note.session.session if note.session else 0, "right": list(note.right or (0, 0)), "ended": list(note.ended), "start": note.start}  # fmt: skip
+            "session": note.session.session if note.session else 0, "right": list(note.right or (0, 0)), "behavior": int(note.behavior), "ended": list(note.ended), "start": note.start}  # fmt: skip
         notes.append({"out": outputs(box)} | said)
 
     memory.watch = watch
@@ -628,7 +715,7 @@ def box_of(trace: dict) -> HeadState:
 
 def traces() -> list[dict]:
     told = [(name, [3, 1050], steps) for name, steps in (STORIES | edges()).items()] + by_release()
-    for event in (*EVENTS, SILENT, OVER, RESTARTS, POWER_LOST, IN_DOUBT):
+    for event in (*EVENTS, SILENT, OVER, RESTARTS, POWER_LOST, UNCLEAR, IN_DOUBT):
         told += [(f"table: {event}: {state}", [3, 1050], [*into, *by_event(event, state)]) for state, into in INTO.items()]
     starts = dict.fromkeys((name for name, _, _ in told), START - 1)
     last = eyebox.COUNT_MAX

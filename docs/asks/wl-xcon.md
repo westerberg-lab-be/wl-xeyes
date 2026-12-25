@@ -313,7 +313,8 @@ a head that was last said to be free.
    after it. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
 4. **When all lamps went dark after 60 s of silence of our own programs towards the box (a hang, or the link cut; never wl-xcon's silence), a person must say how the head is before they come back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
    `warnings` ask for it. `confirmed` is true only if a person has just confirmed that very thing; no program remembers it or fills it in.
-   **You do the same after the box lost its power, and at its third restart within 10 minutes** (the PI, 2026-12-25): `head` is "unknown", a person confirms, you send `head`. A single short restart of the box's own program brings the lamps back by itself.
+   **You do the same after the box lost its power, and at its third restart within 10 minutes** (the PI, 2026-12-25): `head` is "unknown", a person confirms, you send `head`.
+   **After a loss of power the behavior lamps come back by themselves meanwhile, and only the eye lamp waits** (the PI, later that day: "Behavior lamps come back alone"): `behavior_lamps_lit` goes false and then true while `head` stays "unknown", so never take it for a confirmation. It holds for a gap under 60 s, not at the third restart, and not if these lamps had been put out. You send nothing for it. A single short restart of the box's own program brings the lamps back by itself.
 5. **Setup has a confirmation of its own.** To aim the eye cameras before a session, a person confirms that the head is fixed (`head` "fixed", `confirmed` true); it holds for 30 minutes
    at most, and never counts for an opening.
 6. **An empty booth has another one, "no animal"** (`head` "no animal", `confirmed` true), for the light meter, the model eye and focusing: a button and a sentence of its own, not to be taken
@@ -327,7 +328,7 @@ a head that was last said to be free.
    | Code | What staff read |
    |---|---|
    | `box_memory` | The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box |
-   | `box_power_lost` | The eye box lost its power, or restarted for a reason it cannot tell. The lamps stay dark until a person looks and confirms the head again |
+   | `box_power_lost` | The eye box lost its power, or restarted for a reason it cannot tell. The eye lamp stays dark until a person looks and confirms the head again. After a loss of power the behavior lamps come back by themselves |
    | `box_restarts` | The eye box restarts again and again. The lamps stay dark until a person looks and confirms the head again. Have the box looked at |
    | `box_restart_soon` | The eye box needs a restart soon. Restart it after this session has been closed |
 

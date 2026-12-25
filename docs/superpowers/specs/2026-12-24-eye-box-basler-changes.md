@@ -241,6 +241,9 @@ lamp could go on shining on an animal whose head was released after its session.
   tracker or a restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that and as long as its note can be read. **Amended again the same day (PI: "Only after a restart"; "After 3 in 10 minutes").**
   This holds only for a restart of the box's own program. After a loss of power, or for a cause that the box cannot tell, it ends the confirmation itself, and the lamps stay dark until a
   person confirms again; the session stays open. And two restarts within 10 minutes are bridged, the third is not: the lamps stay dark with a warning until a person confirms, which begins the count anew.
+  **Amended a third time that day (PI: "Behavior lamps come back alone").** "In an open session the behavior lamps come back by themselves after a power cut, and only the eye lamp waits for a person. The behavior video then has only a short dark gap, but lamps light up without anyone having looked." The box lights nothing by itself: a
+  tracker that holds this very session open asks for it, within the same 60 seconds and not at the third restart in 10 minutes. The behavior lamps then have the mode that the session was opened with, if it is
+  released, and a person's 0 stays 0. No head is confirmed by it, and the eye lamp stays dark until a person confirms.
 - **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
@@ -361,6 +364,7 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
 | The box itself restarts in a session (§6.3; welfare item 2) | "Back on by itself, with memory", between that, "a person confirms" and "keep the current plan" |
 | The same after a real power cut (§6.3; welfare item 2) | "Only after a restart" |
+| The behavior lamps after a real power cut (§6.3; welfare item 2) | "Behavior lamps come back alone" |
 | A box that restarts again and again (§6.3; welfare item 2) | "After 3 in 10 minutes" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
 | An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
