@@ -33,8 +33,8 @@ USUAL: list[tuple[str, str, dict]] = [
     ("eye-release", "eye", {"eye": 1, "what": 2, "at": 123506}),
     ("records", "records", {"run": 3, "first": 123440, "n": 10}),
     ("head_fixed", "head_fixed", {"confirm": CONFIRM}),
-    ("dark", "dark", {"start": 0}),
-    ("dark-of-one-start", "dark", {"start": 17}),
+    ("dark", "dark", {"silence": 0}),
+    ("dark-for-silence", "dark", {"silence": 1}),
     ("lamp", "lamp", {"mv": 143}),
     ("lamp-zero", "lamp", {"mv": 0}),
     ("session_open-fixed", "session_open", OPEN),
@@ -209,7 +209,7 @@ def records() -> list[dict]:
 
 
 def streams() -> list[dict]:
-    lamp, dark = eyebox.encode_request(7, "lamp", mv=143), eyebox.encode_request(8, "dark", start=0)
+    lamp, dark = eyebox.encode_request(7, "lamp", mv=143), eyebox.encode_request(8, "dark", silence=0)
     done, unasked = eyebox.encode_reply(8, "dark", "ok"), eyebox.encode_batch(200, **batch(1))
     broken = lamp[:4] + bytes([lamp[4] ^ 1 or 2]) + lamp[5:]
     made = [
@@ -275,7 +275,8 @@ def says(head: int, confirm: int, at: int = 0) -> dict:
 
 OPENED = ask("session_open", confirm=LAST, **AS_FIXED)
 OPENED_FREE = ask("session_open", confirm=LAST, **AS_FREE)
-DARK, AGAIN = ask("dark", start=0), ask("session_resume", confirm=LAST, **AS_FIXED)
+HUSH = ask("dark", silence=1)  #: the tracker's own, after 60 s without an answer
+DARK, AGAIN = ask("dark", silence=0), ask("session_resume", confirm=LAST, **AS_FIXED)
 COME = ask("behavior_return", session=OURS, number=LAST + AFTER)
 #: How a new box comes into each of the contract's states at 0 ms, lit as far as the state allows. `LAST` is the last confirmation.
 INTO = {
@@ -301,11 +302,6 @@ def of_free(state: str) -> bool:
 def new(state: str) -> int:
     """A number never seen, made for the start in which the box is there."""
     return NEW + AFTER * state.startswith(("KEPT", "CUT", "BACK"))
-
-
-def made_in(state: str) -> int:
-    """The `boot_count` there."""
-    return new(state) >> 32
 
 
 def last(state: str) -> int:
@@ -367,9 +363,8 @@ EVENTS = {
     "session_close, its session": lambda s: ("session_close", {"session": OURS}),
     "session_close, 0": lambda s: ("session_close", {"session": 0}),
     "session_close, another session": lambda s: ("session_close", {"session": OTHER}),
-    "dark": lambda s: ("dark", {"start": 0}),
-    "dark, of this start": lambda s: ("dark", {"start": made_in(s)}),
-    "dark, of an earlier start": lambda s: ("dark", {"start": START - 1}),
+    "dark": lambda s: ("dark", {"silence": 0}),
+    "dark, for silence": lambda s: ("dark", {"silence": 1}),
     "lamp_alive, the last": lambda s: ("lamp_alive", {"confirm": last(s)}),
     "lamp_alive, another or 0": lambda s: ("lamp_alive", {"confirm": new(s)}),
     "behavior_return, its session, new": lambda s: ("behavior_return", {"session": OURS, "number": new(s)}),
@@ -565,12 +560,20 @@ STORIES |= {
     "behavior lamps back: a number of an earlier start, then a right one": [OPENED, CUT, come(0, 200), come(1, 300)],
     "behavior lamps back: a number of an earlier start while they are lit": [OPENED, CUT, come(1, 200), come(0, 300, 7008), come(1, 400, 7009)],
     "behavior lamps back: a number for a start to come": [OPENED, CUT, come(2, 200), come(1, 300)],
-    "behavior lamps back: a dark of an earlier start is of what was lit then": [OPENED, CUT, DARK | {"at": 200, "start": START}, come(1, 300)],
-    "behavior lamps back: a dark of an earlier start while a resume waits": [OPENED, restart(100), DARK | {"at": 200, "start": START}, AGAIN | {"at": 300}, come(1, 400)],
-    "behavior lamps back: a dark of an earlier start while all is lit": [OPENED, restart(100), AGAIN | {"at": 200}, DARK | {"at": 300, "start": START}, come(1, 400)],
-    "behavior lamps back: not after a dark of this start": [OPENED, CUT, DARK | {"at": 200, "start": START + 1}, come(1, 300)],
-    "behavior lamps back: not after a dark of a start to come": [OPENED, CUT, DARK | {"at": 200, "start": START + 2}, come(1, 300)],
-    "behavior lamps back: a dark of an earlier start does not undo a 0": [OPENED, DARK, CUT, DARK | {"at": 200, "start": START}, come(1, 300)],
+    "behavior lamps back: a dark for silence keeps them": [OPENED, CUT, HUSH | {"at": 200}, come(1, 300)],
+    "behavior lamps back: a dark for silence while a resume waits": [OPENED, restart(100), HUSH | {"at": 200}, AGAIN | {"at": 300}, come(1, 400)],
+    "behavior lamps back: a dark for silence while all is lit": [OPENED, HUSH | {"at": 200}, AGAIN | {"at": 300}, come(0, 400)],
+    "behavior lamps back: a dark with 2 is one with 0": [OPENED, HUSH | {"at": 200, "silence": 2}, come(0, 300)],
+    "behavior lamps back: a dark for silence does not undo a 0": [OPENED, DARK, HUSH | {"at": 200}, come(0, 300)],
+    "behavior lamps back: a dark for silence does not undo a close": [OPENED, HUSH, ask("session_close", 100, session=OURS), HUSH | {"at": 200}, come(0, 300)],
+    "behavior lamps back: after our own silence": [OPENED, wait(60_000), AGAIN | {"at": 60_100}, come(0, 60_200), says(2, NEW, 60_300)],
+    "behavior lamps back: after our own silence of 10 hours, a free head": [OPENED_FREE, wait(60_000), come(0, 36_000_000)],
+    "behavior lamps back: after our own silence, twice": [OPENED, wait(60_000), come(0, 60_100), wait(120_100), come(0, 120_200, 7007), come(0, 120_300, 7008)],
+    "behavior lamps back: after our own silence, a new number each time": [OPENED, wait(60_000), come(0, 60_100), wait(120_100), come(0, 120_200, 7008)],
+    "behavior lamps back: our own silence, then the box restarts": [OPENED, wait(60_000), restart(60_100), AGAIN | {"at": 60_200}, come(1, 60_300)],
+    "behavior lamps back: our own silence, and never lit": [ask("session_open", confirm=LAST, **AS_FIXED | NO_LAMPS), wait(60_000), come(0, 60_100)],
+    "behavior lamps back: our own silence, and an old copy of an earlier session": [OPENED, wait(60_000), come(0, 60_100, session=OTHER), come(0, 60_200, 7008)],
+    "behavior lamps back: our own silence, then the count is lost": [OPENED, wait(60_000), restart(60_100, count="lost"), come(-START, 60_200)],
     "behavior lamps back: dark after 60 s of silence": [OPENED, CUT, come(1, 200), ask("lamp_alive", 1000, confirm=of(7007, START + 1)), wait(60_999), wait(61_000),
                                                         restart(61_100, cause=eyebox.POWER_ON), come(2, 61_200)],
     "behavior lamps back: silence before the cut": [OPENED, wait(60_000), restart(60_100, cause=eyebox.POWER_ON), come(1, 60_200)],
@@ -600,6 +603,9 @@ for _note in ("missing", "damaged", "half written", "another version"):
     STORIES[f"behavior lamps back: a note that is {_note}"] = [OPENED, restart(100, _note, eyebox.POWER_ON), come(1, 200)]
 for _how in ("full", "no notes", "dead"):
     STORIES[f"behavior lamps back: a flash that is {_how}"] = [OPENED, CUT, flash(_how, 150), come(1, 200), flash("good", 300), come(1, 400, 7008)]
+for _off in (DARK, ask("session_close", session=OURS), ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS)):
+    STORIES[f"behavior lamps back: {_off['kind']} before our own silence"] = [OPENED, _off | {"at": 100}, wait(60_100), come(0, 60_200)]
+    STORIES[f"behavior lamps back: {_off['kind']} after our own silence"] = [OPENED, wait(60_000), _off | {"at": 60_100}, come(0, 60_200)]
 for _off in (ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS), DARK):
     STORIES[f"off twice on a flash that is dead: {_off['kind']}"] = [
         OPENED, flash("dead"), _off | {"at": 100}, _off | {"at": 200}, flash("good", 300), restart(400), come(1, 500)]
@@ -755,9 +761,9 @@ def traces() -> list[dict]:
         ask("head_fixed", confirm=of(1)), ask("no_animal", confirm=of(2)), ask("session_open", confirm=of(3), **AS_FIXED), ask("session_open", confirm=of(4, far), **AS_FIXED),
         DARK, says(2, of(5)), says(1, of(6)), says(2, of(7, far))]))  # fmt: skip
     starts[told[-1][0]] = far - 1
-    told.append(("a dark whose start is 65536 lower", [3, 1050], [
-        ask("session_open", confirm=of(3, far), **AS_FIXED), DARK | {"start": START}, ask("behavior_return", 100, session=OURS, number=of(4, far)),
-        DARK | {"at": 200, "start": far}, ask("behavior_return", 300, session=OURS, number=of(5, far))]))  # fmt: skip
+    told.append(("a behavior_return whose start is 65536 lower", [3, 1050], [
+        ask("session_open", confirm=of(3, far), **AS_FIXED), wait(60_000), ask("behavior_return", 60_100, session=OURS, number=of(4)),
+        ask("behavior_return", 60_200, session=OURS, number=of(5, far))]))  # fmt: skip
     starts[told[-1][0]] = far - 1
     made = []
     for name, released, steps in told:

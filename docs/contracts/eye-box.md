@@ -74,7 +74,7 @@ program that opens the line throws away what is unsent and unread, and sends one
 | 0x03 | `eye` | `eye` u8, `what` u8, `at` u32 | 2, 3 |
 | 0x04 | `records` | `run` u8, `first` u32, `n` u8 | 2, 3 |
 | 0x10 | `head_fixed` | `confirm` u64 | 1, 6, 8 |
-| 0x11 | `dark` | `start` u32 | 8 |
+| 0x11 | `dark` | `silence` u8 | 8 |
 | 0x12 | `lamp` | `mv` u16 | 1, 2, 6, 8 |
 | 0x13 | `session_open` | `session` u64, `head` u8, `confirm` u64, `lamp_mv` u16, `lamps` u8, `flash_delay_us` u16, `flash_us` u16 | 1, 2, 6, 8 |
 | 0x14 | `session_resume` | `session` u64, `head` u8, `confirm` u64, `lamp_mv` u16, `lamps` u8, `flash_delay_us` u16, `flash_us` u16 | 2, 6, 7, 8 |
@@ -87,8 +87,8 @@ program that opens the line throws away what is unsent and unread, and sends one
 | 0x20 | `relay` | `on` u8 | 1, 2 |
 | 0x21 | `move` | `slide` u8, `steps` i32 | 1, 2, 3 |
 
-**`dark` is taken whatever `start` says, and all lamps go dark.** `start` 0 is a person's, and every other `dark` but one: it ends everything. **The one that names a start of the box is the tracker's own, after 60 s without an answer** (part 8, point 2). **While the box reports `boot_count` 0 it counts as 0.** If the box has started since, it
-ends what is in force or waits and leaves the behavior lamps their right to come back (part 6), since the silence was the box's own; if not, it is as with 0. **[ours]**
+**`dark` is never refused, and all lamps go dark, whatever `silence` says.** 1 is the tracker's own, after 60 s without an answer (part 8, point 2): the box does as if its own 60 s had run out, so the behavior lamps keep their right to come back (part 6). **With 0, and any other number, it ends everything.** The 1 is
+needed for a link that carries our requests and loses the answers: without it the lamps would stay lit for up to 60 s more, and with 0 they could not come back. **[ours]**
 
 0x30 `load_begin`, 0x31 `load_chunk` and 0x32 `load_commit` are kept for firmware loading. The plan's Task 9 writes their payloads and golden cases
 here; until then the box answers them 5 and a reader reads them as unknown. What `load_begin` does to the lamps is settled already (part 7).
@@ -253,11 +253,11 @@ between the report and the request, the request is refused, and a person confirm
 **What ends a confirmation.** Everything here makes both lamps dark at the same moment, and the box never takes that number again:
 1. `dark`.
 2. `session_close`, but for one that names another session than the open one.
-3. 60 s without a `lamp_alive` that carries it: at 60 000 ms, not at 59 999.
+3. 60 s without a `lamp_alive` that carries it: at 60 000 ms, not at 59 999; or a `dark` with `silence` 1. The behavior lamps keep their right to come back.
 4. 30 minutes since it was given, for a setup and for "no animal". A change of level, or the same confirmation again, does not lengthen them.
 5. A change of state: another confirmation that is taken in its place, `session_open` out of a setup among them.
 6. **A refused `session_open`**, out of a setup or out of "no animal", unless the refusal is 1.
-7. A refused `session_resume`, for any reason. If it comes after a restart, with nothing in force, the behavior lamps keep their right to come back.
+7. A refused `session_resume`, for any reason. If nothing is in force, after a restart or a silence, the behavior lamps keep their right to come back.
 8. A refused `head_fixed`, `no_animal` or `session_confirm`, unless the refusal is 1 **[dark]**.
 9. `load_begin`, unless a session is open.
 10. `lamp` 0 in a session, if the confirmation gives an eye lamp level above 0; and `behavior_lamps` 0 in one, if the behavior lamps are lit or may come back, **also while their mode is not released** **[dark]**. Both are then the same as `dark` with 0, so all lamps go out: no note is written beside a lit lamp. In a session that was opened with `lamps` 0, `behavior_lamps` 0 finds all as it asks and changes nothing, and the eye lamp stays lit.
@@ -273,13 +273,13 @@ The box keeps the last 64 that ended, also over a restart: first the one that wa
 **Only `lamp_alive` moves the 60 s.** They begin when a confirmation comes into force and run while one is. No `report`, `records`, `eye`, `lamp` or anything else
 counts, and no refused `lamp_alive`; the same `session_resume` again does not either.
 
-### The behavior lamps after a restart
+### The behavior lamps after a restart or a silence
 
-**"Behavior lamps come back alone" (the PI, 2026-12-25), and later that day "Come back at any time":** "As long as the session is open, the behavior lamps come back by themselves, even after an hour without power", **and "Come back in these cases too":** "The behavior lamps come back by themselves after every restart in an open session. Only the eye lamp waits for a person." So they light up without anyone having looked, also after hours, and again and again if the box keeps restarting. The eye lamp is not touched by it: its rules are those of the note, below.
+**"Behavior lamps come back alone" (the PI, 2026-12-25), and later that day "Come back at any time":** "As long as the session is open, the behavior lamps come back by themselves, even after an hour without power", **and "Come back in these cases too":** "The behavior lamps come back by themselves after every restart in an open session. Only the eye lamp waits for a person." **And after our PC program was itself away for 60 s or more, "Behavior lamps come back too":** "When the PC program is running again and the session is still open, the behavior lamps come on by themselves. Only the eye lamp waits for a person." **The box cannot tell a cable from a program, so it is one rule for every silence; for the cable alone the PI has not said so himself [ours, for his next review].** So they light up without anyone having looked, also after hours, and again and again if the box keeps restarting. The eye lamp is not touched by it: its rules are those of the note, below.
 - **The box lights nothing by itself.** The tracker that holds this very session open asks for it with **`behavior_return`**: the `session` and a `number`. It carries no head, no level and no mode. The box gives the behavior lamps what the session was opened with, if it is released, and the eye lamp nothing.
-- **It is taken after a start of any cause, at any time after it and after any number of restarts, if all of this is so:** the note is whole and names this very session; it says that the behavior lamps may come back; `number` was made for this start; `boot_count` is not 0; and a new note was written and read back first. Else it is dark, and refused with 7, 6 or 8. It may take the place of a `session_resume`: a confirmation that waits has ended then.
-- **The note says so from the moment a confirmation, "fixed" or "free", is given in a session that has a behavior mode, until these lamps are put out:** by `dark`, by `behavior_lamps` 0, by `lamp` 0 where that ends the confirmation, by a close, by 60 s of our programs' silence while a confirmation or a `number` is in force, or by a refusal that darkens. **So a person's 0 stays 0**, over any number of restarts, until a person confirms the head again.
-- **What a restart leaves undone does not end it:** no cause of a restart, no time after one, no refused `session_resume` after one, and no 60 s that ran out for a confirmation that waits. **Nor does what was made before the restart and arrives after it:** a `behavior_return` with this session and a number of an earlier start is refused with 6, and a `dark` that names an earlier start is done; both leave all dark and the right as it was. Any other refused `behavior_return` ends it.
+- **It is taken after a start of any cause and after a silence, at any time after it and any number of times, if all of this is so:** the note is whole and names this very session; it says that the behavior lamps may come back; `number` was made for this start; `boot_count` is not 0; and a new note was written and read back first. Else it is dark, and refused with 7, 6 or 8. It may take the place of a `session_resume`: a confirmation that waits has ended then.
+- **The note says so from the moment a confirmation, "fixed" or "free", is given in a session that has a behavior mode, until these lamps are put out:** by `dark`, by `behavior_lamps` 0, by `lamp` 0 where that ends the confirmation, by a close, or by a refusal that darkens. **So a person's 0 stays 0**, over any number of restarts, until a person confirms the head again.
+- **A restart and a silence do not end it:** no cause of a restart, no time after one, no refused `session_resume` while nothing is in force, no 60 s that ran out, for a confirmation or a `number` in force or for one that waits, and no `dark` with `silence` 1. Each confirmation and each `number` has ended by it all the same, for good. **Nor does a `behavior_return` with this session and a number of an earlier start:** it is refused with 6, all is dark, and the right is as it was. Any other refused `behavior_return` ends it.
 - **A box that restarts some hundreds of times in one session runs out of notes and stays dark**, with 8, until the session has been closed and the box started again: nothing is erased while a session is open.
 - **A note that is lost or damaged leaves these lamps dark:** the box cannot tell then which session it was. The session is closed and opened again.
 - **`number` is no confirmation.** It is made like one, new, with this start's `boot_count` in its upper 32 bits (so nothing sent before a restart lights these lamps after it), and is used for one thing: `lamp_alive` with it keeps the behavior lamps lit, and 60 s without it are dark, as ever. It is among the numbers that ended as soon as it is given. No request takes it for a confirmation: it is refused with 6, and all is dark.
@@ -291,7 +291,7 @@ counts, and no refused `lamp_alive`; the same `session_resume` again does not ei
 restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that. What is left is listed [at the end of this part](#what-is-left).
 
 **What is in it:** its version; the `boot_count` of the start that wrote it; the open session as it was opened (every number of `session_open`); the confirmation in force in that session and its kind, "fixed" or "free", which with the
-session's own numbers gives the level, the mode and the flash; whether the behavior lamps may come back after a restart; and the last 64 confirmations that ended. **A setup's and "no animal"'s confirmation is written among those that ended as soon as it is
+session's own numbers gives the level, the mode and the flash; whether the behavior lamps may come back; and the last 64 confirmations that ended. **A setup's and "no animal"'s confirmation is written among those that ended as soon as it is
 given [dark]**: a restart ends it, and it must not be taken again after one. How it lies in the flash is the firmware's own matter and never on the wire.
 
 **When it is written:** at a change of any of that, **and before a resume lights**: that note says what the old one said, but for the `boot_count`, so the box has proved that it can still write. Never for `lamp_alive`, a report, a
@@ -356,7 +356,7 @@ The note, the count of the starts and the two answers of the PI leave these case
 | Case | Is it still open |
 |---|---|
 | A "free" that the box never answered: the link was dead, or the box hung before it had written the note | **Yes.** If the box is then restarted by its watchdog, the old confirmation waits for 60 s. A cut of the power is no longer such a case for the eye lamp |
-| Anything that ended the behavior lamps' right and could not be stored: a `dark`, `lamp` 0, `behavior_lamps` 0 or a close that was answered 8 or never, a refusal that darkens, or 60 s of silence; and then a restart and a flash that works again | **Yes, for the behavior lamps only**, if a `behavior_return` is sent although an end is on its way or these lamps are no longer known as lit, which part 8, points 2, 3 and 5, forbid. The eye lamp cannot come back so after an 8, which takes the marker away; without an answer it is the case above |
+| Anything that ended the behavior lamps' right and could not be stored: a `dark`, `lamp` 0, `behavior_lamps` 0 or a close that was answered 8 or never, or a refusal that darkens; and then a restart and a flash that works again | **Yes, for the behavior lamps only**, if a `behavior_return` is sent although an end is on its way or these lamps are no longer known as lit, which part 8, points 2, 3 and 5, forbid. The eye lamp cannot come back so after an 8, which takes the marker away; without an answer it is the case above |
 | A number that the box never saw: a "fixed" never got out, "free" was answered, and then the old request is sent, all in one start of the box | **Yes, if a `dark` was answered in between.** While the "free" is in force the old "fixed" is refused (6), and its number has ended. Part 8, points 4 and 8, forbid it: nothing old is sent, and no number that was given up |
 | A number that ended more than 64 numbers ago, in the same start | **Yes.** The box remembers the last 64. Part 8, point 2, forbids it: what has ended is forgotten |
 | A long time without power, and a tracker whose clock is wrong | No: a loss of power is never bridged. The behavior lamps come back after any time, by design. For a box that was held in a hang, the watchdog ends that within its own time |
@@ -383,7 +383,7 @@ the 60 s if both did at once.
 | KEPT-FIXED: restarted out of FIXED without a loss of power, its confirmation waits; the behavior lamps may come back without it | 0 | open | dark | dark |
 | KEPT-FREED: the same out of FREED, its confirmation waits | 0 | open | dark | dark |
 | KEPT-FREE: the same out of FREE, its confirmation waits | 0 | open | dark | dark |
-| CUT: after a restart in a session opened as fixed whose behavior lamps nobody had put out, and nothing waits any more; they may come back | 0 | open | dark | dark |
+| CUT: after a restart or a silence in a session opened as fixed whose behavior lamps nobody had put out, and nothing waits any more; they may come back | 0 | open | dark | dark |
 | CUT-FREE: the same in a session opened as free | 0 | open | dark | dark |
 | BACK: out of CUT, the behavior lamps came back; nobody has confirmed the head | 0 | open | dark | the session's mode, if released |
 | BACK-FREE: the same out of CUT-FREE | 0 | open | dark | the session's mode, if released |
@@ -442,8 +442,7 @@ seen, made for this start of the box; "of another start" is one never seen that 
 | `session_close`, 0 | 0 = | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE | 0 NONE |
 | `session_close`, another session | 0 = | 0 NONE | 0 NONE | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = | 7 = |
 | `dark` | 0 = | 0 NONE | 0 NONE | 0 LOST | 0 LOST | 0 LOST-FREE | 0 = | 0 = | 0 LOST | 0 LOST | 0 LOST-FREE | 0 LOST | 0 LOST-FREE | 0 LOST | 0 LOST-FREE |
-| `dark`, of this start | 0 = | 0 NONE | 0 NONE | 0 LOST | 0 LOST | 0 LOST-FREE | 0 = | 0 = | 0 LOST | 0 LOST | 0 LOST-FREE | 0 LOST | 0 LOST-FREE | 0 LOST | 0 LOST-FREE |
-| `dark`, of an earlier start | 0 = | 0 NONE | 0 NONE | 0 CUT | 0 CUT | 0 CUT-FREE | 0 = | 0 = | 0 CUT | 0 CUT | 0 CUT-FREE | 0 = | 0 = | 0 CUT | 0 CUT-FREE |
+| `dark`, for silence | 0 = | 0 NONE | 0 NONE | 0 CUT | 0 CUT | 0 CUT-FREE | 0 = | 0 = | 0 CUT | 0 CUT | 0 CUT-FREE | 0 = | 0 = | 0 CUT | 0 CUT-FREE |
 | `lamp_alive`, the last | 6 = | 0 60 s anew | 0 60 s anew | 0 60 s anew | 0 60 s anew | 0 60 s anew | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 0 60 s anew | 0 60 s anew |
 | `lamp_alive`, another or 0 | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = | 6 = |
 | `behavior_return`, its session, new | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 6 = | 6 = | 0 BACK | 0 BACK | 0 BACK-FREE | 0 BACK | 0 BACK-FREE | 6 LOST | 6 LOST-FREE |
@@ -452,7 +451,7 @@ seen, made for this start of the box; "of another start" is one never seen that 
 | `behavior_return`, its session, 0 | 7 = | 7 NONE | 7 NONE | 6 LOST | 6 LOST | 6 LOST-FREE | 6 = | 6 = | 6 LOST | 6 LOST | 6 LOST-FREE | 6 LOST | 6 LOST-FREE | 6 LOST | 6 LOST-FREE |
 | `behavior_return`, another session, new | 7 = | 7 NONE | 7 NONE | 7 LOST | 7 LOST | 7 LOST-FREE | 7 = | 7 = | 7 LOST | 7 LOST | 7 LOST-FREE | 7 LOST | 7 LOST-FREE | 7 LOST | 7 LOST-FREE |
 | `load_begin` | 0 = | 0 NONE | 0 NONE | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = | 1 = |
-| 60 s without `lamp_alive`; for what waits, 60 s since the start | – = | – NONE | – NONE | – LOST | – LOST | – LOST-FREE | – = | – = | – CUT | – CUT | – CUT-FREE | – = | – = | – LOST | – LOST-FREE |
+| 60 s without `lamp_alive`; for what waits, 60 s since the start | – = | – NONE | – NONE | – CUT | – CUT | – CUT-FREE | – = | – = | – CUT | – CUT | – CUT-FREE | – = | – = | – CUT | – CUT-FREE |
 | 30 minutes since the confirmation | – = | – NONE | – NONE | – = | – = | – = | – = | – = | – = | – = | – = | – = | – = | – = | – = |
 | the box restarts without a loss of power, and can tell | – NONE | – NONE | – NONE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE | – LOST | – LOST-FREE | – KEPT-FIXED | – KEPT-FREED | – KEPT-FREE | – CUT | – CUT-FREE | – CUT | – CUT-FREE |
 | the box restarts after a loss of power, or for a cause that is not bridged | – NONE | – NONE | – NONE | – CUT | – CUT | – CUT-FREE | – LOST | – LOST-FREE | – CUT | – CUT | – CUT-FREE | – CUT | – CUT-FREE | – CUT | – CUT-FREE |
@@ -483,7 +482,7 @@ Read with it:
 | 0 | nothing holds it dark: it is lit, or may be lit and nobody has asked for a level or a mode |
 | 1 | the box has started; in a session after a restart that is not bridged, until a person confirms; for the eye lamp also while the behavior lamps are back |
 | 2 | the session was closed |
-| 3 | 60 s of silence, or 60 s after a restart without a resume |
+| 3 | 60 s of silence, by the box's clock or by the tracker's, or 60 s after a restart without a resume |
 | 4 | the 30 minutes are over |
 | 5 | asked: by `dark`, by a request that put it out or changed the state, by a refused request, by `load_begin` |
 | 6 | another session was named |
@@ -497,7 +496,7 @@ It is written at these moments and stays until the next one. "Ends" is said of o
 |---|---|---|
 | the box starts | 1 | 1 |
 | a confirmation ends by a close, or an open session is closed | 2 | 2 |
-| a confirmation ends by 60 s of silence | 3 | 3 |
+| a confirmation ends by 60 s of silence, or by `dark` with `silence` 1 | 3 | 3 |
 | a confirmation ends by its 30 minutes | 4 | 4 |
 | a confirmation ends by `dark`, `lamp` 0, `behavior_lamps` 0, a change of state, a refusal but 7, or `load_begin` | 5 | 5 |
 | a confirmation ends by a refusal 7 | 6 | 6 |
@@ -519,20 +518,20 @@ longer than the longest released, is opened all the same, with these lamps dark.
 ## 8. What the tracker keeps to
 
 The box cannot see any of this, and a lamp could stay lit without it. (Calls 21 to 23, 33, 34, 41; the plan's Tasks 14 to 16.) **"The copy" is the one that `xgaze-run`, the restarter, keeps for the next
-tracker:** the session, the confirmation with its kind, the numbers it was opened with, when the last `lamp_alive` that was answered 0 was sent, the restarts of the box since a person confirmed, when the tracker last tried to reach the box (both point 5), and that the behavior lamps were lit and nobody put them out (point 2).
+tracker:** the session, the confirmation with its kind, the numbers it was opened with, when the last `lamp_alive` that was answered 0 was sent, the restarts of the box since a person confirmed (point 5), and that the behavior lamps were lit and nobody put them out (point 2). **Three things of it lie in a file as well, for a restart of the PC:** the session, that fact, and the mark that an end is on its way (point 3). **Never a confirmation or a `number`.**
 **Every time in this part is taken on one clock: one that runs while the PC sleeps and never goes back or wraps** (`CLOCK_BOOTTIME` on Linux). What is under 5 s or 60 s old is counted from when it was **sent**, or for a sign from when it was given.
 
 1. **`lamp_alive` goes out once a second**, only while the tracker itself holds the confirmation, its console's thread gave a sign under 5 s ago, and so did `xgaze-run`. No sign is an old
    sign. It stops too when a close that `xgaze-run` marked as on its way has waited for over 5 s.
 2. **A confirmation is forgotten first, and what ends it is sent then. "Forgotten" means in every place: the tracker's own memory and the copy.** So it is before a `session_close`, a `dark` or a "free"; when an `open`
    fails or is refused by anybody; when a `lamp_alive` is refused, or a report asked for after it was given shows another state or another session, both but for point 5; after 60 s without a `lamp_alive` answered 0.
-   **Only in this last case does `dark` name a start: the last `boot_count` that the tracker knew. Every other `dark` has `start` 0.** If a `dark` with 0 or a `session_close` comes to be due before that one is answered, it takes its place, never the other way round.
-   **After an answer 0 to it the tracker asks for a report:** with a higher `boot_count` than the one it named it is point 5, with the same one or 0 a person confirms.
-   **One fact outlives the 60 s, in the tracker and in the copy: that the behavior lamps were lit in this session and nobody put them out.** Only a person's off (`dark`, "free", `lamp` 0 or `behavior_lamps` 0), a close or a `dark` with 0 clears it; a confirmation that lights them again, or an answered `behavior_return`, sets it.
-   **`xgaze-box dark` and `xgaze-box close`, run by hand, forget it too, before they send:** `dark` erases the confirmation in the copy and leaves the session there, which stays open and for which a person confirms again; `close` erases both.
+   **Only in this last case has `dark` `silence` 1; every other has 0.** It is no end (point 3) and needs no mark: a tracker that finds a confirmation over its 60 s, or none, beside the fact below sends it itself. If a `dark` with 0 or a `session_close` comes to be due before it is answered, that takes its place, never the other way round. **After its answer 0 it is point 5's `behavior_return`.**
+   **One fact outlives the 60 s, in the tracker, in the copy and in the file: that the behavior lamps were lit in this session and nobody put them out.** Only a person's off (`dark`, "free", `lamp` 0 or `behavior_lamps` 0), a close or a `dark` with 0 clears it, **at the moment it is asked for, whether or not the box hears it**; a confirmation that lights them again, or an answered `behavior_return`, sets it.
+   **The file:** a new session's number replaces the old one, without the fact, before its `session_open` goes out. An off or a close is sent to the box at once, and is said to be done only when the box has answered it and the file has it. It is written beside the old one, with a check over all of it, forced to the disk, and then put in its place. **If it is missing, damaged or of another version, or names another session than the report:** `dark` with 0, and a person confirms.
+   **`xgaze-box dark` and `xgaze-box close`, run by hand, forget it too, before they send:** `dark` erases the confirmation and the fact in the copy and the file, and leaves the session there, which stays open and for which a person confirms again; `close` erases both.
 3. **`session_close` and `dark` are sent again every 100 ms until they are answered 0**, or 7 for a close. Until then **nothing that lights is sent**, and the console says: "The lamps may still be on." On an 8 they are sent once a second, and
-   the console says instead: **"The eye box cannot store that the lamps are off. Take the animal out as usual, then pull the mains plug of the eye box's power supply."** The lamps are dark already. All of them get their power through the box from that one supply, so without it none can be lit. The start after it is a power-on: the eye lamp stays dark until a person confirms, and the behavior lamps too, since a tracker with an end on its way sends no `behavior_return` **[dark]**. **The mark that an end is on its way is made with the forgetting, is kept beside the copy, and outlives
-   the tracker: only the box's answer takes it away**, and for a `dark` that names a start also a report with a higher `boot_count` than that: what it was to put out went dark with that restart. A new tracker that finds it sends that `session_close` or `dark` before anything else but a report, and takes no confirmation from the copy.
+   the console says instead: **"The eye box cannot store that the lamps are off. Take the animal out as usual, then pull the mains plug of the eye box's power supply."** The lamps are dark already. All of them get their power through the box from that one supply, so without it none can be lit. The start after it is a power-on: the eye lamp stays dark until a person confirms, and the behavior lamps too, since a tracker with an end on its way sends no `behavior_return` **[dark]**. **The mark that an end is on its way is made with the forgetting, is kept beside the copy and in the file, and outlives
+   the tracker and the PC: only the box's answer takes it away.** A new tracker that finds it sends that `session_close` or `dark` before anything else but a report, and takes no confirmation from the copy.
 4. **A confirmation is made after a report**, with that report's `boot_count` in its upper 32 bits (part 6); with 0 there none is made, and what a person asked for fails as in point 13. **`head_fixed`, `no_animal`, `lamp`, `behavior_lamps`, `session_open` and `session_confirm` are tried three times, 50 ms each**, always with the same number, after a restart of the box as well: it is refused then (6), since it was made for another start. Without an answer they have failed: the confirmation is dropped, and
    `session_close` (after an open) or `dark` is sent until it is answered. A person confirms again.
 5. **A box that restarted** reports another `boot_count`: a higher one, or 0. A refused `lamp_alive` may be the first sign of it, so it is judged only after a report that was asked for afterwards:
@@ -540,18 +539,17 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
    - **that only if `reset_cause` is 2 and it is not the third restart within 10 minutes;** in any other case the confirmation is forgotten and a person confirms again;
    - **where `session_resume` may not be sent, or is refused with 2, 6 or 7, `behavior_return` is sent and no `dark`, which would end the right** (below). On an 8 point 13 holds, without a `dark`: the box's next start begins this point anew;
    - a setup's or "no animal"'s is forgotten;
-   - with the same `boot_count` it is point 2, and dark.
+   - **with the same `boot_count`, the same session, `head` 0 and `dark_why` 3 the box has counted a silence:** the confirmation is forgotten, and `behavior_return` is sent as after a restart. With the same `boot_count` and anything else it is point 2, and dark.
    **`session_resume` is the tracker's to hold back.** It gives the box a fresh 60 s, so the first one and every repeat go out only while both signs of point 1 are under 5 s old and no end is on
    its way; without a sign the confirmation is forgotten. It is repeated until it is answered, or until 60 s have gone by **since the last `lamp_alive` that was answered 0 was sent**, on a clock that runs while the PC sleeps and never wraps. Before the first of
    these it is the request that brought the confirmation into force, or a resume, that counts. The box cannot time
    its own outage, so this is the only limit over it. After it, and on a refusal, the confirmation is forgotten.
-   - **The behavior lamps come back by themselves after every restart of the box, at any time and after any number of restarts (the PI, 2026-12-25).** The tracker forgets the confirmation everywhere but for the start it was made in and the times of the restarts, and sends `behavior_return` with the session that it holds open and a new number. **It asks for neither the cause, nor the count, nor how long the box was away.** What must hold:
-     these lamps were lit and nobody has put them out, by the fact that point 2 keeps; `boot_count` is not 0; no end is on its way; both signs of point 1 are under 5 s old, else it waits for them; and **our own programs were not away for 60 s:** the copy keeps when the tracker last tried to reach the box, with an answer or without one, and a gap of 60 s or more between two such times, or a time that is missing or from the
-     future, is our own silence. Then, as before, all lamps wait for a person, and `dark` with 0 is sent.
+   - **The behavior lamps come back by themselves after every restart of the box and after every silence, ours included, at any time and any number of times (the PI, 2026-12-25; for the cable alone ours).** The tracker forgets the confirmation everywhere but for the start it was made in and the times of the restarts, and sends `behavior_return` with the session that it holds open and a new number. **It asks for neither the cause, nor the count, nor how long the box or our own programs were away.** What must hold:
+     these lamps were lit and nobody has put them out, by the fact that point 2 keeps; the session that the report names is that very one, and is still open here: nobody has closed it; `boot_count` is not 0; no end is on its way, and a `dark` for silence has been answered; and both signs of point 1 are under 5 s old, else it waits for them.
    - **Without an answer to it, or on a 6, the tracker first asks for a report, until one comes.** If `boot_count` has risen, the box has restarted once more: this point begins anew, with a new number and without a `dark`, as often as it happens. If it has not, the same number is sent again, three tries in all; after the third, on a 7, or if the report says that no session or another one is open, `dark` with 0 is sent and a person confirms. An 8 is point 13, without a `dark`.
    - **An answer 0 means that the session is taken up**, as after a resume: the train is started after it, then both eyes. Without a train nothing flashes, and the behavior lamps would stay dark in flash mode. From then on `lamp_alive` goes out with that number under all of point 1's rules, and a report is held against `head` 0. The copy keeps the number and that it is one of these, never as a confirmation; a new tracker that finds it goes on with `lamp_alive`,
-     or after another restart of the box asks again by this same point.
-   - **What the console says**, when the restart was not bridged: **"The eye box lost its power, or restarted for a reason it cannot tell. The eye lamp stays dark until a person looks and confirms the head again."** And after it, or after the sentence on restarts below, what holds of the behavior lamps, by the last report: **"The behavior lamps came back by themselves."** only once `behavior_return` was answered 0 and `lamps` in a report after it is not 0;
+     or after another restart of the box or another silence asks again by this same point.
+   - **What the console says**, when the restart was not bridged: **"The eye box lost its power, or restarted for a reason it cannot tell. The eye lamp stays dark until a person looks and confirms the head again."** After a silence: **"Our program or the cable to the eye box was silent for a minute or more. The eye lamp stays dark until a person looks and confirms the head again."** And after either, or after the sentence on restarts below, what holds of the behavior lamps, by the last report: **"The behavior lamps came back by themselves."** only once `behavior_return` was answered 0 and `lamps` in a report after it is not 0;
      **"The behavior lamps are dark."** if `lamps` is 0; **"It is not known whether the behavior lamps are lit."** without a report in the last 5 s.
    - **A person's confirmation then goes by `session_confirm`**, without a `dark` before it: the behavior lamps go dark for a moment and all that it gives comes on.
    - **Two restarts within any 10 minutes are bridged, the third is not (the PI, 2026-12-25).** The tracker keeps the time at which it learned of each restart since a person confirmed; one that nobody saw is found by the `boot_count`, whose
@@ -568,7 +566,7 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
    `session_close` 0 is sent only by a program that holds no session itself. **Since a session outlives the box's power, such a program sends it whenever a report names one [ours]:** without it nothing could be opened or set up on that box.
 10. **Before anything else a tracker reads a report**, and with `fw` 255.255.255 opens and lights nothing. **A new tracker compares the first `boot_count` with the restarts in the copy (point 5) and concludes nothing else from it.** It holds nothing yet, sends
     no `lamp_alive`, and goes by the report and the copy together. If there is no mark, the copy is under its 60 s, the report names the copy's session, and its `head` is the copy's kind or 0, then `session_resume` is its next request (or `behavior_return`, where point 5 says so), under point 5's rules **[ours: after the
-    one report]**, whether the box restarted or not. A box that did not and has that confirmation in force answers 0 and changes nothing; one whose confirmation has ended answers 6. **If the box restarted, and the copy names the report's session and has no mark but one that the report takes away (point 3), it is point 5, also when the copy's confirmation is over its 60 s. In any other case they differ: the confirmation in the copy is erased and `dark` with 0 is sent, the session stays open, and a person confirms again.** Only a mark for a close
+    one report]**, whether the box restarted or not. A box that did not and has that confirmation in force answers 0 and changes nothing; one whose confirmation has ended answers 6. **If the copy or the file names the report's session, with the fact of point 2 and without a mark, it is point 5, also when the confirmation is over its 60 s or gone, as after a restart of the PC: `dark` with 1, then `behavior_return`. In any other case they differ: the confirmation in the copy is erased and `dark` with 0 is sent, the session stays open, and a person confirms again.** Only a mark for a close
     sends `session_close`, and so does point 9, for a session that no copy names.
 11. **One program holds the line at a time.** No other one keeps a lamp lit, and `xgaze-box` has no word that lights one.
 12. **A session without eyes** (`without_eyes`, Call 40) is to the box always one with `head` 1 and `lamp_mv` 0, whatever a person says of the head, then and later. The tracker compares the report with **what it sent**, 1, and not with what the person said.
@@ -584,12 +582,12 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
 | Who falls silent | What the lamps do | After it |
 |---|---|---|
 | wl-xcon | **They stay lit until the session is closed (the PI, 2026-12-25).** Said in `xgaze-run`'s terminal and in `state` after 10 s | A person closes, or wl-xcon comes back and joins |
-| The tracker, or its console thread | Dark within about 65 s. A restart within 60 s takes the session up | A person confirms again |
-| `xgaze-run` | Dark within about 65 s | A person confirms again |
-| The link to the box, in one direction or both | Dark after 60 s, about 65 s at most | A person confirms again |
+| The tracker, or its console thread | Dark within about 65 s. A restart within 60 s takes the session up | The behavior lamps come back by themselves once it runs again; a person confirms for the eye lamp |
+| `xgaze-run`, or the whole PC | Dark within about 65 s | The same, if the session is still open |
+| The link to the box, in one direction or both | Dark after 60 s, about 65 s at most | The same, once it is back |
 | The box itself: a reset, a hang, no power | Dark within 50 ms, by circuit. If only its own program restarted, it is back within 60 s, and it is not the third time in 10 minutes, it takes the session up. After any other restart in an open session, at any time, the behavior lamps come back alone | Else a person confirms again, and always for the eye lamp |
 
-**"Falls silent" is said of our own programs towards the box**, but for the first row: wl-xcon's silence darkens nothing. In the last row the box "takes the session up" by its note: only if a `session_resume` matches it, and the behavior lamps come back only when `behavior_return` asks for them. **A tracker that was itself away for 60 s or more waits for a person, for all lamps:** the PI was asked about the box only.
+**"Falls silent" is said of our own programs towards the box**, but for the first row: wl-xcon's silence darkens nothing. In the last row the box "takes the session up" by its note: only if a `session_resume` matches it, and the behavior lamps come back only when `behavior_return` asks for them. **So after every silence, ours included;** what must hold is in point 5.
 
 These times are what the rules add up to, not measurements; the 50 ms is a TARGET until the bench has shown it.
 
@@ -607,7 +605,7 @@ These times are what the rules add up to, not measurements; the 50 ms is a TARGE
   held to them, and to every part of a step.** Each step has `at` in ms, `do`, and:
   - `then`, what the report says after it: `head`, `session`, `lamp_mv`, `lamps`, `dark_why`, `lamps_why`, `setup_left_s`, `faults` (bits 15 and 16 only), `boot_count`, `reset_cause`, in this order;
   - `out`, **the outputs** after it: the level in mV, the eye lamp driver's supply, the flash's delay and length in µs (0 and 0 without one), steady, the behavior lamps' supply, in this order, the switches as 0 or 1;
-  - `notes`, if any was begun in it: one for each, with `out`, **the outputs at the moment before its first byte**, and what it says: `session`, `right` (the kind and the number in force or waiting, or 0 and 0), `behavior` (1 if the behavior lamps may come back after a restart), `ended` in its order, `start` (the `boot_count`). Or `zeros`: the notes are made unreadable.
+  - `notes`, if any was begun in it: one for each, with `out`, **the outputs at the moment before its first byte**, and what it says: `session`, `right` (the kind and the number in force or waiting, or 0 and 0), `behavior` (1 if the behavior lamps may come back), `ended` in its order, `start` (the `boot_count`). Or `zeros`: the notes are made unreadable.
     One that fails or is cut is there as well. The count of the starts is not a note.
 
   `do` is one of:
@@ -644,7 +642,7 @@ whatever the PI changes on seeing the lamps' rules as built, and `faults` of 32 
 **Gaps that light nothing (all [ours]):** what the box does with empty runs and with kind 0x40; a new `seq` for each try; frames that went the wrong way; that `move` is never repeated; what a new train does to the eyes; a second change of an eye
 while one waits, the same one again, and one without a train; the order of the cameras' fault bits; a record that contradicts itself; a flash of 0 µs; status 2 where Call 4's rows do not name it (`eye`, `records`, `relay`, `session_confirm`);
 reason 5 for a refusal and for `load_begin`; `pulse` before the first whole one; that a tracker started again asks for one report before its resume, which Call 23 calls its first request, so that the bench
-image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 16; where the first count of the starts comes from; the marker beside `reset_cause` 2, and when there is none; `dark`'s `start`, so that a tracker which gave the box up while it had no power does not put out what the PI wants back.
+image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 16; where the first count of the starts comes from; the marker beside `reset_cause` 2, and when there is none; `dark`'s `silence`; and that the behavior lamps come back after a silence of the cable alone, since the box cannot tell it from one of our program.
 
 ## Where the methods come from
 

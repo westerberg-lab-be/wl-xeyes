@@ -276,7 +276,7 @@ def test_a_batch_of_64_fits():
 
 @pytest.mark.parametrize(
     ("kind", "fields"),
-    [("lamp", {}), ("lamp", {"mv": 1, "v": 2}), ("lamp", {"mv": 65536}), ("lamp", {"mv": -1}), ("dark", {}), ("dark", {"start": 0, "why": 1})],
+    [("lamp", {}), ("lamp", {"mv": 1, "v": 2}), ("lamp", {"mv": 65536}), ("lamp", {"mv": -1}), ("dark", {}), ("dark", {"silence": 0, "why": 1})],
 )
 def test_what_does_not_fit_is_not_sent(kind, fields):
     with pytest.raises(ValueError):
@@ -551,7 +551,11 @@ def test_why_a_lamp_is_dark():
     for state in ("SETUP", "EMPTY", "FIXED", "FREED", "KEPT-FIXED", "KEPT-FREE"):
         box = in_state(state)
         box.tick(60_000)
-        says("a confirmation ends by 60 s of silence", box)
+        silent = "a confirmation ends by 60 s of silence, or by `dark` with `silence` 1"
+        says(silent, box)
+        box = in_state(state)
+        taken(box, 0, "dark", silence=1)
+        says(silent, box)
         box = in_state(state)
         taken(box, 0, "dark")
         says(by_asking, box)
@@ -1003,7 +1007,7 @@ def test_a_lamp_is_lit_only_under_the_right_confirmation_in_100_000_steps():
             confirm = of(rng.randrange(12), made_in) if rng.random() < 0.8 else rng.getrandbits(64)  # few, so that they come again
             if may_return:
                 how["session"], confirm = box.session.session, of(100 + steps, box.boot_count)
-            pool = how | {"confirm": confirm, "number": confirm, "mv": rng.choice((0, 700, 800, 5001))}
+            pool = how | {"confirm": confirm, "number": confirm, "mv": rng.choice((0, 700, 800, 5001)), "silence": rng.randrange(3)}
             fields = {name: pool[name] for name, _ in REQUESTS[kind][1] if name in pool}
             before, waited = box.confirm, box.waits
             status = box.ask(now, kind, **fields)
@@ -1322,26 +1326,42 @@ def test_after_any_restart_the_behavior_lamps_come_back_alone():
                 assert again.ask(later + 3, kind, confirm=number, **fields) != "ok" and is_dark(again), "its number confirms nothing"
 
 
-@pytest.mark.parametrize("out", [("dark", {}), ("lamp", {"mv": 0}), ("behavior_lamps", NO_LAMPS), ("session_close", {"session": OURS}), None], ids=str)
+@pytest.mark.parametrize("out", [("dark", {}), ("lamp", {"mv": 0}), ("behavior_lamps", NO_LAMPS), ("session_close", {"session": OURS})], ids=str)
 def test_what_was_put_out_does_not_come_back_after_a_power_cut(out):
     for state, cuts, release in itertools.product(("FIXED", "KEPT-FIXED", "CUT", "BACK"), (1, 2, 3), (BOTH, None)):
-        if not out and state in ("KEPT-FIXED", "CUT"):
-            continue  # 60 s of silence end what is lit; what may come back after a restart waits as long as the session is open
-        if out and out[0] == "lamp" and state in ("CUT", "BACK"):
+        if out[0] == "lamp" and state in ("CUT", "BACK"):
             continue  # the eye lamp is dark there already, and nobody has touched the behavior lamps
         box = in_state(state, release)
-        if out:
-            taken(box, 1, out[0], **out[1])
-        else:
-            box.tick(60_000)
+        taken(box, 1, out[0], **out[1])
         for _ in range(cuts):
             box.restart(eyebox.POWER_ON)
             assert box.ask(box.now, "behavior_return", session=OURS, number=of(9, box.boot_count)) != "ok" and is_dark(box)
 
 
+def test_after_our_own_silence_the_behavior_lamps_come_back_alone():
+    """The PI, 2026-12-25: "Behavior lamps come back too". By the box's own 60 s or by the tracker's `dark`, and never the eye lamp but by a person."""
+    offs = {"dark": {"silence": 0}, "session_close": {"session": OURS}, "behavior_lamps": NO_LAMPS}
+    for state, release, hushed in itertools.product(("FIXED", "FREED", "FREE", "KEPT-FIXED", "BACK", "CUT"), (BOTH, None), (True, False)):
+        box = in_state(state, release)
+        taken(box, 1, "dark", silence=1) if hushed else box.tick(60_000)
+        assert is_dark(box) and name_of(box) == ("CUT-FREE" if state == "FREE" else "CUT") and is_kept(box)[1] is None
+        for off, fields in offs.items():
+            put_out = copy.deepcopy(box)
+            taken(put_out, 60_001, off, **fields)
+            assert put_out.ask(60_002, "behavior_return", session=OURS, number=of(9, box.boot_count)) != "ok" and is_dark(put_out)
+        old = copy.deepcopy(box)
+        assert old.ask(60_001, "behavior_return", session=OTHER, number=of(9, box.boot_count)) == "another_session" and is_dark(old)
+        assert box.ask(60_001, "session_resume", **golden.the_same_resume(state)) != "ok" and is_dark(box)
+        taken(box, 36_000_000, "behavior_return", session=OURS, number=of(9, box.boot_count))
+        assert not box.level_mv and box.report()["head"] == 0 and bool(box.lamps[0]) == bool(release)
+        if state != "FREE":
+            taken(box, 36_000_001, "session_confirm", session=OURS, head=2, confirm=of(10, box.boot_count))
+            assert box.level_mv == 1500
+
+
 def test_off_is_answered_8_each_time_until_it_is_stored():
     """After an 8 the old note may still say that these lamps may come back, so the same again must not look done."""
-    offs = [("lamp", {"mv": 0}), ("behavior_lamps", dict.fromkeys(("lamps", "flash_delay_us", "flash_us"), 0)), ("dark", {"start": 0})]
+    offs = [("lamp", {"mv": 0}), ("behavior_lamps", dict.fromkeys(("lamps", "flash_delay_us", "flash_us"), 0)), ("dark", {"silence": 0})]
     for state, (first, how), (then, again) in itertools.product(("FIXED", "KEPT-FIXED"), offs, offs):
         box = in_state(state)
         box.memory.flash = "dead"
@@ -1365,13 +1385,12 @@ def test_a_refused_resume_leaves_the_behavior_lamps_their_right():
         assert box.ask(1, "session_resume", confirm=NEW, **FIXED) == "not_confirmed" and name_of(box).startswith("LOST"), "it was lit: a person looks"
 
 
-def test_a_number_or_a_dark_of_an_earlier_start_ends_what_was_lit_then_and_no_more():
+def test_a_number_of_an_earlier_start_ends_what_was_lit_then_and_no_more():
     for state in ("KEPT-FIXED", "CUT", "BACK"):
-        for kind, fields in (("behavior_return", {"session": OURS, "number": of(9, START)}), ("dark", {"start": START}), ("dark", {"start": START - 1})):
-            box = in_state(state)
-            assert box.ask(1, kind, **fields) == ("ok" if kind == "dark" else "not_confirmed")
-            assert is_dark(box) and name_of(box) == "CUT" and is_kept(box) == (box.session, None, box.spent, True)
-            taken(box, 2, "behavior_return", session=OURS, number=of(10, box.boot_count))
+        box = in_state(state)
+        assert box.ask(1, "behavior_return", session=OURS, number=of(9, START)) == "not_confirmed"
+        assert is_dark(box) and name_of(box) == "CUT" and is_kept(box) == (box.session, None, box.spent, True)
+        taken(box, 2, "behavior_return", session=OURS, number=of(10, box.boot_count))
         for fields in ({"number": of(9, START + 2)}, {"number": 9}, {"number": 0}, {"session": OTHER, "number": of(9, START)}):
             box = in_state(state)
             assert box.ask(1, "behavior_return", **{"session": OURS} | fields) != "ok" and is_dark(box) and name_of(box) == "LOST", fields
@@ -1487,6 +1506,9 @@ class Tracker:
         self.now, self.made, self.numbers, self.sessions = 0, 100, [], [1]
         self.session = self.holds = self.copy = self.mark = None  # holds and copy: head, confirm, when the last "ok" was sent
         self.resuming = self.told = False
+        self.lamps_of = None  #: in the copy, over a restart of the PC too: the session whose behavior lamps were lit and nobody put out
+        self.back = None  #: the number of `behavior_return`, when its last "ok" was sent (None: not taken yet), its tries
+        self.came_back = 0
         self.word = "none"  #: the last that a person said
         self.lit = 0
 
@@ -1501,9 +1523,16 @@ class Tracker:
         luck = self.rng.random()
         if luck < 0.15:
             return None
-        lit = self.box.level_mv > 0
+        lit, had = self.box.level_mv > 0, self.box.lamps[0]
         status = self.box.ask(self.now, kind, **fields)
-        if kind in ("dark", "session_close") and status == "ok" and self.word != "fixed":
+        if self.box.lamps[0] and not had:
+            assert not self.told, f"the behavior lamps came on after the box was told dark: {kind} {fields}"
+            assert self.word == "fixed" or self.wrong, "nor after an off that has not reached the box"
+            assert self.box.session.session == self.session or self.wrong
+        if kind == "behavior_return":
+            assert lit or not self.box.level_mv, "never the eye lamp"
+            self.came_back += self.box.lamps[0] > 0 and not had
+        if kind in ("dark", "session_close") and fields.get("silence") != 1 and status == "ok" and self.word != "fixed":
             self.told = True
         self.lit += self.box.level_mv > 0
         if self.box.level_mv and not lit:
@@ -1512,7 +1541,9 @@ class Tracker:
         return None if luck < 0.3 else status
 
     def forget(self, end: str) -> None:
-        self.holds, self.resuming, self.mark = None, False, end
+        self.holds, self.resuming, self.mark, self.back = None, False, end, None
+        if end != "silence" and "forgets an off" not in self.wrong:
+            self.lamps_of = None
         if "keeps the copy" not in self.wrong:
             self.copy = None
 
@@ -1526,6 +1557,7 @@ class Tracker:
             sent = self.now
             if any(self.send(kind, **fields) == "ok" for _ in range(3)):
                 self.holds = self.copy = (2, confirm, sent)
+                self.lamps_of, self.back = self.session, None
             else:
                 self.forget("dark" if kind == "session_confirm" else "session_close")
         elif says in ("free", "close"):
@@ -1537,13 +1569,15 @@ class Tracker:
 
     def turn(self) -> None:
         if self.mark:
-            if self.send(self.mark, **({"session": 0} if self.mark == "session_close" else {})) == "ok":
+            how = {"session_close": ("session_close", {"session": 0}), "dark": ("dark", {"silence": 0}), "silence": ("dark", {"silence": 1})}
+            kind, fields = how[self.mark]
+            if self.send(kind, **fields) == "ok":
                 self.session = None if self.mark == "session_close" else self.session
                 self.mark = None
         elif self.holds:
             head, confirm, sent = self.holds
             if self.now - sent >= 60_000 and "forgets the time" not in self.wrong:
-                return self.forget("dark")
+                return self.forget("silence")
             if self.resuming:
                 status = self.send("session_resume", **self.opening(head, confirm))
             else:
@@ -1552,12 +1586,48 @@ class Tracker:
                 self.holds, self.resuming = (head, confirm, self.now), False
                 self.copy = self.holds
             elif status and self.resuming:
-                self.forget("dark")
+                self.after(confirm)
             elif status:
                 self.resuming = True  # as if a report had shown another boot count; if it had not, the box refuses the resume
 
-    def starts_again(self) -> None:
-        self.holds, self.resuming = self.copy, True
+        elif self.back:
+            number, sent, tries = self.back
+            if sent is not None and self.now - sent >= 60_000:
+                self.forget("silence")
+            elif sent is not None:
+                status = self.send("lamp_alive", confirm=number)
+                if status == "ok":
+                    self.back = number, self.now, 0
+                elif status:
+                    self.after(number)
+            else:
+                asked = self.now
+                status = self.send("behavior_return", session=self.lamps_of, number=number)
+                if status == "ok":
+                    self.back = number, asked, 0
+                elif number >> 32 != self.box.boot_count:
+                    self.back = None  # the box has restarted once more
+                elif tries == 2 or status == "another_session":
+                    self.forget("dark")
+                else:
+                    self.back = number, None, tries + 1
+        elif self.lamps_of:
+            self.back = self.number(), None, 0
+
+    def after(self, number: int) -> None:
+        """A refusal, and a report asked for afterwards: a restart or a silence, or something that a person must look at."""
+        said = self.box.report()
+        if said["session"] == self.lamps_of and said["head"] == 0 and (number >> 32 != said["boot_count"] or said["dark_why"] == 3):
+            self.holds, self.resuming, self.back, self.copy = None, False, None, None
+        else:
+            self.forget("dark")
+
+    def starts_again(self, pc: bool = False) -> None:
+        if pc:
+            self.copy = None  # no confirmation is in a file
+        if "an old copy" in self.wrong and self.lamps_of:
+            self.lamps_of = self.rng.choice(self.sessions)
+        self.holds, self.resuming, self.back = self.copy, True, None
         if "ignores the mark" in self.wrong:
             self.mark = None
         elif self.mark:
@@ -1570,26 +1640,27 @@ class Tracker:
         elif luck < 0.70:
             self.person(self.rng.choice(("fixed", "fixed", "free", "close")))
         elif luck < 0.80:
-            self.box.restart(eyebox.WATCHDOG)
+            self.box.restart(self.rng.choice((eyebox.WATCHDOG, eyebox.WATCHDOG, eyebox.POWER_ON)))
         elif luck < 0.90:
-            self.starts_again()
+            self.starts_again(pc=self.rng.random() < 0.3)
         else:
             self.now += self.rng.choice((100, 1000, 30_000, 59_999, 61_000))
             self.box.tick(self.now)
 
 
 @pytest.mark.parametrize(
-    "wrong", [(), ("keeps the copy",), ("ignores the mark",), ("forgets the time",), ("keeps the copy", "ignores the mark", "forgets the time")], ids=str
+    "wrong", [(), ("keeps the copy",), ("ignores the mark",), ("forgets the time",), ("forgets an off",), ("an old copy",),
+              ("keeps the copy", "ignores the mark", "forgets the time", "forgets an off", "an old copy")], ids=str
 )
-def test_the_eye_lamp_stays_dark_whatever_the_tracker_forgot(wrong):
+def test_the_lamps_stay_dark_whatever_the_tracker_forgot(wrong):
     """The PI's decision of 2026-12-25: once the box has answered that a head is dark, free or closed, only a person's new word lights it."""
-    lit = 0
+    lit = back = 0
     for seed in range(1500):
         tracker = Tracker(random.Random(seed), frozenset(wrong))
         for _ in range(40):
             tracker.step()
-        lit += tracker.lit > 0
-    assert lit > 700, "too seldom lit to show anything"
+        lit, back = lit + (tracker.lit > 0), back + (tracker.came_back > 0)
+    assert lit > 700 and back > 100, "too seldom lit to show anything"
 
 
 def test_what_is_left_is_what_the_document_says():
@@ -1635,7 +1706,8 @@ def test_staff_read_the_same_words_everywhere():
     for ending in ("The behavior lamps came back by themselves.", "The behavior lamps are dark.", "It is not known whether the behavior lamps are lit."):
         assert ending in said and ending in asks
     task = " ".join((ROOT / "docs" / "superpowers" / "plans" / "2026-12-25-eye-box.md").read_text().split())
-    for sentence in ("Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again.",
+    for sentence in ("Our program or the cable to the eye box was silent for a minute or more. The eye lamp stays dark until a person looks and confirms the head again.",
+                     "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again.",
                      "This turns off all lamps in this session. To light them again, confirm the head."):  # fmt: skip
         assert sentence in task and sentence in asks
     assert f"| `box_memory` | {rows['box_memory']} |" in asks.replace("   | `box_memory`", "")
