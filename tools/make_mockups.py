@@ -419,8 +419,10 @@ def setup() -> None:
 </section>
 <section class="panel glass">
 <div class="top"><h2>Lamp, at the eye</h2><span class="sub">W/m²</span></div>
-{choose([0, 10, 20, 30, 40, 50, 60, 70, 80, 88], 40, "lamp level in W/m²")}
-<p class="sub">These are all the levels there are: there is none above 88. For 1000 images a second the published tracker used about 40, for 500 about 20.
+<div class="row">{choose([0, 2, 3, 4, 6, 8, 10, 12, 15, 20], 40, "lamp level in W/m², up to 20")}</div>
+<div class="row">{choose([25, 30, 35, 40, 45, 50, 55, 60, 65, 70], 40, "lamp level in W/m², from 25 up")}</div>
+<p class="sub">These are all the levels there are: there is none above 70. Setup starts at 2, and nothing
+lights by itself. For 1000 images a second the published tracker used about 40, for 500 about 20.
 The level stays for the whole session. Last measured with the light meter: 3 December.</p>
 </section>
 </div>

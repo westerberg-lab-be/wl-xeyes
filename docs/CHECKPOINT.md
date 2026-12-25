@@ -22,6 +22,12 @@ sees each welfare task as built before it goes there.
 (`wl-xeyes`), the words the recorder writes. It becomes `xgaze` with version 2 (branch `files-v2`). `docs/contracts/xeyes-files.md` is frozen with version 1,
 so it still names the programs and modules by their old names. The dated design, plan, studies and measurements stay as written.
 
+## The eye lamp's levels (2026-12-25, branch `eye-box-lamp-levels`)
+
+**Task 11 of [the eye box's plan](superpowers/plans/2026-12-25-eye-box.md) is built, and waits for the PI's look at it as built (welfare item 2).** The levels
+are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m² (`include/xgaze/lamp.hpp`). `facts` has `lamp.first_w_m2`, 2, which a console offers first;
+nothing asks the lamp for it by itself. After a restart a level that is not on the list any more becomes 0, and `warnings` says so. No real lamp is driven.
+
 ## Images that came incomplete (2026-12-24, branch `broken-images`)
 
 **A camera back end can say that an image came incomplete, and that its camera gives no time** (XY-095; `Broken`, `kCameraTimeUnknown` and
@@ -98,7 +104,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
 - **Task 10 is built: the console's side.** `xgaze-track --control HOST:PORT` answers commands (`docs/contracts/control.md`, golden pairs in
   `tests/golden/control-v1/`) and sends small pictures. Settings change between trials only, at one pulse for both eyes. `suggest` gives
   better settings with their reasons, and a person accepts them. **Two small welfare files, not yet reviewed:** the lamp's levels
-  (`include/xgaze/lamp.hpp`, `src/lamp.cpp`: 88 W/m² is the highest there is; no real lamp is driven) and the motors' confirmation
+  (`include/xgaze/lamp.hpp`, `src/lamp.cpp`: 70 W/m² is the highest there is, the first offered is 2; no real lamp is driven) and the motors' confirmation
   (`motors.hpp`, `motors.cpp`: no motors yet). The build now fetches ZeroMQ, a shared library of its own.
 - **Task 11 is built: what happens when something fails.** `xgaze-run [options] -- WHAT XGAZE-TRACK TAKES` starts the tracker, watches its samples, and starts it
   again when it stopped or stands still: 3 times in 10 minutes, then it stays down until a person says `restart`. The next tracker has the settings, the session (in

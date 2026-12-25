@@ -223,14 +223,13 @@ struct Control::Work {
     [[maybe_unused]] const ssize_t wrote = ::write(STDERR_FILENO, line.data(), std::min<std::size_t>(line.size(), 1000));
   }
 
-  /// **The lamp comes back only at the level that a person had set, or off if that cannot be known.** This asks for a level by
-  /// itself, and nothing else does (`Lamp`).
+  /// **The lamp comes back only at the level that a person had set, or off if that cannot be known or is no level any more.** This
+  /// asks for a level by itself, and nothing else does (`Lamp`).
   void take_up_lamp() {
     if (!lamp.absent().empty()) return;
     const Json level = before.is_object() ? before.value("lamp_w_m2", Json()) : Json();
-    const std::int64_t to = level.is_number_integer() ? level.get<std::int64_t>() : 0;
-    if (const std::string why = set_lamp(lamp, to, false); !why.empty()) not_taken_up.push_back("the lamp did not take its level again: " + why);
-    else if (!level.is_number_integer()) not_taken_up.push_back("the lamp is off: no level is known from before the restart");
+    const std::string said = lamp_after_restart(lamp, level.is_number_integer() ? std::optional(level.get<std::int64_t>()) : std::nullopt);
+    if (!said.empty()) not_taken_up.push_back(said);
   }
   /// The session that was open goes on, in a recording of its own, from the next image.
   void take_up_session() {
@@ -949,7 +948,7 @@ struct Control::Work {
     }
     out["setup"] = setup.setup;
     out["speeds_hz"] = kSpeeds;
-    out["lamp"] = {{"levels_w_m2", kLampLevels}, {"absent", lamp.absent()}};
+    out["lamp"] = {{"levels_w_m2", kLampLevels}, {"first_w_m2", kFirstLampLevel}, {"absent", lamp.absent()}};
     out["motors"] = {{"slides", {"focus left", "focus right", "sideways"}}, {"farthest_um", kFarthestMoveUm}, {"absent", motors.absent()}};
     const auto said_fact = [](const SettingFact& fact, const std::vector<double>& usual) {
       return Json{{"setting", fact.name}, {"label", fact.label}, {"means", fact.means}, {"unit", fact.unit}, {"low", fact.low}, {"high", fact.high},

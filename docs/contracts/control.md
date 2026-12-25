@@ -40,7 +40,7 @@ A request is one msgpack map, and so is its answer:
 
 | `do` | Values | Gives | Refused, beside wrong values |
 |---|---|---|---|
-| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below) | |
+| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `first_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below) | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
 | `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
 | `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
@@ -117,9 +117,11 @@ answered, and everything else goes on; an `open` is refused within a second.
 
 ### The lamp and the motors
 
-**There is no command, setting or file that asks for a level off the list**, and the list is part of the program. A level is never rounded
+**There is no command, setting or file that asks for a level off the list**, and the list is part of the program: 0, 2, 3, 4, 6, 8, 10, 12, 15, 20,
+then steps of 5 to 70 W/m² at the eye (the PI, 2026-12-24). 70 is the most because all lamps share one allowance, and the behavior cameras' take
+part of it. **`first_w_m2`, 2, is what a console offers first at setup. It is only offered:** the program never asks the lamp for it by itself. A level is never rounded
 to the nearest. It is set between sessions and stays; nothing sets it but this command, and a restart, **which asks again for the level the
-session had, or for 0 if that is not known**. `state`'s `lamp_w_m2` is the last level taken, null before the first. The cap itself is in the lamp's sealed current limits, not here.
+session had, or for 0 if that is not known or not on the list any more**, and then `warnings` says so. `state`'s `lamp_w_m2` is the last level taken, null before the first. The cap itself is in the lamp's sealed current limits, not here.
 
 `person_at_rig` is true only if a person at the rig has just confirmed **this** move. A console must not remember it.
 

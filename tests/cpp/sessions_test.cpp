@@ -208,7 +208,7 @@ TEST(Restarted, the_lamp_gets_the_level_it_had_or_none) {
     Program program(&kept, &lamp);
     EXPECT_TRUE(lamp.asked.empty()) << "at a first start nobody asks";
     for (const int level : {20, 30}) EXPECT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", level}})["ok"]);
-    EXPECT_FALSE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 45}})["ok"]);
+    EXPECT_FALSE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 80}})["ok"]);
     ASSERT_EQ(lamp.then.size(), 2U);
     unanswered = lamp.then[1];  // on its way from 20 to 30
   }
@@ -762,6 +762,49 @@ TEST(Restarted, an_open_session_not_recorded_again_holds_the_lamp_the_speed_and_
   ASSERT_TRUE(program.ask("close", {{"who", "a tester"}})["ok"]);
   EXPECT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 30}})["ok"]) << "between sessions";
   EXPECT_TRUE(program.ask("move", {{"who", "a tester"}, {"slide", "sideways"}, {"um", 100}, {"person_at_rig", true}})["ok"]);
+}
+
+/// **What a restart kept may name a level that the list no longer has**, 80 of the list before 2026-12-24: the lamp is asked for 0, which is
+/// dark, never for the nearest one, and the console says which level is gone.
+TEST(Restarted, a_level_kept_from_before_that_is_gone_from_the_list_becomes_0_and_is_said) {
+  Kept kept = Kept::made();
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 40}})["ok"]);
+  }
+  const Json was = Json::parse(*kept.text());
+  std::uint32_t restarts = 0;
+  for (const int gone : {80, 88, 71, 1, -2}) {
+    Json now = was;
+    now["lamp_w_m2"] = gone;
+    ASSERT_TRUE(kept.keep(now.dump()));
+    kept.starting({++restarts, "it was killed", "", 1});
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    EXPECT_EQ(lamp.asked, std::vector{0}) << gone;
+    const Json state = program.state();
+    EXPECT_EQ(state["lamp_w_m2"], 0) << gone;
+    EXPECT_TRUE(says(state, "the lamp is off: its level from before the restart, " + std::to_string(gone) + " W/m2, is not one of its levels")) << state;
+  }
+}
+
+/// What a console offers first is said, and only said: neither `facts` nor a session asks the lamp for it.
+TEST(Sessions, facts_offers_2_first_and_asks_for_nothing) {
+  Kept kept = Kept::made();
+  WatchedLamp lamp(kept);
+  Program program(&kept, &lamp);
+  const Json facts = program.ask("facts")["lamp"];
+  EXPECT_EQ(facts.value("first_w_m2", -1), 2) << facts;
+  EXPECT_EQ(facts["levels_w_m2"].back(), 70) << facts;
+  EXPECT_TRUE(program.state()["lamp_w_m2"].is_null());
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(3);
+  program.close();
+  EXPECT_TRUE(program.ask("facts")["ok"]);
+  EXPECT_TRUE(lamp.asked.empty()) << "nobody asked for a level";
+  EXPECT_TRUE(program.state()["lamp_w_m2"].is_null());
 }
 
 /// **The `warn`s of an owed session are one kept entry, however many** (XY-072): the last band, who asked it, how many asks and between

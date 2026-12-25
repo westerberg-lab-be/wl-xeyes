@@ -103,7 +103,8 @@ first: `web.py`, for how its pages look and are built, on 2026-12-12.
 3. **Ask `state` once a second, from a process that draws nothing for the animal**, and show `warnings` as they are. Show a refusal's `why` as it is too.
 4. **A person's act stays one.** `accept` and `open` carry the name of who clicked. `person_at_rig`, for a move of a camera, is true only for a
    confirmation of that one move. "automatic" is refused as a name.
-5. **The lamp's levels are `facts`' list, as a choice.** No field to type in, no slider. The level is welfare item 2.
+5. **The lamp's levels are `facts`' list, as a choice.** No field to type in, no slider. At setup offer `first_w_m2` (2) first, as a choice
+   that a person still has to make: send `lamp` only when a person chose a level. The level is welfare item 2.
 6. **Draw the small pictures from `left/small` and `right/small`**, and subscribe to a full one only while it is enlarged.
 7. **Build from `facts`' `settings`** the page of all settings: each has its name, meaning, unit, limits and step.
    **And from `facts`' `warn`**, in the same shape, the lamp warning's dead band (`lamp_dim_band`, XY-072), set with `warn` and not with `set`: it
