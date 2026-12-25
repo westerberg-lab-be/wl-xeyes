@@ -49,8 +49,8 @@ it is on `main`, and nothing is ordered.
    part was approved on 2026-12-16 for its merge only: a session open but not recorded since a restart holds the lamp, the speed and the slides. Item 3, the blink wait, is approved as built on our side (2026-12-23); wl-xcon's half still goes to the PI.
 2. **Where the camera and the lamp stand:** by a ray trace (`docs/measurements/simulation/2026-12-12-lamp-reach.md`) P1 is safe over about 76% of the screen, not 83%, and with a small pupil P4 over 44% of the gaze within
    10°, not 87%. Camera and lamp side by side, both 25° below, gave 89% and 90% in a scratch run.
-4. **Which lab PCs** the 8-hour writing test (XY-028) and the two-PC delay test (XY-023) may use, and when.
-5. **Where full video lives** on the lab's storage (`docs/asks/wl-xpreproc.md`). It holds up the first real session and nothing before.
+3. **Which lab PCs** the 8-hour writing test (XY-028) and the two-PC delay test (XY-023) may use, and when.
+4. **Where full video lives** on the lab's storage (`docs/asks/wl-xpreproc.md`). It holds up the first real session and nothing before.
 6. **The mock-ups of the console's eye pages:** a yes, or changes.
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): a usable sample of OpenIris's; "no more noise" as at most 1.00 times to two decimals; the 1 arcmin at each dot after a
    difference in scale is removed; and "inside a blink" as the pupil's middle covered.
