@@ -181,7 +181,10 @@ class Tracked:
     def close(self) -> str:
         self.cameras.stopping = True
         self.cameras.thread.join(PATIENCE_S)
-        assert self.run.wait(PATIENCE_S) == 0, self.said()
+        try:
+            assert self.run.wait(PATIENCE_S) == 0, self.said()
+        finally:
+            self.run.kill()  # does nothing to one that has ended
         self._end.close()
         said = self.said()
         self.log.close()
