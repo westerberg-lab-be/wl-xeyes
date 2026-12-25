@@ -41,6 +41,8 @@ repository, or from PyPI where that is said.
 | Library | For | License |
 |---|---|---|
 | **Aravis** | The first camera back end | **LGPL 2.1 or later. The PI's yes, 2026-12-23: "aravis is fine, if it is sufficient for our needs"; whether it is, is being checked (XY-002).** Separate, unmodified, optional at build (the design, §11). Not needed by the no-hardware plan |
+| **SVT-AV1** (4.3.0, released 2026-11-02) | `xgaze-copy`: makes the small lossy eye videos after a session ([version 2 of the files, §15](superpowers/specs/2026-12-23-files-v2-design.md#which-codec-and-container-proposed)). PROPOSED; its speed and the size it needs are not measured | BSD 3-Clause Clear, its `LICENSE.md`, and the Alliance for Open Media Patent License 1.0, its `PATENTS.md`, which must go with any copy we give away. Read 2026-12-25 |
+| **dav1d** (1.5.5, released 2026-11-17) | `xgaze-copy` and the Python reader: decodes those videos, to check and to read them. PROPOSED | BSD 2-Clause, its `COPYING`, read 2026-12-25 |
 | A camera maker's library | Only if the chosen camera needs one | Unread but for Baumer's (the camera check, §1.2). **Needs the PI's yes** |
 
 ## Could not be verified

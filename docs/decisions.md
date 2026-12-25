@@ -71,6 +71,10 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 | "we will compress data after the session and store on nas. have a switch for saving full vs condensed data". *Replaces a disk group on the tracker PC (14)* | 15 |
 | Every full picture is kept until the tracker passes; then a few minutes a session plus every blink and every lost stretch | 3, 14 |
 | Plan for 4 hours of recording a day: "Not sure yet" | 14 |
+| Eye video: the rig keeps every 4th picture during a session, and makes the small permanent copy after it. The tracker's share of the lab's storage design: go ahead | 2026-12-25 |
+| The eye measurements are sent first, the video later | 2026-12-25 |
+| Each recording ends with 30 seconds in full. *Replaces 2 minutes at the end* | 2026-12-25 |
+| By calculation that takes an 8 TB drive an eye, instead of 4 TB, and about 26 GB of memory. How long making the copies takes is measured before anything is bought | 2026-12-25 |
 | The live trace never changes. An improved re-read is a separate, versioned file, and each analysis says which it used | 11 |
 
 ## Settings and the console

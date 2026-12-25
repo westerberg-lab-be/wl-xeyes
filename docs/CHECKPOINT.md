@@ -10,6 +10,13 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 (`wl-xeyes`), the words the recorder writes. It becomes `xgaze` with version 2 (branch `files-v2`). `docs/contracts/xeyes-files.md` is frozen with version 1,
 so it still names the programs and modules by their old names. The dated design, plan, studies and measurements stay as written.
 
+## Version 2 of the files (2026-12-25, branch `files-v2`)
+
+**Designed, not built** (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. Sections 1 to 12 are agreed with wl-xsavefile. **Part 2 is new and
+not yet reviewed there**: every 4th image, small lossy copies made after the session, measurements first under `DONE` and video later under `VIDEO_DONE`,
+30 s held in memory, the pupil's outline, the setting `eye_video`, the eye box's record of every pulse. **Next:** send wl-xsavefile Part 2 with the five questions of its §25
+(they are in `docs/asks/wl-xpreproc.md` too). Then plan the building, in §24's order. No real session with the planned cameras before it.
+
 ## Images that came incomplete (2026-12-24, branch `broken-images`)
 
 **A camera back end can say that an image came incomplete, and that its camera gives no time** (XY-095; `Broken`, `kCameraTimeUnknown` and

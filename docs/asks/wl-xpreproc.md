@@ -298,3 +298,15 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
 meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers
 within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
 two events has its run's first image's `lab_ns` and its count's `run`.
+
+## Version 2, Part 2: to review (written 2026-12-25, not yet sent; nothing of it is agreed)
+
+[The design's sections 13 to 25](../superpowers/specs/2026-12-23-files-v2-design.md#part-2-new-since-the-agreement-2026-12-25), and the notes marked **[new 2026-12-25]** in sections 1 to 12. The rest is as you agreed on 2026-12-23. It follows your storage design of 2026-12-25.
+
+1. **`patches.bin` and the new `outline.bin` lie in the session's folder**, under `DONE`: about 9.5 GB an hour. May they? Version 1 kept patches outside, as too large for what archives that folder.
+2. **Video has its own marker, `VIDEO_DONE`**, in `video/<session>/xgaze/`, in the form of your DoneMarker. `DONE` no longer waits for video. Does that fit?
+3. **The outline** (§18): is it what you want to read, with its starting point and the used directions?
+4. **`pulse` as the eye box's number, `in_doubt` in the row, and `pulses_judged`** (§22): is that enough to mark such rows or leave them out?
+5. **`minimal` before the one-time test** keeps and sends originals, as we read your section 4. Is that what you mean?
+
+Where our numbers differ from yours: an 8-hour day is 7.06 TB an eye (yours 7.3); the outline is 1.07 GB an hour (yours 0.9, without the starting point and the used directions); and your 26 GB of memory holds only because the 4th images leave at once (every image for 30 s is 34.4 GB).
