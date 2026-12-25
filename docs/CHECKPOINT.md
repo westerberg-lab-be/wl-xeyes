@@ -18,11 +18,11 @@ apart (`images_incomplete`). `Next` has a fifth answer: visit it with `Answers`.
 no real back end does yet (XY-002). The files cannot tell it from a lost image before version 2 (XY-138). Merged 2026-12-24.
 **Next for the cameras:** the way in for back ends from outside this repository, after `xcore` below.
 
-## The shared layer (2026-12-24, branch `xcore-1`, not merged)
+## The shared layer (2026-12-24, branch `xcore-1`)
 
 **What wl-xspectator needs too is in `xcore/`**, a CMake project and a namespace of its own: cameras, clocks, the drive's room, the restarter, the console's
 link (`docs/xcore.md`). Moved, not changed: `tools/xcore_moved.py` shows it. The old paths lead there. A change to it is made and reviewed here.
-**The PI ruled on 2026-12-19 that the cut waits for XY-076** (`docs/decisions.md`), which is still open: merge it after that, or on the PI's word.
+The PI, 2026-12-24: "Merge now", before XY-076, which stays open with welfare item 1's review.
 
 ## Where the build is (2026-12-23)
 
