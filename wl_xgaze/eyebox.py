@@ -624,8 +624,12 @@ class HeadState:
         head = self.waits[0] if self.waits else self.head
         return self._gives(head) if self.session and head != UNKNOWN else (0, (DARK, 0, 0), 0)
 
+    def _unsaid(self) -> bool:
+        """Whether in this session an old note may still say what has ended: then all that puts out goes the way of `dark`, 8 until it is stored."""
+        return self.session is not None and self.written is None
+
     def _lamp(self, mv: int) -> str:
-        if mv == 0 and self._given()[0]:
+        if mv == 0 and (self._given()[0] or self._unsaid()):
             return self._dark()
         if mv == self.level_mv:
             return "ok"
@@ -644,7 +648,7 @@ class HeadState:
     def _behavior_lamps(self, lamps: int, flash_delay_us: int, flash_us: int) -> str:
         asked = (lamps, flash_delay_us, flash_us)
         if lamps == DARK:
-            if self.returns:  # also while the mode is not released
+            if self.returns or self._unsaid():  # also while the mode is not released
                 return self._dark()
             if self.lamps[0] != DARK:
                 self.lamps, self.lamps_why = (DARK, 0, 0), ASKED

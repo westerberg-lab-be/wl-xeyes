@@ -1339,6 +1339,19 @@ def test_what_was_put_out_does_not_come_back_after_a_power_cut(out):
             assert box.ask(box.now, "behavior_return", session=OURS, number=of(9, box.boot_count)) != "ok" and is_dark(box)
 
 
+def test_off_is_answered_8_each_time_until_it_is_stored():
+    """After an 8 the old note may still say that these lamps may come back, so the same again must not look done."""
+    offs = [("lamp", {"mv": 0}), ("behavior_lamps", dict.fromkeys(("lamps", "flash_delay_us", "flash_us"), 0)), ("dark", {"start": 0})]
+    for state, (first, how), (then, again) in itertools.product(("FIXED", "KEPT-FIXED"), offs, offs):
+        box = in_state(state)
+        box.memory.flash = "dead"
+        assert [box.ask(1, first, **how), box.ask(2, then, **again), box.ask(3, then, **again)] == ["not_kept"] * 3 and is_dark(box)
+        box.memory.flash = "good"
+        assert box.ask(4, then, **again) == "ok"
+        box.restart(eyebox.WATCHDOG)
+        assert box.ask(5, "behavior_return", session=OURS, number=of(9, box.boot_count)) == "not_confirmed" and is_dark(box)
+
+
 def test_a_refused_resume_leaves_the_behavior_lamps_their_right():
     for state in ("KEPT-FIXED", "KEPT-FREED", "KEPT-FREE", "CUT", "CUT-FREE"):
         for wrong in ({"confirm": NEW}, {"lamp_mv": 9}, {"session": OTHER}, {"head": 3}):
@@ -1621,6 +1634,10 @@ def test_staff_read_the_same_words_everywhere():
         assert rows[code] in said, code
     for ending in ("The behavior lamps came back by themselves.", "The behavior lamps are dark.", "It is not known whether the behavior lamps are lit."):
         assert ending in said and ending in asks
+    task = " ".join((ROOT / "docs" / "superpowers" / "plans" / "2026-12-25-eye-box.md").read_text().split())
+    for sentence in ("Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again.",
+                     "This turns off all lamps in this session. To light them again, confirm the head."):  # fmt: skip
+        assert sentence in task and sentence in asks
     assert f"| `box_memory` | {rows['box_memory']} |" in asks.replace("   | `box_memory`", "")
 
 

@@ -600,6 +600,11 @@ for _note in ("missing", "damaged", "half written", "another version"):
     STORIES[f"behavior lamps back: a note that is {_note}"] = [OPENED, restart(100, _note, eyebox.POWER_ON), come(1, 200)]
 for _how in ("full", "no notes", "dead"):
     STORIES[f"behavior lamps back: a flash that is {_how}"] = [OPENED, CUT, flash(_how, 150), come(1, 200), flash("good", 300), come(1, 400, 7008)]
+for _off in (ask("lamp", mv=0), ask("behavior_lamps", **NO_LAMPS), DARK):
+    STORIES[f"off twice on a flash that is dead: {_off['kind']}"] = [
+        OPENED, flash("dead"), _off | {"at": 100}, _off | {"at": 200}, flash("good", 300), restart(400), come(1, 500)]
+    STORIES[f"off twice, and the flash works again at the second: {_off['kind']}"] = [
+        OPENED, flash("dead"), _off | {"at": 100}, flash("good", 200), _off | {"at": 300}, restart(400), come(1, 500)]
 STORIES["behavior lamps back: the count is lost"] = [OPENED, restart(100, cause=eyebox.POWER_ON, count="lost"), come(-START, 200), come(1, 300)]
 for _cut in ("before", "half", "after"):
     STORIES[f"behavior lamps back: power cut {_cut} their note"] = [OPENED, CUT, come(1, 200) | {"cut": _cut}, come(1, 300)]
@@ -749,6 +754,10 @@ def traces() -> list[dict]:
     told.append(("a number whose start is 65536 lower", [3, 1050], [
         ask("head_fixed", confirm=of(1)), ask("no_animal", confirm=of(2)), ask("session_open", confirm=of(3), **AS_FIXED), ask("session_open", confirm=of(4, far), **AS_FIXED),
         DARK, says(2, of(5)), says(1, of(6)), says(2, of(7, far))]))  # fmt: skip
+    starts[told[-1][0]] = far - 1
+    told.append(("a dark whose start is 65536 lower", [3, 1050], [
+        ask("session_open", confirm=of(3, far), **AS_FIXED), DARK | {"start": START}, ask("behavior_return", 100, session=OURS, number=of(4, far)),
+        DARK | {"at": 200, "start": far}, ask("behavior_return", 300, session=OURS, number=of(5, far))]))  # fmt: skip
     starts[told[-1][0]] = far - 1
     made = []
     for name, released, steps in told:

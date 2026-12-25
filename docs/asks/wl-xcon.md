@@ -334,6 +334,8 @@ a head that was last said to be free.
 
    After `box_power_lost` and `box_restarts` the same text goes on with what our last report says of the behavior lamps: "The behavior lamps came back by themselves.", "The behavior lamps are dark." or "It is not known whether the behavior lamps are lit." We say that they came back only when the box reports them lit.
 
+   **Two more sentences for your page.** When you send `head` or `open` with a confirmation just while the box restarts, we refuse it, and the reason that staff read is: "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again." Beside each control of yours that turns a lamp off, in a session with both lamps: "This turns off all lamps in this session. To light them again, confirm the head."
+
    You agreed to `box_memory` by its name. The names of the other three are ours, and yours to object to.
 
 10. **Two new facts in `state` (agreed 2026-12-25): `behavior_lamps_lit` and `behavior_video_recording`**, each true, false or null. null means that we do not know, for the lamps that the box does not answer: show "not known", never "off". The recording is true only while images are really being written.
