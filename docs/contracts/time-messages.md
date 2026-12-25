@@ -4,7 +4,7 @@ The tracker's PC and the rig's PC each have a clock of their own. The tracker as
 over the cable the samples take, and puts every sample on the rig's clock with an error. **While a sample says its clock
 is trusted, the middle of its exposure is inside that error.** What that rests on is below, and so is when it fails.
 
-- The tracker asks; **the rig only answers**. In C++ `include/xgaze/clock.hpp`; a stand-in for the rig is
+- The tracker asks; **the rig only answers**. In C++ `xcore/include/xcore/clock.hpp`; a stand-in for the rig is
   `wl_xgaze/timepeer.py`, until wl-xcon answers (`docs/asks/wl-xcon.md`).
 - The table and the example are read by `tests/test_timepeer.py`.
 - **Everything here was tried on simulated clocks and a simulated cable.** No two PCs have been measured.

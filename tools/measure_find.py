@@ -124,7 +124,7 @@ def report(ms: np.ndarray, camera, machine: str, date: str, build: str, load: tu
     for name, at in (("Middle", 50.0), ("99%", 99.0), ("99.9%", 99.9), ("99.99%", 99.99), ("Longest", 100.0)):
         target = f"{TARGET_MS[at]:g} ms" if at in TARGET_MS else ""
         rows.append(f"| {name} | {np.percentile(ms, at):.3f} ms | {target} |")
-    changed = _read("git", "status", "--porcelain", "--", "src", "include", "CMakeLists.txt")
+    changed = _read("git", "status", "--porcelain", "--", "src", "include", "xcore", "CMakeLists.txt")
     commit = _read("git", "rev-parse", "--short", "HEAD") + (" and the changes committed with this record" if changed else "")
     size, megabytes = f"{camera.width_px} x {camera.height_px}", DISTINCT * camera.width_px * camera.height_px / 1e6
     chip = _read("sysctl", "-n", "machdep.cpu.brand_string") or platform.processor()

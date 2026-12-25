@@ -2,10 +2,10 @@
 #include <cmath>
 #include <utility>
 
-#include "xgaze/camera.hpp"
-#include "xgaze/version.hpp"
+#include "xcore/camera.hpp"
+#include "xcore/version.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 bool above_zero(double value) { return std::isfinite(value) && value > 0; }
@@ -157,4 +157,4 @@ CameraReport SimCamera::report() const { return simulated_report(facts_); }
 
 std::optional<CameraHeat> SimCamera::heat() const noexcept { return simulated_heat(static_cast<double>(clock_.now() - made_ns_) / 1e9); }
 
-}  // namespace xgaze
+}  // namespace xcore

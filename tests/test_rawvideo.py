@@ -251,7 +251,7 @@ def test_an_empty_file_is_a_video_of_no_images(tmp_path):
 
 def test_a_camera_time_that_is_not_known_has_one_name_in_both_languages(tmp_path):
     """`camera_ns` from 2^61 on, either way, is no time; the lowest there is is what is written. Both languages hand it on as it is."""
-    header = (ROOT / "include" / "xgaze" / "camera.hpp").read_text(encoding="utf-8")
+    header = (ROOT / "xcore" / "include" / "xcore" / "camera.hpp").read_text(encoding="utf-8")
     assert "kNoCameraTimeFrom = std::int64_t{1} << 61;" in header and rawvideo.NO_CAMERA_TIME_FROM == 2**61
     assert "kCameraTimeUnknown = std::numeric_limits<std::int64_t>::min();" in header and rawvideo.CAMERA_TIME_UNKNOWN == -(2**63)
     row = next(line for line in CONTRACT.read_text(encoding="utf-8").splitlines() if "| `camera_ns` |" in line)

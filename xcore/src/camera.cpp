@@ -1,4 +1,4 @@
-#include "xgaze/camera.hpp"
+#include "xcore/camera.hpp"
 
 #include <unistd.h>
 
@@ -8,15 +8,15 @@
 #include <thread>
 #include <utility>
 
-#include "bytes.hpp"
+#include "xcore/bytes.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'I'}, std::byte{'M'}, std::byte{'G'}};
 
 bool allowed(const ImageHeader& h) {
-  return (h.eye == Eye::left || h.eye == Eye::right) && h.barcode <= live::Barcode::unknown && h.width > 0 && h.height > 0 &&
+  return (h.eye == Eye::left || h.eye == Eye::right) && h.barcode <= Barcode::unknown && h.width > 0 && h.height > 0 &&
          fits(h.format, h.bits);
 }
 
@@ -217,7 +217,7 @@ Camera::Camera(CameraFacts facts) : facts_(std::move(facts)) {
     throw CameraError(facts_.name + ": an image of " + std::to_string(facts_.width) + " x " +
                       std::to_string(facts_.height) + " fits no record");
   }
-  if (facts_.bits < 8 || facts_.bits > 16 || !xgaze::fits(facts_.pixel_format, static_cast<std::uint8_t>(facts_.bits))) {
+  if (facts_.bits < 8 || facts_.bits > 16 || !xcore::fits(facts_.pixel_format, static_cast<std::uint8_t>(facts_.bits))) {
     throw CameraError(facts_.name + ": " + std::to_string(facts_.bits) + " bits in " + std::string(name_of(facts_.pixel_format)) +
                       ", which a record cannot hold: mono8 is 8, mono10p 10, mono12p 12, mono16 10, 12 or 16");
   }
@@ -267,4 +267,4 @@ std::int64_t Camera::until(std::int64_t now, std::chrono::nanoseconds wait) noex
   return now > kEnd - wait.count() ? kEnd : now + wait.count();
 }
 
-}  // namespace xgaze
+}  // namespace xcore

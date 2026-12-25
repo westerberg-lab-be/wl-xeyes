@@ -6,10 +6,10 @@
 #include <set>
 #include <type_traits>
 
-#include "toml_file.hpp"
-#include "xgaze/camera.hpp"
+#include "xcore/toml_file.hpp"
+#include "xcore/camera.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 /// One file's values, each asked for once by name.
@@ -106,4 +106,4 @@ CameraFacts load_camera(const std::string& path) {
   return facts;
 }
 
-}  // namespace xgaze
+}  // namespace xcore

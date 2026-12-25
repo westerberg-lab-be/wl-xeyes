@@ -2,7 +2,7 @@
 
 What wl-xcon sees in each case, and what it does: for `xgaze-track`, and for `xgaze-run`, which starts it, watches it and starts it again.
 
-- Written by `xgaze-run` (`src/xgaze_run.cpp`), by the rules in `src/restarter.hpp`, and by the tracker itself.
+- Written by `xgaze-run` (`src/xgaze_run.cpp`), by the rules in `xcore/include/xcore/restarter.hpp`, and by the tracker itself.
 - Tried on the running programs in `tests/test_faults.py`, and case by case on a stepped clock in `tests/cpp/restarter_test.cpp`.
 - Ours, from the design's §5 and §7. Simulated cameras only, so far: no camera has been unplugged and no lamp dimmed.
 
