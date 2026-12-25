@@ -164,6 +164,28 @@ def test_wl_xcon_loses_what_it_should(xcon, mark):
     assert (read.right.valid, read.right.why, read.right.said_by) == (False, REASON[mark], "tracker")
 
 
+def let_go(bridge: Bridge) -> None:
+    """Its thread has ended, its sockets are closed, and both its addresses are free to take."""
+    assert not bridge._thread.is_alive()
+    assert [end.fileno() for end in (bridge._in, bridge._asked, *bridge._ends)] == [-1] * 4
+    for address in (bridge.listen, bridge.answer):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as another:
+            another.bind(address)
+
+
+def test_closing_lets_go_of_all_it_holds():
+    bridge = Bridge()
+    assert bridge._thread.is_alive()
+    bridge.close()
+    let_go(bridge)
+
+
+def test_leaving_a_with_block_lets_go_of_all_it_holds():
+    with Bridge() as bridge:
+        assert bridge._thread.is_alive()
+    let_go(bridge)
+
+
 def test_the_bridge_is_a_test_tool():
     """Nothing that runs in a session knows of it, or of the message it speaks."""
     folders = [ROOT / name for name in ("src", "include", "xcore/src", "xcore/include")]
