@@ -1,6 +1,6 @@
 # What the Basler cameras and head-free sessions change in the eye box
 
-Status: **approved by the PI as a design, 2026-12-24** (his answers: §12). It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
+Status: **approved by the PI as a design, 2026-12-24, and amended to the PI's answers of 2026-12-25** (both: §12; each change is marked with its date). It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
 everything it does not name stands. **Nothing is ordered, and nothing here approves light on an animal.** The cameras are the PI's
 **tentative** choice of 2026-12-23. No number here is a measurement of our system.
 
@@ -88,6 +88,12 @@ number shows as lost. This is done before a session, at its end, and at each lon
 The tracker and its restarter know of a hold and do not take it for a standstill. While the left eye is held, wl-sync gets no exposures,
 and the behavior pictures keep only the barcode's time.
 
+**If the check before a session fails for one eye (PI, 2026-12-25: "Retry, then a person decides"),** that eye is started again by itself.
+If it fails again, a person may begin with a clear warning, and no vergence is sent.
+
+**While an eye's pulse number is unproved (PI, 2026-12-25: "Yes, and mark it"),** trials go on and are scored on its position. The recording
+marks those samples as of uncertain time, and no vergence is sent.
+
 **The barcode is the box's, and is kept as the box's** (agreed with wl-xpreproc, 2026-12-23). It is stored once for each pulse. **It is never
 written into both eyes' `barcode` fields**: these stay "unknown", since two copies of one reading would always agree, even when one camera
 had slipped. Whether the eyes are together rests on each camera's own exposures. The box also checks that a barcode comes each second, and
@@ -152,6 +158,9 @@ The box gives each lamp two signals. The mode is set before a session and refuse
   or one starting up all read as "not steady" **[call]**. With both lines active the lamp gives its low
   steady light and nothing more: wl-xspectator requires that an active mode line selects the low current whatever the flash line does.
 - **Outside a session both lines are low**, and after any reset they stay low until the tracker opens the session again.
+- **They come on as soon as wl-xcon opens a session, and never before (PI, 2026-12-25: "they can turn on as soon as an xcon session is
+  opened").** No first trial or further command is needed. The head rule below stays as it is **[our reading: the PI did not
+  speak of it]**.
 - **The box holds the flash to its length in hardware**, as a first guard. The lamp's own limit on its on-time is the real one.
 - **The second way off** stays: the switched supply of each lamp.
 - **Unless the head state (§6.3) is "fixed"**, the box takes only the modes on a list for a free head. A state that is not known counts as free. **That list is empty until the PI approves light
@@ -191,6 +200,10 @@ screen. **Today's rule does not do this:** the level is set between sessions and
 lamp could go on shining on an animal whose head was released after its session. So:
 
 - **The box keeps a head state of its own: unknown, free or fixed.** It is unknown at every start of the box. **Only "fixed" allows a level above 0.**
+  **One other state allows it: "no animal" (PI, 2026-12-25: "Separate confirmation").** For the light meter, the model eye and focusing, a
+  person confirms that no animal is in the booth. It lasts 30 minutes at most, is dark after 60 seconds without contact, and can never be
+  used for a session: the box refuses to open one. Everything that ends "fixed" ends it. It is a state of its own with a confirmation of its
+  own, never taken for "fixed". It is for the eye lamp only.
 - "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
   own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
 - **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown.
@@ -212,7 +225,15 @@ lamp could go on shining on an animal whose head was released after its session.
   This replaces the design's "keeps the lamps as they are" without end.
 - **A close must reach the box**, also when no tracker runs. The box answers it. Without that answer the console says: "The lamps may still be on."
 
-**Two ways off.** The eye lamp's driver gets its supply through a switch of its own, open unless the state is "fixed" and the level is above
+**Added 2026-12-25 (PI: "Yes, add them").** The lamps stay on only while the box keeps getting the sign that the session's and the control
+programs are alive. No other message counts, so this replaces "no valid message" above. Without the sign they are dark in about 65 seconds:
+5 until a hung program is noticed, and the 60. A close whose answer does not come is sent again until it is answered. The programs watched
+are the tracker's part that takes commands and `xgaze-run`, which starts and watches it; **wl-xcon is not watched** ("What remains", below).
+
+**A wrong control voltage only warns (PI, 2026-12-25: "Warn only").** If the level read back is not the level set, the box warns, the
+console shows it, and the lamp stays as it is. The ways off below, for resets and hangs, are another matter and stay.
+
+**Two ways off.** The eye lamp's driver gets its supply through a switch of its own, open unless the state is "fixed" (or "no animal", 2026-12-25) and the level is above
 0. And any reset forces the level's output to 0 in hardware, not only by program. So one stuck part does not light the lamp.
 
 **What remains:** no device notices a head released in the middle of a head-fixed session. And if wl-xcon is gone while the tracker and the box go
@@ -290,6 +311,17 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | The low levels (§6.2) | "Start at 2, fine steps" |
 | When the lamps turn off by themselves (§6.3) | "60 seconds and 30 minutes" |
 | The document as a whole | "Approve the design" |
+
+**Answered 2026-12-25, by dialog,** on questions from the [plan](../plans/2026-12-25-eye-box.md). The first four are welfare item 2.
+
+| Question | The PI's choice |
+|---|---|
+| The eye lamp with no animal there (§6.3) | "Separate confirmation" |
+| The behavior lamps before a session (§5) | "they can turn on as soon as an xcon session is opened" |
+| A wrong control voltage on the eye lamp (§6.3) | "Warn only" |
+| Dark also when a program hangs or a close is lost (§6.3) | "Yes, add them" |
+| The count check fails for one eye (§3) | "Retry, then a person decides" |
+| Scoring trials while a pulse number is unproved (§3) | "Yes, and mark it" |
 
 **Seen again as built, before any animal:** all lamps, the flash and mode lines, the head-free rule, and the measured light.
 
