@@ -117,6 +117,7 @@ RETURNS: dict[str, str] = {
     "cameras": "None",
     "compare": "None",
     "comparepage": "None",
+    "eyebox": "None",
     "files": "None",
     "finder": "None",
     "fitbound": "None",

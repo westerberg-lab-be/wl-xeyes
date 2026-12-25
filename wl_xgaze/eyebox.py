@@ -1,0 +1,541 @@
+"""The eye box's control link: its frames, one pulse's record, and the reference of the head's state and both lamps.
+
+Written from `docs/contracts/eye-box.md` alone, never from the box's Rust or the tracker's C++: both are held against this file and the
+golden files it makes. WELFARE item 2: `HeadState` says when a lamp may be lit. It drives none, and nothing here runs in a session."""
+
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass
+
+VERSION = 1
+BAUD = 1_000_000
+MAX_BODY = 300
+MAX_ENCODED = 302  #: a body of 300 without a zero, before the 0x00 that ends it
+MAX_RECORDS = 64
+DELAY_MORE = 2046
+DELAY_NONE = 2047
+
+_OPEN = (
+    ("session", "Q"), ("head", "B"), ("confirm", "Q"), ("lamp_mv", "H"), ("lamps", "B"), ("flash_delay_us", "H"), ("flash_us", "H"),
+)
+#: Every request: its kind and its payload's fields.
+REQUESTS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
+    "report": (0x01, ()),
+    "train": (0x02, (("rate_hz", "H"), ("body_every", "B"))),
+    "eye": (0x03, (("eye", "B"), ("what", "B"), ("at", "I"))),
+    "records": (0x04, (("run", "B"), ("first", "I"), ("n", "B"))),
+    "head_fixed": (0x10, (("confirm", "Q"),)),
+    "dark": (0x11, ()),
+    "lamp": (0x12, (("mv", "H"),)),
+    "session_open": (0x13, _OPEN),
+    "session_resume": (0x14, _OPEN),
+    "session_confirm": (0x15, (("session", "Q"), ("head", "B"), ("confirm", "Q"))),
+    "session_close": (0x16, (("session", "Q"),)),
+    "lamp_alive": (0x17, (("confirm", "Q"),)),
+    "no_animal": (0x18, (("confirm", "Q"),)),
+    "behavior_lamps": (0x19, (("lamps", "B"), ("flash_delay_us", "H"), ("flash_us", "H"))),
+    "relay": (0x20, (("on", "B"),)),
+    "move": (0x21, (("slide", "B"), ("steps", "i"))),
+}
+ANSWER = 0x80
+BATCH = 0xC0
+KINDS = {name: kind for name, (kind, _) in REQUESTS.items()} | {"batch": BATCH}
+STATUS = {
+    "ok": 0, "session_open": 1, "out_of_range": 2, "not_now": 3, "bad_image": 4, "unknown_kind": 5, "not_confirmed": 6, "another_session": 7,
+}
+REPORT = (
+    ("fw_major", "B"), ("fw_minor", "B"), ("fw_patch", "B"), ("boot_count", "I"), ("reset_cause", "B"), ("uptime_ms", "I"),
+    ("train_hz", "H"), ("body_every", "B"), ("run", "B"), ("pulse", "I"),
+    ("left_what", "B"), ("left_sent", "I"), ("left_exposures", "I"), ("left_wrong", "I"),
+    ("right_what", "B"), ("right_sent", "I"), ("right_exposures", "I"), ("right_wrong", "I"),
+    ("setup", "B"), ("plate", "B"), ("head", "B"), ("dark_why", "B"), ("lamps_why", "B"), ("released", "B"), ("setup_left_s", "H"),
+    ("session", "Q"), ("lamp_mv", "H"), ("lamps", "B"), ("relay", "B"), ("barcode_age_ms", "H"), ("faults", "H"), ("bad_frames", "H"),
+)  # fmt: skip
+#: A batch before its records.
+BATCH_HEAD = (
+    ("boot_count", "I"), ("run", "B"), ("first", "I"), ("n", "B"),
+    ("left_exposures", "I"), ("left_wrong", "I"), ("right_exposures", "I"), ("right_wrong", "I"),
+)  # fmt: skip
+#: One pulse's 32 bits: each field's lowest bit and how many it has. Bit 31 is written 0 and ignored.
+RECORD = {
+    "barcode": (0, 1), "face": (1, 1), "body": (2, 1),
+    "left_sent": (3, 1), "left_exposures": (4, 2), "left_delay": (6, 11),
+    "right_sent": (17, 1), "right_exposures": (18, 2), "right_delay": (20, 11),
+}  # fmt: skip
+
+_NAMES = {kind: name for name, kind in KINDS.items()}
+_STATUS_NAMES = {number: name for name, number in STATUS.items()}
+
+
+class FrameError(ValueError):
+    """A frame that must be refused. `fault` is the contract's word for why."""
+
+    def __init__(self, fault: str, why: str = ""):
+        super().__init__(f"{fault}: {why}" if why else fault)
+        self.fault = fault
+
+
+# Frames ------------------------------------------------------------------------------------------------------------------------------
+
+
+def crc16(data: bytes) -> int:
+    """CRC-16/IBM-3740."""
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = (crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1
+        crc &= 0xFFFF
+    return crc
+
+
+def cobs_encode(data: bytes) -> bytes:
+    """Without the 0x00 that ends a frame. No empty group follows a full one that ends the data."""
+    out, rest = bytearray(), bytes(data)
+    while True:
+        group = rest[:254].split(b"\0", 1)[0]
+        out += bytes([len(group) + 1]) + group
+        if len(group) == len(rest):
+            return bytes(out)
+        rest = rest[len(group) + (len(group) < 254) :]
+
+
+def cobs_decode(data: bytes) -> bytes:
+    if not data or 0 in data:
+        raise FrameError("cobs", "nothing, or a zero inside")
+    out, at = bytearray(), 0
+    while at < len(data):
+        end = at + data[at]
+        if end > len(data):
+            raise FrameError("cobs", "a group runs past the end")
+        out += data[at + 1 : end]
+        if data[at] < 0xFF and end < len(data):
+            out.append(0)
+        at = end
+    return bytes(out)
+
+
+def _packed(fields: tuple[tuple[str, str], ...], values: dict) -> bytes:
+    names = [name for name, _ in fields]
+    if set(values) != set(names):
+        raise ValueError(f"the fields are {names}, not {sorted(values)}")
+    try:
+        return struct.pack("<" + "".join(code for _, code in fields), *(values[name] for name in names))
+    except struct.error as why:
+        raise ValueError(str(why)) from None
+
+
+def _unpacked(fields: tuple[tuple[str, str], ...], payload: bytes) -> dict:
+    layout = struct.Struct("<" + "".join(code for _, code in fields))
+    if len(payload) != layout.size:
+        raise FrameError("length", f"{len(payload)} bytes, not {layout.size}")
+    return dict(zip((name for name, _ in fields), layout.unpack(payload), strict=True))
+
+
+def frame(kind: int, seq: int, payload: bytes, version: int = VERSION) -> bytes:
+    """Any kind and payload, for golden files and tests. What a program sends is made by the three functions below."""
+    body = bytes([version, kind, seq]) + payload
+    body += struct.pack("<H", crc16(body))
+    if len(body) > MAX_BODY:
+        raise ValueError(f"a body of {len(body)} bytes")
+    return cobs_encode(body) + b"\0"
+
+
+def encode_request(seq: int, kind: str, **fields: int) -> bytes:
+    number, layout = REQUESTS[kind]
+    return frame(number, seq, _packed(layout, fields))
+
+
+def _batch(fields: dict) -> bytes:
+    fields = dict(fields)
+    records = fields.pop("records")
+    if not 1 <= len(records) <= MAX_RECORDS or fields.get("n") != len(records):
+        raise ValueError(f"{len(records)} records, and n is {fields.get('n')}")
+    return _packed(BATCH_HEAD, fields) + struct.pack(f"<{len(records)}I", *records)
+
+
+def encode_reply(seq: int, kind: str, status: str | None = None, **fields) -> bytes:
+    """An answer: to `report` the report's fields, to `records` a batch's or a status, to all others a status."""
+    if status is not None:
+        if fields or kind == "report" or (kind, status) == ("records", "ok"):
+            raise ValueError(f"no such answer to {kind}")
+        payload = bytes([STATUS[status]])
+    elif kind == "report":
+        payload = _packed(REPORT, fields)
+    elif kind == "records":
+        payload = _batch(fields)
+    else:
+        raise ValueError(f"an answer to {kind} is a status")
+    return frame(REQUESTS[kind][0] | ANSWER, seq, payload)
+
+
+def encode_batch(seq: int, **fields) -> bytes:
+    """One that the box sends unasked."""
+    return frame(BATCH, seq, _batch(fields))
+
+
+def _read_batch(payload: bytes) -> dict:
+    head = struct.calcsize("<" + "".join(code for _, code in BATCH_HEAD))
+    if len(payload) < head:
+        raise FrameError("length", "no whole batch")
+    found = _unpacked(BATCH_HEAD, payload[:head])
+    if not 1 <= found["n"] <= MAX_RECORDS or len(payload) != head + 4 * found["n"]:
+        raise FrameError("length", f"{found['n']} records in {len(payload)} bytes")
+    return found | {"records": list(struct.unpack_from(f"<{found['n']}I", payload, head))}
+
+
+def _read_status(payload: bytes) -> dict:
+    if len(payload) != 1:
+        raise FrameError("length", "an answer is one status byte")
+    if payload[0] not in _STATUS_NAMES:
+        raise FrameError("status", str(payload[0]))
+    return {"status": _STATUS_NAMES[payload[0]]}
+
+
+def decode(wire: bytes) -> dict:
+    """One frame with the 0x00 that ends it: `direction`, `seq` and `message`, as in the golden files. Raises `FrameError`."""
+    if wire[-1:] != b"\0":
+        raise FrameError("cobs", "no 0x00 at the end")
+    if len(wire) - 1 > MAX_ENCODED:
+        raise FrameError("long", f"{len(wire) - 1} bytes")
+    body = cobs_decode(wire[:-1])
+    if len(body) > MAX_BODY:
+        raise FrameError("long", f"a body of {len(body)} bytes")
+    if len(body) < 5:
+        raise FrameError("short", f"a body of {len(body)} bytes")
+    if crc16(body[:-2]) != int.from_bytes(body[-2:], "little"):
+        raise FrameError("crc")
+    version, kind, seq, payload = body[0], body[1], body[2], body[3:-2]
+    if version != VERSION:
+        raise FrameError("version", str(version))
+    number = kind & ~ANSWER
+    if kind == BATCH:
+        message = {"kind": "batch"} | _read_batch(payload)
+    elif kind == BATCH & ~ANSWER:
+        raise FrameError("kind", hex(kind))
+    elif kind & ANSWER:
+        name = _NAMES.get(number)
+        message = {"kind": name} if name else {"kind": "unknown", "number": number}
+        if name == "report":
+            message |= _unpacked(REPORT, payload)
+        elif name == "records" and len(payload) != 1:
+            message |= _read_batch(payload)
+        else:
+            message |= _read_status(payload)
+            if (name, message["status"]) == ("records", "ok"):
+                raise FrameError("length", "records without any")
+    elif kind in _NAMES:
+        message = {"kind": _NAMES[kind]} | _unpacked(REQUESTS[_NAMES[kind]][1], payload)
+    else:
+        message = {"kind": "unknown", "number": number, "payload": payload.hex()}
+    return {"direction": "from box" if kind & ANSWER else "to box", "seq": seq, "message": message}
+
+
+# One pulse's record ------------------------------------------------------------------------------------------------------------------
+
+
+def pack_record(**fields: int) -> int:
+    """One pulse's 32 bits. Refuses what the box never says: a body trigger without a face trigger, a count without a delay."""
+    if set(fields) != set(RECORD):
+        raise ValueError(f"the fields are {list(RECORD)}")
+    word = 0
+    for name, (at, bits) in RECORD.items():
+        if not 0 <= fields[name] < 1 << bits:
+            raise ValueError(f"{name} {fields[name]}")
+        word |= fields[name] << at
+    if fields["body"] and not fields["face"]:
+        raise ValueError("a body trigger without a face trigger")
+    for eye in ("left", "right"):
+        if (fields[f"{eye}_exposures"] == 0) != (fields[f"{eye}_delay"] == DELAY_NONE):
+            raise ValueError(f"{eye}: a count and a delay that contradict each other")
+    return word
+
+
+def unpack_record(word: int) -> dict[str, int]:
+    return {name: word >> at & (1 << bits) - 1 for name, (at, bits) in RECORD.items()}
+
+
+# The head's state and the lamps: WELFARE item 2 --------------------------------------------------------------------------------------
+
+UNKNOWN, FREE, FIXED, NO_ANIMAL = range(4)  #: the report's `head`
+STARTED, CLOSED, SILENCE, SETUP_OVER, ASKED, OTHER_SESSION, HEAD_FREE, NOT_RELEASED = range(1, 9)  #: `dark_why` and `lamps_why`; 0 nothing
+DARK, FLASH, STEADY = range(3)  #: `lamps`
+
+SILENCE_MS = 60_000
+SETUP_MS = 1_800_000
+LEVEL_MAX_MV = 5000
+FLASH_MAX_US = 1050
+FLASH_DELAY_MAX_US = 500
+SPENT_KEPT = 64
+
+
+@dataclass(frozen=True)
+class Release:
+    """What the PI has released for sessions. `modes`: 1 flash, 2 steady, 3 both."""
+
+    modes: int
+    longest_flash_us: int = FLASH_MAX_US
+
+
+@dataclass(frozen=True)
+class Opening:
+    """What `session_open` and `session_resume` carry, without the confirmation."""
+
+    session: int
+    head: int
+    lamp_mv: int
+    lamps: int
+    flash_delay_us: int
+    flash_us: int
+
+
+def _flash_allowed(lamps: int, delay_us: int, length_us: int) -> bool:
+    return lamps <= STEADY and delay_us <= FLASH_DELAY_MAX_US and length_us <= FLASH_MAX_US and not (lamps == FLASH and length_us == 0)
+
+
+class HeadState:
+    """The contract's parts 6 and 7, on a clock in ms that it is given and that never goes back."""
+
+    def __init__(self, released: Release | None = None):
+        self.released = released
+        self.now = 0
+        self.restart()
+
+    def restart(self) -> None:
+        """Everything is forgotten, the confirmations that ended too."""
+        self.just_started = True
+        self.head = UNKNOWN
+        self.confirm = 0  #: the one in force; 0 none
+        self.spent: list[int] = []
+        self.session: Opening | None = None  #: the open one, as it was opened or resumed
+        self.level_mv = 0
+        self.lamps = (DARK, 0, 0)  #: the behavior lamps' mode, the flash's delay and length
+        self.dark_why = self.lamps_why = STARTED
+        self.alive_at = self.given_at = self.now
+
+    def ask(self, now: int, kind: str, **fields: int) -> str | None:
+        """The answer's status; None for a request that is not about the lamps, which changes nothing here."""
+        self.tick(now)
+        does = getattr(self, f"_{kind}", None) if kind in _LAMP_REQUESTS else None
+        if does is None and kind not in REQUESTS:
+            raise ValueError(kind)
+        return does(**fields) if does else None
+
+    def tick(self, now: int) -> None:
+        if now < self.now:
+            raise ValueError("the clock went back")
+        self.now = now
+        if not self.confirm:
+            return
+        silent, over = self.alive_at + SILENCE_MS, self.given_at + SETUP_MS
+        if self.session or silent <= over:
+            why, at = SILENCE, silent
+        else:
+            why, at = SETUP_OVER, over
+        if now >= at:
+            self._end(why)
+
+    def report(self) -> dict[str, int]:
+        """The report's fields that this decides."""
+        setup = self.confirm and not self.session
+        return {
+            "head": self.head, "dark_why": self.dark_why, "lamps_why": self.lamps_why,
+            "released": self.released.modes if self.released else 0,
+            "setup_left_s": -((self.now - self.given_at - SETUP_MS) // 1000) if setup else 0,
+            "session": self.session.session if self.session else 0, "lamp_mv": self.level_mv, "lamps": self.lamps[0],
+        }  # fmt: skip
+
+    def outputs(self) -> dict:
+        """What reaches the lamps: the level, the eye lamp driver's supply, the flash's delay and length, steady, the behavior lamps' supply."""
+        mode, delay, length = self.lamps
+        return {
+            "level_mv": self.level_mv, "eye_lamp_supply": self.level_mv > 0,
+            "flash": (delay, length) if mode == FLASH else None, "steady": mode == STEADY, "behavior_supply": mode != DARK,
+        }  # fmt: skip
+
+    # What a confirmation goes through
+
+    def _spend(self, confirm: int) -> None:
+        if confirm and confirm not in self.spent:
+            self.spent = [*self.spent, confirm][-SPENT_KEPT:]
+
+    def _end(self, why: int) -> None:
+        """All dark, and the state unknown."""
+        if not self.confirm:
+            return
+        self._spend(self.confirm)
+        self.confirm, self.head = 0, UNKNOWN
+        self.level_mv, self.lamps = 0, (DARK, 0, 0)
+        self.dark_why = self.lamps_why = why
+
+    def _fresh(self, confirm: int) -> bool:
+        return confirm not in (0, self.confirm) and confirm not in self.spent
+
+    def _begin(self, head: int, confirm: int) -> None:
+        self._end(ASKED)
+        self.just_started = False
+        self.head, self.confirm = head, confirm
+        self.alive_at = self.given_at = self.now
+
+    def _light_session(self) -> None:
+        """What the open session was opened with, as far as its confirmation and the release allow it."""
+        opened, release = self.session, self.released
+        assert opened is not None
+        self.level_mv = opened.lamp_mv if self.head == FIXED else 0
+        self.dark_why = 0 if self.head == FIXED else HEAD_FREE
+        flash = opened.lamps == FLASH
+        allowed = release is not None and release.modes & opened.lamps and not (flash and opened.flash_us > release.longest_flash_us)
+        self.lamps = (opened.lamps, opened.flash_delay_us, opened.flash_us) if allowed else (DARK, 0, 0)
+        self.lamps_why = NOT_RELEASED if opened.lamps and not allowed else 0
+
+    def _refuse(self, status: str, confirm: int) -> str:
+        """For the five requests that carry a confirmation."""
+        if status == "session_open":
+            if confirm != self.confirm:
+                self._spend(confirm)
+            return status
+        self._end(OTHER_SESSION if status == "another_session" else ASKED)
+        self._spend(confirm)
+        return status
+
+    # The requests
+
+    def _head_fixed(self, confirm: int) -> str:
+        return self._confirm_outside(FIXED, confirm)
+
+    def _no_animal(self, confirm: int) -> str:
+        return self._confirm_outside(NO_ANIMAL, confirm)
+
+    def _confirm_outside(self, head: int, confirm: int) -> str:
+        if self.session:
+            return self._refuse("session_open", confirm)
+        if confirm and (head, confirm) == (self.head, self.confirm):
+            return "ok"
+        if not self._fresh(confirm):
+            return self._refuse("not_confirmed", confirm)
+        self._begin(head, confirm)
+        self.dark_why = 0
+        if head == NO_ANIMAL:
+            self.lamps_why = 0
+        return "ok"
+
+    def _dark(self) -> str:
+        self._end(ASKED)
+        return "ok"
+
+    def _lamp(self, mv: int) -> str:
+        if mv == self.level_mv:
+            return "ok"
+        if mv == 0:
+            self.level_mv, self.dark_why = 0, ASKED
+            return "ok"
+        if self.session:
+            return "session_open"
+        if mv > LEVEL_MAX_MV:
+            return "out_of_range"
+        if self.head not in (FIXED, NO_ANIMAL):
+            return "not_confirmed"
+        self.level_mv, self.dark_why = mv, 0
+        return "ok"
+
+    def _behavior_lamps(self, lamps: int, flash_delay_us: int, flash_us: int) -> str:
+        asked = (lamps, flash_delay_us, flash_us)
+        if lamps == DARK:
+            if self.lamps[0] != DARK:
+                self.lamps, self.lamps_why = (DARK, 0, 0), ASKED
+            return "ok"
+        if asked == self.lamps:
+            return "ok"
+        if self.session:
+            return "session_open"
+        if not _flash_allowed(*asked):
+            return "out_of_range"
+        if self.head != NO_ANIMAL:
+            return "not_confirmed"
+        self.lamps, self.lamps_why = asked, 0
+        return "ok"
+
+    @staticmethod
+    def _in_range(asked: Opening) -> bool:
+        return (
+            asked.session != 0
+            and asked.head in (FREE, FIXED)
+            and asked.lamp_mv <= (LEVEL_MAX_MV if asked.head == FIXED else 0)
+            and _flash_allowed(asked.lamps, asked.flash_delay_us, asked.flash_us)
+        )
+
+    def _session_open(self, confirm: int, **fields: int) -> str:
+        asked = Opening(**fields)
+        if self.session:
+            again = asked == self.session and (asked.head, confirm) == (self.head, self.confirm)
+            return "ok" if again else self._refuse("session_open", confirm)
+        if not self._in_range(asked):
+            return self._refuse("out_of_range", confirm)
+        if self.head == NO_ANIMAL or not self._fresh(confirm):
+            return self._refuse("not_confirmed", confirm)
+        return self._take(asked, confirm)
+
+    def _take(self, asked: Opening, confirm: int) -> str:
+        self._begin(asked.head, confirm)
+        self.session = asked
+        self._light_session()
+        return "ok"
+
+    def _session_resume(self, confirm: int, **fields: int) -> str:
+        asked, opened = Opening(**fields), self.session
+        if opened and self.confirm:
+            level = opened.lamp_mv if self.head == FIXED else 0
+            now = Opening(opened.session, self.head, level, opened.lamps, opened.flash_delay_us, opened.flash_us)
+            if (asked, confirm) == (now, self.confirm):
+                return "ok"
+        if not self._in_range(asked):
+            return self._refuse("out_of_range", confirm)
+        if opened and asked.session != opened.session:
+            return self._refuse("another_session", confirm)
+        if not self.just_started or not self._fresh(confirm):
+            return self._refuse("not_confirmed", confirm)
+        return self._take(asked, confirm)
+
+    def _session_confirm(self, session: int, head: int, confirm: int) -> str:
+        ours = self.session is not None and session == self.session.session
+        if ours and confirm and (head, confirm) == (self.head, self.confirm):
+            return "ok"
+        if head not in (FREE, FIXED):
+            return self._refuse("out_of_range", confirm)
+        if not ours:
+            return self._refuse("another_session", confirm)
+        if self.head != UNKNOWN or not self._fresh(confirm) or (head == FIXED and self.session.head == FREE):
+            return self._refuse("not_confirmed", confirm)
+        self._begin(head, confirm)
+        self._light_session()
+        return "ok"
+
+    def _session_close(self, session: int) -> str:
+        if self.session and session not in (0, self.session.session):
+            return "another_session"
+        self._end(CLOSED)
+        if self.session:
+            self.dark_why = self.lamps_why = CLOSED
+        self.session, self.just_started = None, False
+        return "ok"
+
+    def _lamp_alive(self, confirm: int) -> str:
+        if not confirm or confirm != self.confirm:
+            return "not_confirmed"
+        self.alive_at = self.now
+        return "ok"
+
+    def _load_begin(self) -> str:
+        """What it does to the lamps. Whether the image is taken is the plan's Task 9."""
+        if self.session:
+            return "session_open"
+        self._end(ASKED)
+        self.just_started = False
+        return "ok"
+
+
+_LAMP_REQUESTS = (
+    "head_fixed", "no_animal", "dark", "lamp", "behavior_lamps", "session_open", "session_resume", "session_confirm", "session_close",
+    "lamp_alive", "load_begin",
+)  # fmt: skip
