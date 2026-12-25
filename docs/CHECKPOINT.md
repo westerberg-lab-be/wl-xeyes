@@ -7,14 +7,14 @@ Rewritten in place at the end of every session, one page; what moved is in `git 
 **Built by [its plan](superpowers/plans/2026-12-25-eye-box.md)**, which names the two designs. `main` is merged in (383f8bf), so the shared code is in `xcore/`. Nothing of
 it is on `main`, and nothing is ordered.
 - **Task 1 is built and reviewed:** `firmware/`, a Rust workspace at 1.100.0 with one crate, `eyebox-proto`, still empty; the markers `kicad` and `ngspice`; the design of 2026-12-12 amended; the asks written.
-- **Task 11 is built and reviewed (welfare item 2); the PI has still to see it as built.** The eye lamp's levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m²
+- **Task 11 is built and reviewed (welfare item 2); the PI approved the levels as built on 2026-12-25.** The eye lamp's levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m²
   (`include/xgaze/lamp.hpp`). A console offers 2 first, and nothing asks for it by itself before Task 15. After a restart a level that is gone or not known becomes 0; why, and that a lamp
   refused, is said until a person sets a level. No real lamp is driven.
 - **Task 2 is built (branch `eye-box-contract`), not reviewed:** [the control contract](contracts/eye-box.md), its reference `wl_xgaze/eyebox.py` and `tests/golden/box-v1/`. Its last part lists what the sources left open; the
   seven choices marked [dark] are for the PI's review of welfare item 2.
 - **Next: Task 3.** Then 4 and 8; 5, 6 and 7; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
-- **The neighbors** (`docs/asks/`): wl-xcon agreed in writing on 2026-12-25 to most of its part 7, which marks what is open and what is only proposed; it added `without_eyes`, now in the plan. What we owe
+- **The neighbors** (`docs/asks/`): wl-xcon answered all of its part 7 in writing on 2026-12-25; two things there are still proposed. New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader and ready to build (Task 18a). What we owe
   it is in Tasks 15 and 16. wl-sync, wl-xspectator and wl-xpreproc have not been sent their parts of that day; nor have wl-xpreproc's items 13 to 15 and wl-stack's.
 
 ## What is on `main`
@@ -46,14 +46,13 @@ it is on `main`, and nothing is ordered.
 
 ## Open with the PI
 
-1. **Welfare, as built, before any animal:** item 2, the lamp (`lamp.hpp`, `lamp.cpp`, its use in `src/control.cpp`, the warning's dead band in `src/lamp_dim.hpp`, the levels of Task 11, and what a restart asks of the lamp); item 4,
+1. **Welfare, as built, before any animal:** item 2, the lamp (`lamp.hpp`, `lamp.cpp`, its use in `src/control.cpp`, the warning's dead band in `src/lamp_dim.hpp`, and what a restart asks of the lamp); item 4,
    the motors (`motors.hpp`, `motors.cpp`); item 1, the pause and the restart (`xcore/include/xcore/restarter.hpp`, `src/xgaze_run.cpp`, `docs/contracts/faults.md`), wl-xcon's half with it, and XY-076 beside it. One
    part was approved on 2026-12-16 for its merge only: a session open but not recorded since a restart holds the lamp, the speed and the slides. Item 3, the blink wait, is approved as built on our side (2026-12-23); wl-xcon's half still goes to the PI.
-2. **`CLAUDE.md` still gives the lamp's working level as 0.88 of the limit**; it is 70 W/m² at most since 2026-12-24.
-3. **Where the camera and the lamp stand:** by a ray trace (`docs/measurements/simulation/2026-12-12-lamp-reach.md`) P1 is safe over about 76% of the screen, not 83%, and with a small pupil P4 over 44% of the gaze within
+2. **Where the camera and the lamp stand:** by a ray trace (`docs/measurements/simulation/2026-12-12-lamp-reach.md`) P1 is safe over about 76% of the screen, not 83%, and with a small pupil P4 over 44% of the gaze within
    10°, not 87%. Camera and lamp side by side, both 25° below, gave 89% and 90% in a scratch run.
-4. **Which lab PCs** the 8-hour writing test (XY-028) and the two-PC delay test (XY-023) may use, and when.
-5. **Where full video lives** on the lab's storage (`docs/asks/wl-xpreproc.md`). It holds up the first real session and nothing before.
+3. **Which lab PCs** the 8-hour writing test (XY-028) and the two-PC delay test (XY-023) may use, and when.
+4. **Where full video lives** on the lab's storage (`docs/asks/wl-xpreproc.md`). It holds up the first real session and nothing before.
 6. **The mock-ups of the console's eye pages:** a yes, or changes.
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): a usable sample of OpenIris's; "no more noise" as at most 1.00 times to two decimals; the 1 arcmin at each dot after a
    difference in scale is removed; and "inside a blink" as the pupil's middle covered.
