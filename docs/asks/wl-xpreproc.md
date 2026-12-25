@@ -1,4 +1,7 @@
-# What wl-xgaze asks of wl-xpreproc, and what it answered
+# What wl-xgaze asks of wl-xsavefile, and what it answered
+
+**wl-xsavefile was called wl-xpreproc until December 2026.** This file keeps its old name, because the frozen contract of version 1 and
+the dated documents point to it.
 
 Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
 side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**
@@ -7,7 +10,7 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
 1. **The folder's name is `xeyes`.** It counts as an acquisition system there, because it carries the
    barcode, so it needs its own `DONE` marker. **Until their reader is merged, no real session may name
    `xeyes` in a manifest or a DONE:** it would be refused as unknown.
-2. **wl-xpreproc applies its own blink pads.** Its 50 and 80 ms were measured from the frame where the
+2. **wl-xsavefile applies its own blink pads.** Its 50 and 80 ms were measured from the frame where the
    pupil is lost; our blink starts earlier, when the lid begins to close, so the pads must be measured
    again on our recordings, perhaps separately for pupil − P1. **The file holds the blink mark without
    pads**, with each eye's reason on every sample. A padded mark, if written, is a column of its own.
@@ -23,7 +26,7 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
    folder, or are listed by path, size and checksum. **The PI's decision, with the NAS plan.**
 2. **Nothing DONE lists may change afterward.** Compressing the minute files and adding `improved/<n>/`
    both would. Either DONE waits for the compression, or those files are not under it.
-   Our proposal, which wl-xpreproc accepts: `xeyes/` holds the measurements, closed and marked DONE when
+   Our proposal, which wl-xsavefile accepts: `xeyes/` holds the measurements, closed and marked DONE when
    the session ends. Video, patches and `improved/` live **outside the whole session folder**, since its
    archive copies every file under that folder, listed or not: a separate tree keyed by the same session
    id. `xeyes/` says where they are, as a path relative to a named storage root, never a machine's path.

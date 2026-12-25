@@ -13,7 +13,7 @@ summary: >-
   cameras, finds each eye's pupil and two lamp reflections (P1 and P4) in every
   image, and sends every result to wl-xcon with its time and an honest "good"
   or "not good, because". It also records the measurements and the video for
-  wl-xpreproc. Written from published papers only.
+  wl-xsavefile. Written from published papers only.
 
 status:
   phase: >-
@@ -115,7 +115,7 @@ consumes:
   - name: barcode-codec
     why: >-
       Every frame carries the state of the sync box's barcode line, which is how
-      wl-xpreproc places the eye file on the session's clock. This package
+      wl-xsavefile places the eye file on the session's clock. This package
       records the line and decodes it only to check it.
 
 publishes:
@@ -141,7 +141,7 @@ publishes:
       recording of a session. The files describe their own columns. Format
       version 1, frozen 2026-12-21: a change to its bytes is version 2. Golden
       sessions at 1000 and 500 images a second, one whose program was killed,
-      and the cases wl-xpreproc's reader is checked against, in
+      and the cases wl-xsavefile's reader is checked against, in
       tests/golden/files-v1/.
   - name: xeyes-improved
     kind: document
@@ -151,7 +151,7 @@ publishes:
       A recording read again after the session, with its own settings or better
       ones: the rows of xeyes-files, and for each eye whether it was read from
       the video, from the kept pixels, or not at all. Beside the video; nothing
-      recorded is changed. Format version 0 until wl-xpreproc agrees to it
+      recorded is changed. Format version 0 until wl-xsavefile agrees to it
       (docs/asks/wl-xpreproc.md).
   - name: eye-control
     kind: document

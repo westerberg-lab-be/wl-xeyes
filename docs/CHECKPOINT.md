@@ -65,7 +65,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   threads of its own and read by `wl_xgaze/files.py`, whose `check()` names what is missing, cut or damaged. Two places: the
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
   500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 1, frozen on 2026-12-21** (XY-087): a change to its bytes is
-  version 2. No real session may name `xeyes` in a DONE until wl-xpreproc's reader (its branch `feat/xeyes-reader`) is merged. (`DONE` is now wl-xpreproc's DoneMarker: Task 12c.)
+  version 2. No real session may name `xeyes` in a DONE until wl-xsavefile's reader (its branch `feat/xeyes-reader`) is merged. (`DONE` is now wl-xsavefile's DoneMarker: Task 12c.)
 - **Task 7 is built: the rig's time on every sample, and its error.** `include/xgaze/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xgaze-track --time HOST:PORT` asks the rig; `python -m wl_xgaze.timepeer` stands in for it. Two
   things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
@@ -113,8 +113,8 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   `left-every-*` files and **2 s of each minute of the lab's clock** (`audit` lines), whatever the eye does, for both eyes; three settings.
   **`xgaze-copy --session <session>/xeyes` writes `DONE`** once `session_over` is there and every recording is whole on the lab's storage, with
   BLAKE3 sums (the reference C code, CC0; `wl_xgaze/blake3.py` checks them in Python), once and never again. Goldens made again, and a new one,
-  `tests/golden/deeper-v1/`: 10 bits, condensed, copied, with its `DONE`. Told to wl-xpreproc in its asks, items 8 to 12. What it left: XY-052 to XY-058.
-- **Task 12c is built: `DONE` in wl-xpreproc's shape, and the PI's video rule.** wl-xpreproc answered A13 (XY-056 closed): the folder and `DONE` travel,
+  `tests/golden/deeper-v1/`: 10 bits, condensed, copied, with its `DONE`. Told to wl-xsavefile in its asks, items 8 to 12. What it left: XY-052 to XY-058.
+- **Task 12c is built: `DONE` in wl-xsavefile's shape, and the PI's video rule.** wl-xsavefile answered A13 (XY-056 closed): the folder and `DONE` travel,
   and `DONE` is its DoneMarker v1 (YAML: `schema_version`, `system`, `transfer_finished_at`, `files` of `{path, bytes, blake3}` for every file of
   `xeyes/` but itself). The record 12b put in `DONE` is `recordings.json`, written first and listed in `DONE`; `files.check_done` checks both, failing
   a listed file that is gone and a file `DONE` does not list. **Real sessions record condensed video; full is for short bursts in testing and development,
@@ -129,7 +129,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   can take it (no tracker running, or the session not recorded again after a restart); the lamp, the speed and the slides wait for a session
   that is open but not recorded since a restart (**welfare items 2 and 4, stricter only; the PI's review of them is still to come**); the
   drive is judged by condensed video before a session; `DONE` never lists a copy's unfinished file. What they left: XY-061 to XY-063.
-- **XY-087, version 1 of the files (2026-12-21, branch `xy087-v1`)**, with wl-xpreproc's question (b) answered case by case in its asks.
+- **XY-087, version 1 of the files (2026-12-21, branch `xy087-v1`)**, with wl-xsavefile's question (b) answered case by case in its asks.
   On the PI's rulings that day: **each image's `pulse` is its trigger, placed by the steps of its camera's own clock** (`src/trigger_match.hpp`,
   in `Tracker::Path::receive`), so a trigger one camera missed is a row with `came` 0 in that eye and the eyes stay aligned; where the clock
   cannot say, the back end's count is taken and `trigger_unsure` says so, one line for a run of such images; where `CameraClock` drops what it knew, `camera_clock_set` says why.
@@ -137,7 +137,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   each `why` of both events is a closed list in the contract. The review's fixes (1 critical, 3 important, 9 minor) the re-review's (1 important,
   2 minor: after a long pause both eyes are placed by this PC's arrivals, which they share) and the second re-review's (an eye whose image
   at a pause came late; what still splits the eyes is said, and the contract gives the reader a check) are the three commits before the
-  bump, each test seen to fail with its fix broken by hand. New goldens for wl-xpreproc's reader: `files-v1/pieces`, `absent`, `missed` (`docs/asks/wl-xpreproc.md`, "Version 1, frozen"). A pushed or
+  bump, each test seen to fail with its fix broken by hand. New goldens for wl-xsavefile's reader: `files-v1/pieces`, `absent`, `missed` (`docs/asks/wl-xpreproc.md`, "Version 1, frozen"). A pushed or
   drawn camera in a test must now expose on its trigger period (pitfall P58; `tests/test_timepeer.py`'s cameras run at 200/s for it).
 - **The console's eye pages are mock-ups**, `docs/mockups/` (open `always.html`): simulated eyes, really drawn and found, and made-up
   counts. Made by `tools/make_mockups.py`. wl-xcon builds the real ones after the PI has judged these (`docs/asks/wl-xcon.md`, part 4).
@@ -162,14 +162,14 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   own would import that one.
 - **The mock-ups' test opens them in a browser**: `python -m playwright install chromium`, or an installed Chrome; without one it is skipped, and with
   `WLXE_REQUIRE_BROWSER=1` (CI) that fails.
-- **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xpreproc have answered. **wl-xpreproc was told on
+- **What we ask of the neighbors, and what they answered:** `docs/asks/`. wl-sync and wl-xsavefile have answered. **wl-xsavefile was told on
   2026-12-13** what was added before version 1 (its file's items 8 to 12); the parts marked "not yet sent" there, among them items 13 to 15 of
   the whole-build review (`session_over.json`, no unfinished file in `DONE`, `packed.version`), are still to go. wl-xcon's six parts and
   wl-stack's have not been sent yet.
 
 ## What is next
 
-1. **Merge `xy087-v1`**, on the coordinator's word, after its review: the file format's version 1, frozen. wl-xpreproc's reader
+1. **Merge `xy087-v1`**, on the coordinator's word, after its review: the file format's version 1, frozen. wl-xsavefile's reader
    (`feat/xeyes-reader`) merges only after it, against the goldens its asks name. Its two loose ends are XY-088 (goldens not the same
    bytes each run) and XY-089 (`CLEANROOM.md`, for a person cleared to open it).
 2. **XY-076, the split wait**, with welfare item 1's review (`docs/contracts/faults.md`).

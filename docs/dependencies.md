@@ -24,7 +24,7 @@ closed licenses also need the PI's yes.
 - **Python** (`>=3.13`) — simulation, the reference finder, tests, `compare`; never in a session. License: Python Software Foundation License Version 2, as wl-xonline's record of 2026-12-06 says.
 - **setuptools** (`>=77`) — builds the Python package; 77 for the `license` expression. License: MIT, the `license_expression` PyPI shows for 84.2.1, read 2026-12-12.
 - **pytest** (`>=8`) — the Python tests. License: MIT, the `License-Expression` of the 9.2.0 wheel, read 2026-12-12.
-- **PyYAML** (`>=6`) — a test reads `wl.yaml`, and `files.done` and the tests read `DONE`, which is YAML in wl-xpreproc's DoneMarker shape (`xgaze-copy` itself writes it by hand: no C++ YAML library). License: MIT, the `License` field of the 6.0.4 wheel, read 2026-12-12.
+- **PyYAML** (`>=6`) — a test reads `wl.yaml`, and `files.done` and the tests read `DONE`, which is YAML in wl-xsavefile's DoneMarker shape (`xgaze-copy` itself writes it by hand: no C++ YAML library). License: MIT, the `License` field of the 6.0.4 wheel, read 2026-12-12.
 - **numpy** (`>=2`) — simulated eyes, the lamp's reach and the reference finder: arrays, random numbers and the Fourier transform, the usual library for them. 2 is the current major version. License: `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`, the `License-Expression` of the 2.5.5 wheel, read 2026-12-12.
 - **pyzmq** (`>=27`) — the tests' console. License: BSD-3-Clause, the `License-Expression` of the 27.3.0 wheel, read 2026-12-12. The wheel brings a libzmq of its own.
 - **msgpack** (`>=1.1`) — the tests' console, and the golden pairs: a reader that is not the one our program uses. License: Apache-2.0, the `License-Expression` of the 1.2.4 wheel, read 2026-12-12.

@@ -806,7 +806,7 @@ class Copying {
     return text;
   }
 
-  /// `DONE` is wl-xpreproc's DoneMarker, version 1: YAML, and every file of the session's folder but DONE itself with its bytes and BLAKE3.
+  /// `DONE` is wl-xsavefile's DoneMarker, version 1: YAML, and every file of the session's folder but DONE itself with its bytes and BLAKE3.
   /// Written once, last, and never again.
   void write_done(int session) {
     Json sums = Json::object();
