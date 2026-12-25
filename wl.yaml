@@ -197,3 +197,29 @@ publishes:
       Version 1, with golden traces in tests/golden/join-v1/ and a reference in
       wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns it once it
       adopts it (docs/asks/wl-xcon.md); provisional until then.
+
+tools:
+  - name: console-look
+    at: docs/mockups/console.css
+    topics: [brand, console, style, mockup]
+    what: >-
+      The lab console's colors, type and parts as one style sheet, dark only,
+      for mock-ups of its pages. Written here after wl-xcon's console.
+  - name: console-fonts
+    at: docs/mockups/fonts
+    topics: [brand, console, style, fonts]
+    what: >-
+      The console's fonts as files, with their licenses, so that a page asks
+      nothing of the internet. The font files are wl-xcon's, unchanged, in one
+      folder; the license texts are named after the fonts.
+    forked_from:
+      package: wl-xcon
+      at: wl_xcon/fonts
+      commit: 1d79a5584285f3029ed386618009d149cf0a10b2
+  - name: page-layout-test
+    at: tests/test_mockups.py
+    topics: [testing, console, mockup]
+    what: >-
+      Opens each mock-up in a real browser at two widths and finds text that
+      overlaps, is cut or is crowded. The rest of the file tests this package's
+      own pages.
