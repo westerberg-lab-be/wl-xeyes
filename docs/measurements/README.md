@@ -55,7 +55,11 @@ python tools/measure_after.py --machine linux-candidate --tracker-pc --at-once 4
 - Two minutes of images are drawn first, which can take longer than the rest, and need about 120 GB on the first folder and half of that on the second. Both folders are new ones, and are
   removed at the end.
 - It draws one file of each eye for each minute, so `--at-once` helps only up to twice `--minutes`. More at once is what fills a PC with many cores: try some numbers.
-- "All together" in the record is the figure that counts. Each step alone shows what to make quicker.
+- **"Together, every 4th image packed too" is the figure held against the 14 hours.** So it is for every session until the one-time test has passed, and always for one at `original`. "Together, after the one-time test" is
+  the easier case later. Each step alone shows what to make quicker.
+- **Judge by a row with at least 5 kB an image**, the least that the design reckons with; the record marks the others. Simulated eyes change too little from image to image, so high quality numbers look better and quicker there than they will be.
+- Each choice is timed twice (`--repeat`), and the record has the least and the most. Before each timed step, what had been read is let go of from memory, on Linux.
+- `--tracker-pc` refuses a build that is not Release and less than two minutes, and says so if something else runs. **Don't start it through a queue that lowers its priority** (`nice`).
 - **Without `--tracker-pc` the record calls itself a trial of the tool**, and it is one. Put in `--note` whatever else ran, and how loaded the PC was.
 
 ## What there is
@@ -64,4 +68,4 @@ python tools/measure_after.py --machine linux-candidate --tracker-pc --at-once 4
 finder on a development machine, on simulated pictures: it says nothing of the tracker PC. So do its records of writing at full rate (a minute, not hours), of
 the copying, and of the compressors, which were chosen there on simulated pictures. It also holds the three cable tools'
 loopback records, which say only that those tools work. `dev-mac-container/` has a trial of the tool for the work after a session, on 3 cores of a loaded
-laptop.
+laptop, at a lowered priority.
