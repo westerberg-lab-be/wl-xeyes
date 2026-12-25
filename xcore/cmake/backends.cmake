@@ -2,27 +2,11 @@
 # table of what is built in, written here so that each back end's function is named in it and the linker can drop none unseen.
 set(WL_CAMERA_BACKENDS "" CACHE STRING "Camera back ends to build in: NAME=FOLDER;NAME=FOLDER. A relative folder is from the top CMakeLists.txt")
 
-# The commit of a back end's folder, now, while CMake configures.
-function(_wl_camera_version folder out)
-  # A folder that git does not hold may still lie in a checkout, of something else.
-  execute_process(COMMAND git ls-files --error-unmatch CMakeLists.txt WORKING_DIRECTORY ${folder} RESULT_VARIABLE not_held OUTPUT_QUIET ERROR_QUIET)
-  execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY ${folder} RESULT_VARIABLE no_commit OUTPUT_VARIABLE commit
-                  OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  # New files too: one may be compiled in.
-  execute_process(COMMAND git status --porcelain WORKING_DIRECTORY ${folder} RESULT_VARIABLE no_status OUTPUT_VARIABLE changed
-                  OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(NOT "${not_held}${no_commit}${no_status}" STREQUAL "000")
-    set(commit "not a checkout")
-  elseif(NOT changed STREQUAL "")
-    string(APPEND commit "-dirty")
-  endif()
-  set(${out} "${commit}" PARENT_SCOPE)
-endfunction()
-
 set(_wl_names "")
 set(_wl_declared "")
 set(_wl_rows "")
 set(_wl_targets "")
+set(_wl_folders "")
 foreach(_wl_entry IN LISTS WL_CAMERA_BACKENDS)
   set(_wl_no "WL_CAMERA_BACKENDS: \"${_wl_entry}\"")
   if(NOT _wl_entry MATCHES "^([^=]+)=(.+)$")
@@ -33,8 +17,8 @@ foreach(_wl_entry IN LISTS WL_CAMERA_BACKENDS)
   if(NOT _wl_name MATCHES "^[a-z][a-z0-9_]*$")
     message(FATAL_ERROR "${_wl_no}: a name is a small letter, and then small letters, digits and _")
   endif()
-  if(_wl_name MATCHES "^(sim|file|push)$")
-    message(FATAL_ERROR "${_wl_no}: ${_wl_name} is a camera of xcore's own")
+  if(_wl_name MATCHES "^(sim|file|push|none)$")
+    message(FATAL_ERROR "${_wl_no}: the name ${_wl_name} is taken")
   endif()
   if(_wl_name IN_LIST _wl_names)
     message(FATAL_ERROR "${_wl_no}: ${_wl_name} is there twice")
@@ -55,18 +39,20 @@ foreach(_wl_entry IN LISTS WL_CAMERA_BACKENDS)
   if(TARGET ${_wl_target})
     get_target_property(_wl_type ${_wl_target} TYPE)
   endif()
-  if(NOT _wl_type MATCHES "^(STATIC|SHARED)_LIBRARY$")
-    message(FATAL_ERROR "${_wl_no}: that folder makes no library ${_wl_target}")
+  if(NOT _wl_type STREQUAL "STATIC_LIBRARY")
+    message(FATAL_ERROR "${_wl_no}: that folder makes no static library ${_wl_target}")
   endif()
-  _wl_camera_version("${_wl_folder}" _wl_version)
-  message(STATUS "Camera back end ${_wl_name}: ${_wl_version}")
+  message(STATUS "Camera back end ${_wl_name}: ${_wl_folder}")
   list(APPEND _wl_names ${_wl_name})
   list(APPEND _wl_targets ${_wl_target})
+  string(APPEND _wl_folders "list(APPEND NAMES ${_wl_name})\nset(FOLDER_${_wl_name} [==[${_wl_folder}]==])\n")
   string(APPEND _wl_declared "std::unique_ptr<xcore::Camera> ${_wl_target}(const xcore::BackEndAsked<xcore::kBackEndInterface>&);\n")
-  string(APPEND _wl_rows "      {\"${_wl_name}\", \"${_wl_version}\", &${_wl_target}},\n")
+  string(APPEND _wl_rows "      {\"${_wl_name}\", WL_CAMERA_COMMIT_${_wl_name}, &${_wl_target}},\n")
 endforeach()
 
+set(_wl_commits "")
 if(_wl_names)
+  set(_wl_commits "#include \"wl_camera_commits.inc\"  // WL_CAMERA_COMMIT_NAME of each: xcore/cmake/back_end_commits.cmake, at every build\n")
   set(_wl_body "  static constexpr BackEnd kAll[] = {\n${_wl_rows}  };\n  return kAll;\n")
 else()
   set(_wl_body "  return {};\n")
@@ -75,7 +61,7 @@ endif()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/wl_camera_table.cpp @ONLY CONTENT
 "// Written by xcore/cmake/backends.cmake when CMake configured.
 #include \"xcore/backends.hpp\"
-
+@_wl_commits@
 @_wl_declared@
 std::span<const xcore::BackEnd> xcore::back_ends() noexcept {
 @_wl_body@}
@@ -86,3 +72,14 @@ add_library(xcore_backends STATIC ${CMAKE_CURRENT_LIST_DIR}/../src/backends.cpp 
 add_library(xcore::backends ALIAS xcore_backends)
 target_link_libraries(xcore_backends PUBLIC xcore::xcore PRIVATE ${_wl_targets})
 target_compile_options(xcore_backends PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+# Which commit each is of, at every build, as cmake/commit.cmake finds wl-xgaze's own.
+if(_wl_names)
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/wl_camera_folders.cmake @ONLY CONTENT "@_wl_folders@")
+  add_custom_target(wl_camera_commits
+                    COMMAND ${CMAKE_COMMAND} -DFOLDERS=${CMAKE_CURRENT_BINARY_DIR}/wl_camera_folders.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/wl_camera_commits.inc
+                            -P ${CMAKE_CURRENT_LIST_DIR}/back_end_commits.cmake
+                    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/wl_camera_commits.inc VERBATIM)
+  add_dependencies(xcore_backends wl_camera_commits)
+  target_include_directories(xcore_backends PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+endif()

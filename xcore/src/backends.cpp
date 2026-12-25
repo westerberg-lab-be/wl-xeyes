@@ -19,7 +19,7 @@ const BackEnd& back_end_named(std::string_view name, std::span<const BackEnd> am
     if (one.name == name) return one;
     there += (there.empty() ? "" : ", ") + std::string(one.name);
   }
-  throw std::invalid_argument(std::string(name) + ": not in this build. Camera back ends in it: " + (there.empty() ? "none" : there));
+  throw std::invalid_argument(std::string(name) + ": not in this build. Always there: sim, file, push. Camera back ends built in: " + (there.empty() ? "none" : there));
 }
 
 }  // namespace xcore

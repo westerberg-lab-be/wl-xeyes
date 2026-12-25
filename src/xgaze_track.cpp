@@ -88,7 +88,7 @@ constexpr const char* kUsage =
     "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n"
     "\n"
     "xgaze-track --back-ends\n"
-    "             prints the camera back ends that were built in, NAME and its commit, one a line, and ends. Nothing: there are none\n";
+    "             prints the camera back ends that were built in, NAME and its commit, one a line, or none, and ends\n";
 
 volatile std::sig_atomic_t asked_to_stop = 0;
 
@@ -314,6 +314,7 @@ int run(std::span<char*> args) {
     return 1;
   }
   if (args.size() == 2 && std::string_view(args[1]) == "--back-ends") {
+    if (xcore::back_ends().empty()) std::puts("none");
     for (const xcore::BackEnd& one : xcore::back_ends()) std::printf("%s %s\n", std::string(one.name).c_str(), std::string(one.version).c_str());
     return std::fflush(stdout) == 0 ? 0 : 1;
   }
@@ -349,6 +350,9 @@ int run(std::span<char*> args) {
     } else if (given.contains(eye + "-back-end")) {
       throw std::invalid_argument(eye + "-back-end is for a camera NAME:SERIAL, and " + given[eye] + " is none");
     }
+  }
+  if (from_elsewhere(given["--left"]) && given["--left"] == given["--right"]) {
+    throw std::invalid_argument(given["--left"] + ": one camera, and given for both eyes");
   }
   if (kept) {
     for (const std::string& source : std::set{given["--left"], given["--right"]}) locks.push_back(std::make_unique<CameraLock>(source));

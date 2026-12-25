@@ -109,10 +109,10 @@ TEST(BackEnds, one_is_found_by_its_name) {
 }
 
 TEST(BackEnds, a_name_that_is_not_there_is_refused_with_what_is) {
-  EXPECT_EQ(refusal("absent", kTwo), "absent: not in this build. Camera back ends in it: made_up, gives_none");
-  EXPECT_EQ(refusal("absent", {}), "absent: not in this build. Camera back ends in it: none");
+  EXPECT_EQ(refusal("absent", kTwo), "absent: not in this build. Always there: sim, file, push. Camera back ends built in: made_up, gives_none");
+  EXPECT_EQ(refusal("absent", {}), "absent: not in this build. Always there: sim, file, push. Camera back ends built in: none");
   for (const char* const near : {"", "made", "made_up2", "MADE_UP", "sim", "file", "push"}) {
-    EXPECT_EQ(refusal(near, kTwo), std::string(near) + ": not in this build. Camera back ends in it: made_up, gives_none");
+    EXPECT_EQ(refusal(near, kTwo), std::string(near) + ": not in this build. Always there: sim, file, push. Camera back ends built in: made_up, gives_none");
   }
 }
 
