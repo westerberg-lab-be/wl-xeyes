@@ -466,7 +466,7 @@ for _how in ("full", "dead"):
         f"a flash that is {_how} for one start only": [OPENED, flash(_how, 100), restart(200), flash("good", 300), restart(400), AGAIN | {"at": 500}],
     }  # fmt: skip
 _CLOSED = ask("session_close", 200, session=OURS)
-for _cause in range(7):
+for _cause in (*range(8), 255):  # 6 and above: no cause has such a number
     STORIES[f"a restart for cause {_cause}"] = [
         OPENED, restart(100, cause=_cause), AGAIN | {"at": 200}, AGAIN | {"at": 300}, says(2, NEW + AFTER, 400), restart(500),
         ask("session_resume", 600, confirm=NEW + AFTER, **AS_FIXED)]  # fmt: skip
@@ -474,6 +474,12 @@ STORIES |= {
     "a power cut, then a restart that would be bridged": [OPENED, restart(100, cause=eyebox.POWER_ON), restart(200), AGAIN | {"at": 300}],
     "a restart that is bridged, then a power cut": [OPENED, restart(100), restart(200, cause=eyebox.POWER_ON), AGAIN | {"at": 300}],
     "a power cut with a free head": [OPENED_FREE, restart(100, cause=eyebox.POWER_ON), ask("session_resume", 200, confirm=LAST, **AS_FREE), says(1, NEW + AFTER, 300)],
+    "a power cut, a flash that is dead, then a restart that would be bridged": [
+        OPENED, flash("dead", 100), restart(200, cause=eyebox.POWER_ON), flash("good", 300), restart(400), AGAIN | {"at": 500}, says(2, NEW + AFTER, 600)],
+    "a power cut, a flash that takes no note and no zeros, then a restart that would be bridged": [
+        OPENED, flash("no notes", 100), restart(200, cause=eyebox.POWER_ON), AGAIN | {"at": 250}, flash("good", 300), restart(400), AGAIN | {"at": 500},
+        says(2, NEW + 2 * AFTER, 600), restart(700), ask("session_resume", 800, confirm=NEW + 2 * AFTER, **AS_FIXED)],
+    "a flash that takes no note and no zeros, a restart that is bridged": [OPENED, flash("no notes", 100), restart(200), AGAIN | {"at": 300}],
     "a power cut, a flash that is full": [OPENED, flash("full"), restart(100, cause=eyebox.POWER_ON), flash("good", 200), restart(300), AGAIN | {"at": 400}],
 }  # fmt: skip
 STORIES |= {
@@ -630,6 +636,11 @@ def traces() -> list[dict]:
         ask("head_fixed", confirm=of(1, last)), DARK, ask("session_open", confirm=of(2, last), **AS_FIXED), restart(100),
         ask("session_resume", 200, confirm=of(2, last), **AS_FIXED), says(2, of(3, 0), 300)]))  # fmt: skip
     starts[told[-1][0]] = last - 1
+    far = START + 65_536  # its lower 16 bits are START's
+    told.append(("a number whose start is 65536 lower", [3, 1050], [
+        ask("head_fixed", confirm=of(1)), ask("no_animal", confirm=of(2)), ask("session_open", confirm=of(3), **AS_FIXED), ask("session_open", confirm=of(4, far), **AS_FIXED),
+        DARK, says(2, of(5)), says(1, of(6)), says(2, of(7, far))]))  # fmt: skip
+    starts[told[-1][0]] = far - 1
     made = []
     for name, released, steps in told:
         trace = {"name": name, "released": released, "starts": starts[name], "steps": []}

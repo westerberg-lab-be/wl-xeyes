@@ -1280,7 +1280,7 @@ def test_the_box_bridges_a_watchdogs_reset_and_nothing_else():
 
 
 def test_a_power_cut_is_not_forgotten_at_the_next_start():
-    for flash in ("good", "full"):
+    for flash in ("good", "full", "no notes", "dead"):
         box = in_state("FIXED")
         box.memory.flash = flash
         box.restart(eyebox.POWER_ON)
@@ -1288,6 +1288,21 @@ def test_a_power_cut_is_not_forgotten_at_the_next_start():
         for _ in range(3):
             box.restart(eyebox.WATCHDOG)
             assert box.ask(box.now, "session_resume", confirm=LAST, **FIXED) != "ok" and is_dark(box)
+
+
+def test_a_watchdogs_reset_needs_the_marker_of_the_start_before():
+    """The register is 0 after a start that could not count, or that owed a note and did not get it."""
+    for flash, cause, marked in (("good", eyebox.POWER_ON, True), ("no notes", eyebox.POWER_ON, False), ("dead", eyebox.POWER_ON, False),
+                                 ("full", eyebox.POWER_ON, False), ("no notes", eyebox.WATCHDOG, True), ("dead", eyebox.WATCHDOG, False)):  # fmt: skip
+        box = in_state("FIXED")
+        assert box.marker == box.boot_count
+        box.memory.flash = flash
+        box.restart(cause)
+        assert box.marker == (box.boot_count if marked else 0), (flash, cause)
+        box.memory.flash = "good"
+        box.restart(eyebox.WATCHDOG)
+        assert box.reset_cause == (eyebox.WATCHDOG if marked else eyebox.CAUSE_UNKNOWN), (flash, cause)
+        assert box.marker == box.boot_count
 
 
 # The tracker's count of the restarts ---------------------------------------------------------------------------------------------------
@@ -1477,7 +1492,7 @@ def test_the_eye_lamp_stays_dark_whatever_the_tracker_forgot(wrong):
 
 
 def test_what_is_left_is_what_the_document_says():
-    """The two cases of part 6's last table that are still open, so that nobody takes them for closed; and the same after a loss of power."""
+    """The four cases of part 6's last table that are still open, so that nobody takes them for closed; the first two also after a loss of power."""
     for flash, answer in (("dead", "not_kept"), (None, None)):  # None: "free" was never answered, since the box hung before its note
         for cause in (eyebox.WATCHDOG, eyebox.POWER_ON):
             box = in_state("FIXED")
@@ -1487,8 +1502,21 @@ def test_what_is_left_is_what_the_document_says():
                 box.memory.flash = "good"
             box.restart(cause)
             assert (box.ask(2, "session_resume", confirm=LAST, **FIXED) == "ok") == (cause == eyebox.WATCHDOG)
+    for between, answer in ((True, "ok"), (False, "not_confirmed")):
+        box = in_state("LOST")  # the box never saw a "fixed" with NEWER, and answers a "free" now
+        assert box.ask(1, "session_confirm", session=OURS, head=1, confirm=NEW) == "ok"
+        if between:
+            assert box.ask(1, "dark") == "ok"
+        assert box.ask(2, "session_confirm", session=OURS, head=2, confirm=NEWER) == answer
+        assert bool(box.level_mv) == between
+    for since, answer in ((63, "not_confirmed"), (64, "ok")):  # the first of those that ended is LAST
+        box = in_state("LOST")
+        for number in range(since):
+            assert box.ask(1, "session_confirm", session=OURS, head=1, confirm=of(5000 + number)) == "ok"
+            assert box.ask(1, "dark") == "ok"
+        assert box.ask(3, "session_confirm", session=OURS, head=2, confirm=LAST) == answer
     answers = [row[1] for row in table("Case", "Is it still open")]
-    assert [answer.startswith("**Yes") for answer in answers] == [True, True, False, False, False]
+    assert [answer.startswith("**Yes") for answer in answers] == [True] * 4 + [False] * 3
 
 
 def test_staff_read_the_same_words_everywhere():

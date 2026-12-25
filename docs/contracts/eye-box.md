@@ -311,8 +311,9 @@ lamp is lit**, and one that fails therefore leaves all dark.
 | 5 | brown-out | `HAD_BOR` | no |
 
 - **Why 3 is not bridged:** the chip says only that RUN was low, and RUN may be held low to make the first start longer, so a loss of power can look the same. **Any doubt about the cause counts as a loss of power** (the PI, 2026-12-25).
-- **The marker** is the `boot_count` in one of `POWMAN`'s scratch registers, written once the start's own note is. A power-on, a brown-out and RUN clear those registers and a watchdog's reset does not, so it is a second witness, and a start
-  that hung before its note is not bridged either **[ours]**.
+- **The marker** is the `boot_count` in one of `POWMAN`'s scratch registers. A power-on, a brown-out and RUN clear those registers and a watchdog's reset does not, so it is a second witness. **Each start reads it and sets it to 0 first of all**, and writes its own once its note is
+  written and read back. **If the note that this start owes was not written and read back, or `boot_count` is 0, no marker is written and the register is set to 0. A start that owes no note writes it after its count.** A note is owed when the restart is not bridged and something waited. So a loss of power that could not
+  be noted is not forgotten at the next restart, and what follows a start that hung before its note is not bridged either **[ours]**. Where the marker is missing, `reset_cause` says 0 and not 2.
 - Read 2026-12-25 in the RP2350 data sheet, release 9, build 19/11/2026: the flags in §6.4 (pp. 426 to 428), what each reset clears in §7.3.1 to §7.3.3 (Table 560, pp. 451 to 453), `REASON` in §12.9. **What this chip really reports for each cause on this
   board is UNVERIFIED until Task 30 has shown it.**
 
@@ -327,7 +328,7 @@ Nothing is lit, and what was asked fails:
 - **`dark`, `session_close`, and `lamp` 0 and `behavior_lamps` 0 that end a confirmation, put out all the same.** They are answered 0 if the notes there are unreadable now, for then a restart lights nothing. If that failed too they
   are answered **8 [dark]**: dark now, but a restart might still find the old note. The next one tries again.
 - Any other refusal but 1 keeps its own status, and is dark. 1 needs no note.
-- The start's own note, after a restart that is not bridged: the notes are made unreadable, and all stays dark. Then no session is open after the next start.
+- The start's own note, after a restart that is not bridged: the notes are made unreadable, and all stays dark. Then no session is open after the next start. If that failed too, the old note is still there, and the missing marker keeps the next restart from being bridged.
 
 **A cut of the power at any moment** leaves the old note, whole, if nothing of the new one was written; a note in doubt; or the new note. Never a mixture. What was asked was never answered. **After the cut nothing waits, whichever of the three it is**, and the number that the request carried is of an
 earlier start: a person confirms again.
@@ -340,6 +341,8 @@ The note, the count of the starts and the two answers of the PI leave these case
 |---|---|
 | A "free" that the box never answered: the link was dead, or the box hung before it had written the note | **Yes.** If the box is then restarted by its watchdog, the old confirmation waits for 60 s. A cut of the power is no longer such a case |
 | A flash that takes neither a note nor zeros while a lamp is put out, and works again after the next restart | **Yes, if that restart is a watchdog's.** The `dark` was answered 8, so the tracker goes on asking and staff are told |
+| A number that the box never saw: a "fixed" never got out, "free" was answered, and then the old request is sent, all in one start of the box | **Yes, if a `dark` was answered in between.** While the "free" is in force the old "fixed" is refused (6), and its number has ended. Part 8, points 4 and 8, forbid it: nothing old is sent, and no number that was given up |
+| A number that ended more than 64 numbers ago, in the same start | **Yes.** The box remembers the last 64. Part 8, point 2, forbids it: what has ended is forgotten |
 | A long time without power, and a tracker whose clock is wrong | No: a loss of power is never bridged. For a box that was held in a hang, the watchdog ends that within its own time |
 | The note lost, cut half way, or wiped with the flash full, and an old number sent again | No: a number of an earlier start is not taken |
 | A flash that stays dead | No: a resume needs a note, and a start needs its count |
@@ -496,7 +499,7 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
    fails or is refused by anybody; when a `lamp_alive` is refused, or a report asked for after it was given shows another state or another session, both but for point 5; after 60 s without a `lamp_alive` answered 0.
    **`xgaze-box dark` and `xgaze-box close`, run by hand, forget it too, before they send:** `dark` erases the confirmation in the copy and leaves the session there, which stays open and for which a person confirms again; `close` erases both.
 3. **`session_close` and `dark` are sent again every 100 ms until they are answered 0**, or 7 for a close. Until then **nothing that lights is sent**, and the console says: "The lamps may still be on." On an 8 they are sent once a second, and
-   the console says instead: **"The eye box cannot store that the lamps are off. Take the animal out as usual, then switch off the lamps' power at the box."** The lamps are dark then, and the power is what keeps them so if the box restarts **[dark]**. **The mark that an end is on its way is made with the forgetting, is kept beside the copy, and outlives
+   the console says instead: **"The eye box cannot store that the lamps are off. Take the animal out as usual, then pull the mains plug of the eye box's power supply."** The lamps are dark already. All of them get their power through the box from that one supply, so without it none can be lit, and the start after it is a power-on, which lights nothing by itself **[dark]**. **The mark that an end is on its way is made with the forgetting, is kept beside the copy, and outlives
    the tracker: only the box's answer takes it away.** A new tracker that finds it sends that `session_close` or `dark` before anything else but a report, and takes no confirmation from the copy.
 4. **A confirmation is made after a report**, with that report's `boot_count` in its upper 32 bits (part 6); with 0 there none is made, and what a person asked for fails as in point 13. **`head_fixed`, `no_animal`, `lamp`, `behavior_lamps`, `session_open` and `session_confirm` are tried three times, 50 ms each**, always with the same number, after a restart of the box as well: it is refused then (6), since it was made for another start. Without an answer they have failed: the confirmation is dropped, and
    `session_close` (after an open) or `dark` is sent until it is answered. A person confirms again.
@@ -529,7 +532,9 @@ tracker:** the session, the confirmation with its kind, the numbers it was opene
     sends `session_close`, and so does point 9, for a session that no copy names.
 11. **One program holds the line at a time.** No other one keeps a lamp lit, and `xgaze-box` has no word that lights one.
 12. **A session without eyes** (`without_eyes`, Call 40) is to the box always one with `head` 1 and `lamp_mv` 0, whatever a person says of the head, then and later. The tracker compares the report with **what it sent**, 1, and not with what the person said.
-13. **What the box cannot store it cannot light.** An 8 to `session_open`, `session_confirm`, `head_fixed`, `no_animal` or `session_resume`, or a `boot_count` of 0, has a word of its own, **`box_memory`**, for `open` and for `head` in a session (agreed with wl-xcon,
+    **Such an `open` never fails because of the box** (agreed with wl-xcon, 2026-12-25), also if it is dead, unplugged, silent or answers 8: the tracker's own session is open, and the box has none. Until that session's `close` the tracker then sends the box what darkens (point 4) and
+    nothing that lights, also after a `head` or when the box answers again. **The box, holding no session, does not refuse `relay`, `move`, `load_begin` or a setup, so the tracker refuses them itself.**
+13. **What the box cannot store it cannot light.** An 8 to `session_open`, `session_confirm`, `head_fixed`, `no_animal` or `session_resume`, or a `boot_count` of 0, has a word of its own, **`box_memory`**, for an `open` with eyes and for `head` in a session (agreed with wl-xcon,
     2026-12-25), and the sentence that staff read: **"The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box."** It is a settled refusal: nothing is tried again by itself. **A session
     that is open stays open**, dark, with `head` unknown, and its behavior video goes on; it is not taken for one that hangs, nobody but a person closes it, and the warning is said once and then stands in `state`. The box is restarted **after** the
     `session_close`, since it erases nothing while its note names an open session.
@@ -569,9 +574,9 @@ These times are what the rules add up to, not measurements; the 50 ms is a TARGE
   - `ask`: the request `kind` with its fields, and the `status` that is answered. With `cut`, the power goes while the note is written, no status is answered, and `then` is after the box has started again: "before" the first byte, "half" way, or "after" the
     last byte and before a lamp lights; the start after it is a power-on. Its `kind` may be `load_begin`, which has no fields here.
   - `wait`: only the time.
-  - `restart`: with `cause`, the `reset_cause`, and `note`, what the box finds: "as it was", "missing", "damaged", "half written", or "another version". With `count` "lost" the count of the starts cannot be read from here on. With `cut` the power goes
+  - `restart`: with `cause`, what the chip's own flags say, by `reset_cause`'s numbers, and `note`, what the box finds: "as it was", "missing", "damaged", "half written", or "another version". The marker is the box's own matter: where it is missing after cause 2, `then` says 0. With `count` "lost" the count of the starts cannot be read from here on. With `cut` the power goes
     again while the count is raised ("before", "half" or "after"), and `then` is after the start that follows, a power-on.
-  - `flash`: from here on `is` "good", "nearly full" (room for fewer than 64 more, all is written), "full" (neither a note nor the count can be written, the old notes can be made unreadable) or "dead" (nothing at all).
+  - `flash`: from here on `is` "good", "nearly full" (room for fewer than 64 more, all is written), "full" (neither a note nor the count can be written, the old notes can be made unreadable), "no notes" (the count can be written, but neither a note nor zeros) or "dead" (nothing at all).
 - **`restarts.json`:** each case is `name`, `confirm` (what a person confirmed, whose upper 32 bits are the start it was made in) and `reports`: the time in ms, the `boot_count`, and whether a resume may follow.
 - **The traces whose names begin with "table"** are part 7's table, one for each cell of it, but for "any other request".
 
@@ -593,14 +598,14 @@ whatever the PI changes on seeing the lamps' rules as built, and `faults` of 32 
 | 8 | A setup's and "no animal"'s confirmation: the rulings put only a session's numbers into the note | written among the ended ones when given. Since a number is good for one start only, this is a second lock |
 | 9 | `dark` and `session_close` are never refused, and their note cannot be written and the old one not be made unreadable | dark, and 8, so that the tracker does not take it as done |
 | 3, 4, 5, 6, 10 | **A wrong or old request makes it dark:** a refused `head_fixed`, `no_animal` or `session_confirm` (3); the number that a refused request carried (4); a resume with another level, mode or flash (5); a `session_close` that names a session while none is open (6); `session_confirm` with the number that waits (10) | dark, and the number has ended; unless the refusal is 1 |
-| 11 | An animal is in the booth and `dark` is answered 8 | staff take it out as usual, then switch off the lamps' power at the box |
+| 11 | An animal is in the booth and `dark` is answered 8 | staff take it out as usual, then pull the mains plug of the eye box's supply: it feeds every lamp, and every start after it is a power-on and stays dark |
 | 12 | `reset_cause` 3, the held break: a reset without a loss of power, but the chip cannot tell it from one | not bridged |
 | 13 | A loss of power in a session with a free head: the PI was asked about the eye lamp | the behavior lamps stay dark too, until a person says "free" again |
 
 **Gaps that light nothing (all [ours]):** what the box does with empty runs and with kind 0x40; a new `seq` for each try; frames that went the wrong way; that `move` is never repeated; what a new train does to the eyes; a second change of an eye
 while one waits, the same one again, and one without a train; the order of the cameras' fault bits; a record that contradicts itself; a flash of 0 µs; status 2 where Call 4's rows do not name it (`eye`, `records`, `relay`, `session_confirm`);
 reason 5 for a refusal and for `load_begin`; `pulse` before the first whole one; that a tracker started again asks for one report before its resume, which Call 23 calls its first request, so that the bench
-image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 16; where the first count of the starts comes from; the marker beside `reset_cause` 2.
+image is never lit; `session_close` 0 for a session that a box still has from before; `faults` bit 16; where the first count of the starts comes from; the marker beside `reset_cause` 2, and when there is none.
 
 ## Where the methods come from
 

@@ -338,7 +338,7 @@ class Memory:
     """The flash, as far as part 6 needs it. How the notes lie in it is this reference's own: the firmware's may differ.
 
     `flash`: "good", "nearly full" (all is written, and there is little room), "full" (nothing can be written, the old note can be made
-    unreadable) or "dead". `cut`: where in the next write the power goes. `starts`: how often the box has started; None if that cannot be read.
+    unreadable), "no notes" (only the starts can be counted) or "dead". `cut`: where in the next write the power goes. `starts`: how often the box has started; None if that cannot be read.
     `watch` is told of every note before its first byte, and with None of the zeros."""
 
     VERSION = 1
@@ -376,7 +376,7 @@ class Memory:
     def void(self) -> bool:
         """Zeros over what is there: no erase is needed for it. The next start sees that something was there."""
         self.watch(None)
-        if self.flash != "dead":
+        if self.flash not in ("no notes", "dead"):
             self.data = bytes(len(self.data) or 1)
         return not any(self.data)
 
@@ -427,10 +427,14 @@ class HeadState:
         self.released = released
         self.memory = memory or Memory()
         self.now = 0
+        self.marker = 0  #: not in the flash: a register that only a watchdog's reset leaves as it was
         self.restart(POWER_ON)
 
     def restart(self, cause: int) -> None:
         """All dark; what the note says is still known. What was in force in its session waits if the power was not lost, and has ended if it was."""
+        marker, self.marker = self.marker, 0
+        if cause == WATCHDOG and not marker:
+            cause = CAUSE_UNKNOWN
         self.reset_cause = cause
         self.boot_count = self.memory.start()  #: 0: the starts cannot be counted, and nothing lights
         note = self.memory.read()
@@ -449,6 +453,9 @@ class HeadState:
         if self.waits and cause not in BRIDGED:
             self._end(STARTED)
             self._keep()
+            if not self.note_in_order:
+                return  # the old note may still say that something waits: the next start must not bridge it
+        self.marker = self.boot_count
 
     def ask(self, now: int, kind: str, **fields: int) -> str | None:
         """The answer's status; None for a request that is not about the lamps, which changes nothing here."""

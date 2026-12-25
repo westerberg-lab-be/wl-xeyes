@@ -289,12 +289,13 @@ a head that was last said to be free.
 **7.2b. Going on without eye tracking: agreed.** A person chooses it, and you send `open` once more, with a field of its own, **`without_eyes: true`**, beside the `head` that your form says.
 - **What it does:** the eye lamp is dark whatever `head` is, and the behavior lamps come on, once the PI has released them. Our files record it as a person's choice, with who made it.
 - **When you send it:** only after a settled refusal. After `not_known`, or no answer, you ask `state` first. After `session_open` you send nothing.
-- **Never a third time by itself.** If this `open` is refused too, the session goes on without lamps, and the console says so.
+- **It never fails because of the box (agreed 2026-12-25)**, also if the box is dead, unplugged or does not answer. Our session opens, all our lamps stay dark until its `close`, behavior video is recorded if its cameras run, and `state`'s `warnings` says why. An `open` with eyes is refused as before.
+- **Never a third time by itself.** If this `open` is refused for another reason, you show the reason and send nothing more.
 - **`head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
   for "fixed"; `state`'s `head` gives the word the person said, with `without_eyes` beside it, so that your comparison (7.2a) holds, and the behavior lamps come back. **The eye lamp stays dark with both.**
 
 **7.2c. When the box cannot store a confirmation, `box_memory`: agreed (2026-12-25).** The box lights nothing that it could not write down first. This is a settled refusal: show our sentence, and offer no "try again".
-- **At `open`:** a person may go on without eyes, and you send the one `open` with `without_eyes: true` (7.2b).
+- **At `open`:** a person may go on without eyes, and you send the one `open` with `without_eyes: true` (7.2b), which the box cannot make fail.
 - **At `head`, in a session that is open:** there is no new command. You send nothing more until `close`. The session stays open here, the eye lamp stays dark, behavior video goes on, and `state`'s `head` stays "unknown". You stop waiting for `pulses` and samples, and record from when, and by whose choice, eyes were not
   looked for. If a person asks for eyes back you send `head` as usual, which may be refused with `box_memory` again.
 - **What we owe for it:** we do not take such a session for one that hangs, do not close it, and do not warn without end.
@@ -306,7 +307,7 @@ a head that was last said to be free.
    and `check` with "triggers". The answer has `session_is`: "open"; "closed", which means that it was done before, and nothing changes; or "not known", and nothing changes. So a command that
    comes late never reaches the next session.
 2. **`close` is repeated until it is answered**, and until then the console says loudly that the lamps may be on. When the box has not answered us, our own answer says so too, in these
-   words: "The lamps may still be on."
+   words: "The lamps may still be on." **It always ends with `VIDEO_DONE`**, also when there is no video; it then says that there is none (agreed 2026-12-25).
 3. **When the head is released in a session, send `head` with "free"**, by a person's act. All lamps go dark, and a moment later the behavior lamps come back. No device of ours notices
    a released head. This is never refused, and needs no `confirmed`. **You build a button of its own for it, "The head is released"**, and repeat the command until it is answered; no run that needs eyes starts
    after it. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
@@ -321,7 +322,7 @@ a head that was last said to be free.
    over 5 s old, but cannot see how long it waited on your side or on the network.
 8. **If wl-xcon itself is gone while a session is open, the lamps stay on until a person closes it** (the PI, 2026-12-25). Nothing of ours darkens them. Your page says so plainly when it has
    lost wl-xcon: "The session is still open and the lamps are on."
-9. **`state` carries each warning as text for staff, beside its code.** Those of the box:
+9. **`state`'s `warnings` stays a list of texts for staff. The codes stand in a list beside it**, of the same length and in the same order, with an empty code where a warning has none (agreed 2026-12-25). We call that list `warning_codes`, a name you may object to. Those of the box:
 
    | Code | What staff read |
    |---|---|
@@ -331,6 +332,8 @@ a head that was last said to be free.
    | `box_restart_soon` | The eye box needs a restart soon. Restart it after this session has been closed |
 
    You agreed to `box_memory` by its name. The names of the other three are ours, and yours to object to.
+
+10. **Two new facts in `state` (agreed 2026-12-25): `behavior_lamps_lit` and `behavior_video_recording`**, each true, false or null. null means that we do not know, for the lamps that the box does not answer: show "not known", never "off". The recording is true only while images are really being written.
 
 ### 7.4 An eye whose pictures cannot be matched to their pulses (welfare item 1; it touches item 3)
 
