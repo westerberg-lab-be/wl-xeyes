@@ -81,7 +81,8 @@ about 30 lines and may be copied. What was read there first: `gaze.py`, `run.py`
    frame wide. A small thread or process of its own, blocked on its socket, is enough: ten questions a second, 32 bytes. Any process
    on that PC reads the same clock.
 3. **Read the flags as [the table](../contracts/time-messages.md#what-a-sample-says) has them.** Only bit 1 is a promise. Without it, wl-xcon decides
-   whether a trial may go on, and shows it.
+   whether a trial may go on, and shows it. **One exception, with an eye box:** where bit 1 is off only because a pulse is in doubt, each eye's
+   `pulse_mark` says whether that eye is used (part 7.4, point 1).
 4. **A new run number is another clock or another count.** Forget the samples before it, as already asked in part 1.
 5. **In the record,** keep each sample's `error_ns` and flags. An analysis leaves out the second before a trust that ends, or before a
    new run.
@@ -319,7 +320,7 @@ pulses. The PI decided on 2026-12-25: trials go on and are scored, and marked; t
 **Agreed.**
 
 1. **A mark for each eye in the live sample, `pulse_mark`**, which you score by and write in your record. It is the first byte of the eye block's reserved four, at offset 52; the other three stay reserved.
-   It is not in [the format](../contracts/live-sample.md) yet: the plan's Task 18a writes it there. Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
+   It is in [the format](../contracts/live-sample.md#the-mark-of-each-eyes-pulse), with three golden files (`tests/golden/live-v1/pulse_*`); **the tracker writes 0 always until the plan's Task 18 fills it.** Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
 
    | `pulse_mark` | It says of this eye |
    |---|---|

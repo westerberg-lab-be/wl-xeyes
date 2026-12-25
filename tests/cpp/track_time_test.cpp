@@ -92,6 +92,10 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
 
 /// What holds in any run of samples, whatever the clocks did.
 void expect_onward(const std::vector<Got>& got) {
+  for (const Got& one : got) {  // no eye box, so nothing is said of the pulses, with the clock trusted or not
+    EXPECT_EQ(one.sample.left.pulse_mark, live::PulseMark::not_stated) << one.pulse;
+    EXPECT_EQ(one.sample.right.pulse_mark, live::PulseMark::not_stated) << one.pulse;
+  }
   for (std::size_t k = 1; k < got.size(); ++k) {
     EXPECT_GE(got[k].sent_ns, got[k].sample.mid_ns) << k;
     EXPECT_FALSE(got[k].trusted() && got[k].arrival()) << k;

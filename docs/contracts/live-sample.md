@@ -7,7 +7,8 @@ once it adopts it; until then this file governs.**
 - Written by `pack` and read by `unpack`, in C++ (`include/xgaze/live.hpp`) and Python
   (`wl_xgaze/live.py`). Both accept and refuse the same bytes.
 - Examples: `tests/golden/live-v1/`, each as `<name>.bin` and as `<name>.json` (the same values by
-  name, NaN as `null`). `tools/make_golden.py` writes them; `--check` compares.
+  name, NaN as `null`). `tools/make_golden.py` writes them; `--check` compares. A `.json` that does not name
+  `pulse_mark` is of a message that states none: 0 for both eyes of every sample. The three `pulse_*` files state it.
 - The tables below are read by `tests/test_live.py`. A table and the code cannot disagree.
 - Ours, from the design's §5. Nothing here comes from OpenIris's message.
 
@@ -67,13 +68,43 @@ in a row cost nothing.
 | 36 | f32 | `lid_lower_mm` | lower lid from the pupil's center, mm, up positive |
 | 40 | f32 | `torsion_deg` | torsion, degrees; NaN until built |
 | 44, 48 | 2 × f32 | `p1` | P1, x and y, px |
-| 52 | u32 | | reserved |
+| 52 | u8 | `pulse_mark` | whether it is certain which pulse this eye's image belongs to: 0 not stated, 1 certain, 2 not certain ([below](#the-mark-of-each-eyes-pulse)) |
+| 53 | 3 bytes | | reserved |
 
 **Marks:** 0 good, 1 blink, 2 P1 lost, 3 P4 lost, 4 pupil lost, 5 late, 6 not believable, 7 no image.
 6 is a signal that moved faster than an eye can, or the first value after 10 ms or more without a good one, which the next image has yet to agree with.
 That next image must come less than 10 ms later, or it waits in its turn. So an ordinary blink or loss lasts one image longer; and while images
 keep coming 10 ms or more apart, every one is marked 6 and there is no signal (the PI, 2026-12-24).
 Fine 0 with coarse 4 can be a pupil not found, or one that a resting lid partly hides while P1 and P4 are clearly seen.
+
+## The mark of each eye's pulse
+
+Flag bit 1 and `error_ns` are the whole sample's. Where it is in doubt which pulse one eye's image belongs to, bit 1 is off for both eyes;
+`pulse_mark` says which eye the doubt is about (asked for by wl-xcon, agreed on 2026-12-25).
+
+**What is written:**
+
+| Flag bit 1 | Why it is off | An eye with an image in the sample | An eye without one (marks 5 and 7) |
+|---|---|---|---|
+| on | | 1 | 0 |
+| off | only that a pulse is in doubt | 2 if the doubt is about this eye, 1 if not | 0 |
+| off | anything else (the clock is not trusted, or `mid_ns` is an arrival), **also when a pulse is in doubt as well** | 0 | 0 |
+
+So 1 and 2 always mean that the clock is good: bit 1 would be on if no pulse were in doubt. **With one eye at 1 and the other at 2, `pulse` and
+`mid_ns` are those of the eye at 1**; `error_ns` stays the whole sample's, and is wider than that eye needs. **A tracker run without an eye box writes 0 always**, and so do OpenIris's adapter and every
+tracker from before 2026-12-25. wl-xgaze writes 0 always until it has the box (its plan's Task 18).
+
+**How it is read:**
+
+| Flag bit 1 | `pulse_mark` | |
+|---|---|---|
+| on | any | use the sample |
+| off | 1 | use this eye |
+| off | 2 | score this eye, and record it as marked: its position is as good as ever, its time may be off by one or more pulses |
+| off | 0, or any other value | go by bit 1: do not use this eye |
+
+This is about the time only: whether an eye has a position is said by its two marks, as ever. `pulse_mark` and `use_of`, in both languages, are
+the two tables. `pack` and `unpack` do not compare the mark with bit 1: what does not fit the first table is still read by the second.
 
 ## What the values mean
 
@@ -92,7 +123,8 @@ Fine 0 with coarse 4 can be a pupil not found, or one that a resting lid partly 
   does one that finds the rig's clock to be another.
 - **How far to believe a time** is said by `error_ns` and flag bits 1 and 2 together, and only bit 1 is a promise:
   [time-messages.md](time-messages.md#what-a-sample-says) has every case. wl-xgaze never sets bits 1 and 2 at once, and the error is
-  unknown exactly when bit 2 is set. Times never run backward within a run.
+  unknown exactly when bit 2 is set. Times never run backward within a run. With bit 1 off, an eye may still be used if its
+  [`pulse_mark`](#the-mark-of-each-eyes-pulse) says so.
 - **`settings` changes between two pulses, for both eyes at once.** A message has one number, true of every sample in it: the first
   with a new number carries no older sample, so one lost right before a change is not sent again.
 - **NaN means not measured, or not stated.** A NaN is always written `00 00 c0 7f`.
@@ -116,6 +148,8 @@ its `unpack` returns nothing). A message is taken whole or refused whole.
 
 **Ignored when read, written 0:** every reserved byte, and bits 3-7 of `flags`. `pack` refuses those bits.
 
+**A `pulse_mark` above 2** is refused by `pack`. `unpack` reads it as 0, not stated, and takes the message: it never costs a reader the sample.
+
 ## Reading it
 
 `wl_xgaze.live.Reader` is the reference. It gives each sample once, oldest first, and counts:
@@ -132,4 +166,6 @@ changes nothing.
 
 Any change to a size, an offset, a list or a meaning takes a new format version, new golden files in a
 new directory, and the agreement of every reader. Putting a reserved byte to use takes one as well, unless
-0 there means "not stated" and a reader that ignores it is still right.
+0 there means "not stated" and a reader that ignores it is still right. **`pulse_mark` came in that way** (2026-12-25): every reader agreed, the
+format version is still 1, the golden files from before did not change by a byte, and one that skips it finds bits 0 and 1 off for the pair, as it
+would without the mark.
