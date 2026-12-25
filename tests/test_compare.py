@@ -17,8 +17,10 @@ import pytest
 import sessions
 from test_mockups import FAULTS, MAGENTA, browser, open_page  # noqa: F401 (browser is a fixture)
 
-from wl_xgaze import compare, comparepage, improved, join
+from wl_xgaze import compare, comparepage, improved, join, rawvideo
 from wl_xgaze.compare import Dot, Labels, Limits, Span, TableError, Trace, Track
+from wl_xgaze.live import Barcode
+from wl_xgaze.rawvideo import Eye
 
 RATE = 500.0
 SESSIONS = ("a", "b", "c")
@@ -522,6 +524,20 @@ def test_our_table_comes_from_a_re_read_of_the_video(tmp_path):
     compare.main(["images", "--out", str(tmp_path / "images.csv"), "--recording", "s1", str(xeyes), str(storage)])
     lines = (tmp_path / "images.csv").read_text().splitlines()
     assert lines[0] == "session,eye,place,image,file" and lines[1] == "s1,left,0,0,left-0001.ximg" and lines[152] == "s1,left,151,152,left-0001.ximg"
+
+
+def test_images_of_two_counts_have_their_own_numbers_without_a_time_of_the_cameras(tmp_path):
+    """The left camera gives no time, and the pulse count starts over after 20 images: each image still has the number of its own row.
+    The right camera drops one, whose number is then in no line of that eye."""
+    came = {"left": [*range(40)], "right": [k for k in range(40) if k != 5]}
+    for name, eye in (("left", Eye.LEFT), ("right", Eye.RIGHT)):
+        rawvideo.write(tmp_path / f"{name}.ximg", (
+            rawvideo.Record(eye, Barcode.LOW, k, k % 20, rawvideo.CAMERA_TIME_UNKNOWN if eye == Eye.LEFT else 1 + k * sessions.MS, 950_000, 64, 64,
+                            sessions.START_NS + k * sessions.MS, bytes(4096)) for k in came[name]))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64))
+    sessions.record(tmp_path, "one")
+    lines = compare.image_numbers([("s1", str(tmp_path / "one" / "xeyes" / "1"), str(tmp_path / "storage" / "one" / "1"))])
+    assert lines[1:] == [f"s1,{side},{n},{k},{side}-000{1 + k // 20}.ximg" for side in came for n, k in enumerate(came[side])]
 
 
 # What comes out ------------------------------------------------------------------------------------------------------------

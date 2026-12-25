@@ -150,6 +150,7 @@ Every commit that makes or changes a choice of method adds or edits a line.
 | `DONE`: what it lists, when the copy writes it, and once only by a second link that fails if the name is had | Ours, agreed with wl-xpreproc and the PI; link(2) failing with EEXIST is POSIX | The plan's Task 12b, 2026-12-13; in wl-xpreproc's shape since Task 12c |
 | `DONE`'s YAML shape: keys, order, `files` of `{path, bytes, blake3}` | wl-xpreproc's DoneMarker v1, as the controller's extract states it (2026-12-13) | The plan's Task 12c, 2026-12-13 |
 | BLAKE3 for `DONE`'s sums: its reference C code, and a reading of it in Python | The BLAKE3 specification and its reference implementation (BLAKE3-team/BLAKE3, 1.8.7, CC0); the Python is written from memory of the BLAKE3 specification, not read for this, and checked against the release's test vectors | The plan's Task 12b, 2026-12-13 |
+| An image of the video is matched to its row for `images.csv` by its pulse and its camera's time, and by its arrival where the camera gave no time | Ours, as in `wl_xgaze/files.py` | XY-141, 2026-12-25 |
 
 ## Exposures
 None.

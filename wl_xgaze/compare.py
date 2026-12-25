@@ -320,10 +320,11 @@ def image_numbers(recordings: list[tuple[str, str, str]]) -> list[str]:
         for eye in Eye.LEFT, Eye.RIGHT:
             side, n = eye.name.lower(), 0
             came = np.flatnonzero(rows[f"{side}_came"])
-            known = dict(zip(zip(rows["pulse"][came].tolist(), rows[f"{side}_camera_ns"][came].tolist(), strict=True), place[came].tolist(), strict=True))
+            keys = files._known_by(rows["pulse"], rows[f"{side}_camera_ns"], rows[f"{side}_arrived_ns"])[came]
+            known = dict(zip(map(tuple, keys.tolist()), place[came].tolist(), strict=True))
             for file in session.video_files(eye):
                 headers = file.looked.headers
-                for key in zip(headers["pulse"].tolist(), headers["camera_ns"].tolist(), strict=True):
+                for key in map(tuple, files._known_by(headers["pulse"], headers["camera_ns"], headers["arrived_ns"]).tolist()):
                     out.append(f"{name},{side},{n},{known.get(key, -1)},{file.path.name}")
                     n += 1
     return out
