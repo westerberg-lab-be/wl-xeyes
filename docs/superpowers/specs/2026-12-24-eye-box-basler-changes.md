@@ -95,8 +95,9 @@ If it fails again, a person may begin with a clear warning, and no vergence is s
 marks those samples as of uncertain time, and no vergence is sent.
 
 **If the doubt lasts (PI, 2026-12-25: "Finish the trial, then restart"),** the running trial is scored as normal and its samples are marked.
-The tracker starts that eye again at the end of the trial, and the next trial waits for it, for a limited time (3 seconds **[call]**). If it
-fails, a person decides **[our reading, from the answer above]**.
+The tracker starts that eye again once the trial is wholly over: the blink wait passed, the trial scored, its reward ordered. The next trial
+waits for it. After 3 seconds **[call]** the tracker gives the eye up, and the session waits between trials without a limit until a person
+decides **[our reading, from the answer above; the PI is being asked]**.
 
 **The barcode is the box's, and is kept as the box's** (agreed with wl-xpreproc, 2026-12-23). It is stored once for each pulse. **It is never
 written into both eyes' `barcode` fields**: these stay "unknown", since two copies of one reading would always agree, even when one camera
@@ -169,9 +170,9 @@ The box gives each lamp two signals. The mode is set before a session and refuse
 - **The second way off** stays: the switched supply of each lamp.
 - **The gate (PI, 2026-12-25).** This replaces the list of modes for a free head: a free head no longer keeps these lamps dark. But before
   any animal is in the booth in a session with them, the light at the nearest place the eyes can reach is computed from the chosen lamp,
-  then measured, and **the PI sees that number**. Until the PI releases them, a setting compiled into the box keeps them dark in every
-  session; no command changes it. Under "no animal" they can be lit before that, which is how they are measured. A change of the lamp, its
-  place, its supply or the flash's length closes the gate again.
+  then measured, and **the PI sees that number**, and the one with the eye lamp at 70 as well, for a head released without a word. Until the
+  PI releases them, a setting compiled into the box keeps them dark in every session; no command changes it. Under "no animal" they can be
+  lit before that, which is how they are measured. A change of the lamp, its place, its supply or the flash's length closes the gate again.
 - **When the control link is silent**, they follow the rule in §6, with a free head too.
 
 ## 6. The eye lamp: WELFARE item 2 (changes the design's §10, "The eye lamp")
@@ -213,8 +214,8 @@ lamp could go on shining on an animal whose head was released after its session.
   own, never taken for "fixed". The behavior lamps may be lit in it too, under the same limits (PI, 2026-12-25: "Yes, same confirmation").
 - "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
   own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
-- **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown. (2026-12-25:
-  when a head is said to be free in an open session, this holds for the eye lamp; the behavior lamps go on.)
+- **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown. So when a head
+  is said to be free in an open session, the behavior lamps go off for a moment too, and come back (2026-12-25).
 - A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **(PI, §12)**.
 
 **When the tracker and the box disagree, or do not hear each other:**
@@ -222,7 +223,7 @@ lamp could go on shining on an animal whose head was released after its session.
   confirmation, which the restarter keeps for that session alone. **If it does not, it sends 0 at once.** The box does the same if the
   session named is not the one it has.
 - After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation, if that is still
-  valid by the next rule.
+  valid by the next rule and the programs below are alive (2026-12-25).
 - **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
@@ -244,8 +245,8 @@ console shows it, and the lamp stays as it is. The ways off below, for resets an
 **Two ways off.** The eye lamp's driver gets its supply through a switch of its own, open unless the state is "fixed" (or "no animal", 2026-12-25) and the level is above
 0. And any reset forces the level's output to 0 in hardware, not only by program. So one stuck part does not light the lamp.
 
-**What remains:** no device notices a head released in the middle of a head-fixed session. And if wl-xcon is gone while the tracker and the box go
-on, the session stays open and the lamps stay on, until a person closes it.
+**What remains:** no device notices a head released in the middle of a head-fixed session: then the eye lamp and the behavior lamps both
+stay on. And if wl-xcon is gone while the tracker and the box go on, the session stays open and the lamps stay on, until a person closes it.
 **The PI confirmed the second on 2026-12-25: "Stay on until closed".** The lamps are not darkened when wl-xcon stops; the tracker's side
 says plainly that nobody is asking and the lamps are on.
 
