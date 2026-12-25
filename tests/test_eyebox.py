@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import make_golden_box as golden  # noqa: E402
 from make_golden_box import (  # noqa: E402
     AFTER, AS_FIXED, AS_FREE, EVENTS, FLASH, FOREIGN, IN_DOUBT, LAST, NEW, NEWER, NO_LAMPS, OTHER, OURS, OUT_OF_RANGE, OVER, POWER_LOST, RESTARTS, SILENT,
-    START, STEADY, UNCLEAR, last, new, of,
+    START, STEADY, last, new, of,
 )  # fmt: skip
 
 CONTRACT = ROOT / "docs" / "contracts" / "eye-box.md"
@@ -276,7 +276,7 @@ def test_a_batch_of_64_fits():
 
 @pytest.mark.parametrize(
     ("kind", "fields"),
-    [("lamp", {}), ("lamp", {"mv": 1, "v": 2}), ("lamp", {"mv": 65536}), ("lamp", {"mv": -1}), ("dark", {"why": 1})],
+    [("lamp", {}), ("lamp", {"mv": 1, "v": 2}), ("lamp", {"mv": 65536}), ("lamp", {"mv": -1}), ("dark", {}), ("dark", {"start": 0, "why": 1})],
 )
 def test_what_does_not_fit_is_not_sent(kind, fields):
     with pytest.raises(ValueError):
@@ -424,7 +424,7 @@ def is_dark(box: HeadState) -> bool:
     return dark
 
 
-WITHOUT_ANSWER = (SILENT, OVER, RESTARTS, POWER_LOST, UNCLEAR, IN_DOUBT, "any other request")
+WITHOUT_ANSWER = (SILENT, OVER, RESTARTS, POWER_LOST, IN_DOUBT, "any other request")
 TABLE = {row[0].replace("`", ""): dict(zip(STATES, row[1:], strict=True)) for row in table("Event", "NONE")}
 
 
@@ -487,7 +487,7 @@ def after(cell: str, state: str) -> str:
 
 @pytest.mark.parametrize("state", STATES)
 def test_the_events_without_an_answer(state):
-    silent, over, restart, lost, unclear, doubt, other = (after(TABLE[event][state], state) for event in WITHOUT_ANSWER)
+    silent, over, restart, lost, doubt, other = (after(TABLE[event][state], state) for event in WITHOUT_ANSWER)
     box = in_state(state)
     before = seen(box)
     box.tick(59_999)
@@ -510,7 +510,7 @@ def test_the_events_without_an_answer(state):
     for cause in (0, 1, 3, 4, 5, 6, 255):
         box = in_state(state)
         box.restart(cause)
-        assert name_of(box) == (lost if cause in (1, 5) else unclear) and is_dark(box) and whys(box) == (1, 1) and box.report()["reset_cause"] == cause
+        assert name_of(box) == lost and is_dark(box) and whys(box) == (1, 1) and box.report()["reset_cause"] == cause
         assert box.ask(1, "session_resume", **golden.the_same_resume(state)) != "ok"
 
     for note, then in (("as it was", restart), ("missing", doubt), ("damaged", doubt), ("half written", doubt), ("another version", doubt)):
@@ -887,7 +887,7 @@ def test_what_was_put_out_in_a_session_stays_out():
 
 def test_what_has_nothing_to_put_out_ends_nothing():
     for release, how, kind, fields in (
-        (BOTH, FIXED | {"lamp_mv": 0}, "lamp", {"mv": 0}), (BOTH, FREE, "lamp", {"mv": 0}), (None, FIXED, "behavior_lamps", NO_LAMPS),
+        (BOTH, FIXED | {"lamp_mv": 0}, "lamp", {"mv": 0}), (BOTH, FREE, "lamp", {"mv": 0}),
         (BOTH, FIXED | NO_LAMPS, "behavior_lamps", NO_LAMPS),
     ):  # fmt: skip
         box = opened(HeadState(release, Memory()), how=how)
@@ -1292,7 +1292,7 @@ def test_without_a_count_nothing_lights(state, why):
 
 def test_the_box_bridges_a_watchdogs_reset_and_nothing_else():
     """The PI, 2026-12-25: "Only after a restart". The document's row, and every number a byte can hold."""
-    bridged = {int(number) for number, _, _, answer, _ in table("`reset_cause`", "Means") if answer == "yes"}
+    bridged = {int(number) for number, _, _, answer in table("`reset_cause`", "Means") if answer == "yes"}
     assert bridged == set(eyebox.BRIDGED) == {2}
     for state, cause in itertools.product(("KEPT-FIXED", "KEPT-FREE", "KEPT-FREED"), range(256)):
         box = in_state(state)
@@ -1301,35 +1301,35 @@ def test_the_box_bridges_a_watchdogs_reset_and_nothing_else():
         assert box.session, "the session stays open"
 
 
-def test_after_a_power_cut_the_behavior_lamps_come_back_alone():
-    """The PI, 2026-12-25: "Behavior lamps come back alone". Every state, every cause, and never the eye lamp."""
-    may = {int(number) for number, _, _, _, answer in table("`reset_cause`", "Means") if answer.startswith("yes")}
-    assert may == set(eyebox.LOST_POWER) == {1, 5}
+def test_after_any_restart_the_behavior_lamps_come_back_alone():
+    """The PI, 2026-12-25: "Come back at any time", "Come back in these cases too". Every state, every cause, hours later, and never the eye lamp."""
     lit_before = ("FIXED", "FREED", "FREE", "KEPT-FIXED", "KEPT-FREED", "KEPT-FREE", "CUT", "CUT-FREE", "BACK", "BACK-FREE")
-    for state, cause in itertools.product(STATES, range(256)):
+    for state, cause, later in itertools.product(STATES, range(256), (1, 36_000_000)):
         box = in_state(state)
         box.restart(cause)
+        box.tick(later)
         assert is_dark(box), "nothing by itself"
-        number = of(9, box.boot_count)
-        comes = state in lit_before and cause in may or state.startswith(("CUT", "BACK")) and cause == eyebox.WATCHDOG
-        assert (box.ask(1, "behavior_return", session=OURS, number=number) == "ok") == comes == (not is_dark(box)), (state, cause)
+        number, comes = of(9, box.boot_count), state in lit_before
+        assert (box.ask(later, "behavior_return", session=OURS, number=number) == "ok") == comes == (not is_dark(box)), (state, cause)
         assert not box.level_mv and not box.outputs()["eye_lamp_supply"] and box.report()["head"] == 0
         if comes:
             assert box.outputs()["flash"] == (70, 1050) and whys(box) == (1, 0)
-            taken(box, 2, "lamp_alive", confirm=number)
-            assert box.ask(3, "lamp", mv=1500) == "session_open"
+            taken(box, later + 1, "lamp_alive", confirm=number)
+            assert box.ask(later + 2, "lamp", mv=1500) == "session_open"
             for kind, fields in (("session_confirm", {"session": OURS, "head": 2}), ("session_resume", FIXED), ("session_confirm", {"session": OURS, "head": 0}),
                                  ("session_resume", FREE | {"head": 0})):  # fmt: skip
                 again = copy.deepcopy(box)
-                assert again.ask(4, kind, confirm=number, **fields) != "ok" and is_dark(again), "its number confirms nothing"
+                assert again.ask(later + 3, kind, confirm=number, **fields) != "ok" and is_dark(again), "its number confirms nothing"
 
 
 @pytest.mark.parametrize("out", [("dark", {}), ("lamp", {"mv": 0}), ("behavior_lamps", NO_LAMPS), ("session_close", {"session": OURS}), None], ids=str)
 def test_what_was_put_out_does_not_come_back_after_a_power_cut(out):
-    for state, cuts in itertools.product(("FIXED", "KEPT-FIXED", "CUT", "BACK"), (1, 2, 3)):
+    for state, cuts, release in itertools.product(("FIXED", "KEPT-FIXED", "CUT", "BACK"), (1, 2, 3), (BOTH, None)):
+        if not out and state in ("KEPT-FIXED", "CUT"):
+            continue  # 60 s of silence end what is lit; what may come back after a restart waits as long as the session is open
         if out and out[0] == "lamp" and state in ("CUT", "BACK"):
             continue  # the eye lamp is dark there already, and nobody has touched the behavior lamps
-        box = in_state(state)
+        box = in_state(state, release)
         if out:
             taken(box, 1, out[0], **out[1])
         else:
@@ -1337,6 +1337,31 @@ def test_what_was_put_out_does_not_come_back_after_a_power_cut(out):
         for _ in range(cuts):
             box.restart(eyebox.POWER_ON)
             assert box.ask(box.now, "behavior_return", session=OURS, number=of(9, box.boot_count)) != "ok" and is_dark(box)
+
+
+def test_a_refused_resume_leaves_the_behavior_lamps_their_right():
+    for state in ("KEPT-FIXED", "KEPT-FREED", "KEPT-FREE", "CUT", "CUT-FREE"):
+        for wrong in ({"confirm": NEW}, {"lamp_mv": 9}, {"session": OTHER}, {"head": 3}):
+            box = in_state(state)
+            assert box.ask(1, "session_resume", **{"confirm": LAST} | FIXED | wrong) != "ok" and is_dark(box) and not box.waits
+            assert box.ask(2, "session_resume", **golden.the_same_resume(state)) != "ok", "the eye lamp's is over"
+            taken(box, 3, "behavior_return", session=OURS, number=of(9, box.boot_count))
+            assert box.lamps[0] and not box.level_mv
+    for state in ("FIXED", "FREED", "FREE", "BACK"):
+        box = in_state(state)
+        assert box.ask(1, "session_resume", confirm=NEW, **FIXED) == "not_confirmed" and name_of(box).startswith("LOST"), "it was lit: a person looks"
+
+
+def test_a_number_or_a_dark_of_an_earlier_start_ends_what_was_lit_then_and_no_more():
+    for state in ("KEPT-FIXED", "CUT", "BACK"):
+        for kind, fields in (("behavior_return", {"session": OURS, "number": of(9, START)}), ("dark", {"start": START}), ("dark", {"start": START - 1})):
+            box = in_state(state)
+            assert box.ask(1, kind, **fields) == ("ok" if kind == "dark" else "not_confirmed")
+            assert is_dark(box) and name_of(box) == "CUT" and is_kept(box) == (box.session, None, box.spent, True)
+            taken(box, 2, "behavior_return", session=OURS, number=of(10, box.boot_count))
+        for fields in ({"number": of(9, START + 2)}, {"number": 9}, {"number": 0}, {"session": OTHER, "number": of(9, START)}):
+            box = in_state(state)
+            assert box.ask(1, "behavior_return", **{"session": OURS} | fields) != "ok" and is_dark(box) and name_of(box) == "LOST", fields
 
 
 def test_a_power_cut_is_not_forgotten_at_the_next_start():
@@ -1400,7 +1425,10 @@ def test_without_a_count_the_answer_is_8_after_every_other_refusal():
     box = opened(HeadState(BOTH, Memory()))
     box.memory.starts = None
     box.restart(eyebox.WATCHDOG)
-    assert box.ask(0, "session_resume", confirm=LAST, **FIXED) == "not_kept" and name_of(box) == "LOST" and is_kept(box)[1] is None
+    assert box.ask(0, "session_resume", confirm=LAST, **FIXED) == "not_kept" and name_of(box) == "CUT" and is_kept(box)[1] is None
+    box.memory.starts = START + 1
+    box.restart(eyebox.WATCHDOG)
+    taken(box, 1, "behavior_return", session=OURS, number=of(9, box.boot_count))
 
 
 def test_silence_is_in_the_note_without_a_request():
@@ -1565,7 +1593,7 @@ def test_what_is_left_is_what_the_document_says():
         box.restart(cause)
         lost = copy.deepcopy(box)
         assert lost.ask(2, "session_resume", confirm=LAST, **FIXED) == "not_confirmed" and is_dark(lost), "no eye lamp after either"
-        assert (box.ask(2, "behavior_return", session=OURS, number=of(9, box.boot_count)) == "ok") == (cause == eyebox.POWER_ON) and not box.level_mv
+        assert box.ask(2, "behavior_return", session=OURS, number=of(9, box.boot_count)) == "ok" and not box.level_mv
     for between, answer in ((True, "ok"), (False, "not_confirmed")):
         box = in_state("LOST")  # the box never saw a "fixed" with NEWER, and answers a "free" now
         assert box.ask(1, "session_confirm", session=OURS, head=1, confirm=NEW) == "ok"
@@ -1591,6 +1619,8 @@ def test_staff_read_the_same_words_everywhere():
     assert set(rows) == {"box_memory", "box_power_lost", "box_restarts", "box_restart_soon"}
     for code in ("box_memory", "box_power_lost", "box_restarts"):
         assert rows[code] in said, code
+    for ending in ("The behavior lamps came back by themselves.", "The behavior lamps are dark.", "It is not known whether the behavior lamps are lit."):
+        assert ending in said and ending in asks
     assert f"| `box_memory` | {rows['box_memory']} |" in asks.replace("   | `box_memory`", "")
 
 

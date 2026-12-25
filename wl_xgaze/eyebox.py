@@ -27,7 +27,7 @@ REQUESTS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
     "eye": (0x03, (("eye", "B"), ("what", "B"), ("at", "I"))),
     "records": (0x04, (("run", "B"), ("first", "I"), ("n", "B"))),
     "head_fixed": (0x10, (("confirm", "Q"),)),
-    "dark": (0x11, ()),
+    "dark": (0x11, (("start", "I"),)),
     "lamp": (0x12, (("mv", "H"),)),
     "session_open": (0x13, _OPEN),
     "session_resume": (0x14, _OPEN),
@@ -292,7 +292,6 @@ NOTE_ROOM = 1 << 16  #: there is little room left for notes
 COUNT_MAX = 0xFFFFFFFF
 CAUSE_UNKNOWN, POWER_ON, WATCHDOG, HELD_BREAK, LOADED, BROWN_OUT = range(6)  #: the report's `reset_cause`
 BRIDGED = (WATCHDOG,)  #: the box did not lose its power, and can tell
-LOST_POWER = (POWER_ON, BROWN_OUT)  #: the behavior lamps may come back when they are asked for
 RESTARTS_MS = 600_000  #: the tracker's: the third restart within this is not bridged
 RESTARTS_BRIDGED = 2
 
@@ -435,8 +434,8 @@ class HeadState:
         self.restart(POWER_ON)
 
     def restart(self, cause: int) -> None:
-        """All dark; what the note says is still known. What was in force in its session waits if the power was not lost, and has ended if it was: then
-        only the behavior lamps may come back, and only when `behavior_return` asks for it."""
+        """All dark; what the note says is still known. What was in force in its session waits if the power was not lost, and has ended if it was. The
+        behavior lamps may come back after any restart, and only when `behavior_return` asks for it."""
         marker, self.marker = self.marker, 0
         if cause == WATCHDOG and not marker:
             cause = CAUSE_UNKNOWN
@@ -456,13 +455,10 @@ class HeadState:
         self.lamps = (DARK, 0, 0)  #: the behavior lamps' mode, the flash's delay and length
         self.dark_why = self.lamps_why = STARTED
         self.alive_at = self.given_at = self.now  #: for what waits, the start
-        if (self.waits or self.returns) and cause not in BRIDGED:
-            returns = self.returns and cause in LOST_POWER
-            self._end(STARTED)
-            self.returns = returns
+        if self.waits and cause not in BRIDGED:
+            self._end(STARTED, returns=True)
             self._keep()
             if not self.note_in_order:
-                self.returns = False
                 return  # the old note may still say that something waits: the next start must not bridge it
         self.marker = self.boot_count
 
@@ -478,7 +474,7 @@ class HeadState:
         if now < self.now:
             raise ValueError("the clock went back")
         self.now = now
-        if not self.confirm and not self.waits and not self.returns:
+        if not self.confirm and not self.waits:
             return
         silent, over = self.alive_at + SILENCE_MS, self.given_at + SETUP_MS
         if self.session or silent <= over:
@@ -486,7 +482,7 @@ class HeadState:
         else:
             why, at = SETUP_OVER, over
         if now >= at:
-            self._end(why)
+            self._end(why, returns=bool(self.waits))
             self._keep()
 
     def report(self) -> dict[str, int]:
@@ -515,12 +511,13 @@ class HeadState:
         if confirm and confirm not in self.spent:
             self.spent = [*self.spent, confirm][-SPENT_KEPT:]
 
-    def _end(self, why: int) -> None:
-        """All dark, and the state unknown; the behavior lamps do not come back either. Whoever calls it keeps the note next."""
-        if not self.confirm and not self.waits and not self.returns:
+    def _end(self, why: int, returns: bool = False) -> None:
+        """All dark, and the state unknown. With `returns` the behavior lamps may still come back if they might before. Whoever calls it keeps the note next."""
+        returns = returns and self.returns
+        if not self.confirm and not self.waits and self.returns == returns:
             return
         self._spend(self.waits[1] if self.waits else self.confirm)
-        self.confirm, self.head, self.waits, self.returns = 0, UNKNOWN, None, False
+        self.confirm, self.head, self.waits, self.returns = 0, UNKNOWN, None, returns
         self.level_mv, self.lamps = 0, (DARK, 0, 0)
         self.dark_why = self.lamps_why = why
 
@@ -582,10 +579,10 @@ class HeadState:
         self.dark_why = {FIXED: 0, FREE: HEAD_FREE, UNKNOWN: STARTED}[self.head]
         return "ok"
 
-    def _refuse(self, status: str, confirm: int) -> str:
+    def _refuse(self, status: str, confirm: int, returns: bool = False) -> str:
         """For the five requests that carry a confirmation, and `behavior_return`."""
         if status != "session_open":
-            self._end(OTHER_SESSION if status == "another_session" else ASKED)
+            self._end(OTHER_SESSION if status == "another_session" else ASKED, returns)
         if confirm != self.confirm and not (self.waits and confirm == self.waits[1]):
             self._spend(confirm)
         if status != "session_open":  # a lamp may be lit then, and no note is written or wiped beside one
@@ -614,14 +611,18 @@ class HeadState:
             self.lamps_why = 0
         return "ok"
 
-    def _dark(self) -> str:
-        self._end(ASKED)
+    def _earlier(self, start: int) -> bool:
+        """Whether it names a start before this one: what is asked with it is about what was lit then."""
+        return 0 < start < self.boot_count
+
+    def _dark(self, start: int = 0) -> str:
+        self._end(ASKED, returns=self._earlier(start))
         return "ok" if self._keep() else "not_kept"
 
     def _given(self) -> tuple[int, tuple[int, int, int], int]:
-        """What the session's confirmation gives, in force or waiting; after a loss of power what `behavior_return` gave or may give."""
+        """What the session's confirmation gives, in force or waiting."""
         head = self.waits[0] if self.waits else self.head
-        return self._gives(head) if self.session and (head != UNKNOWN or self.returns) else (0, (DARK, 0, 0), 0)
+        return self._gives(head) if self.session and head != UNKNOWN else (0, (DARK, 0, 0), 0)
 
     def _lamp(self, mv: int) -> str:
         if mv == 0 and self._given()[0]:
@@ -643,7 +644,7 @@ class HeadState:
     def _behavior_lamps(self, lamps: int, flash_delay_us: int, flash_us: int) -> str:
         asked = (lamps, flash_delay_us, flash_us)
         if lamps == DARK:
-            if self._given()[1][0] != DARK:
+            if self.returns:  # also while the mode is not released
                 return self._dark()
             if self.lamps[0] != DARK:
                 self.lamps, self.lamps_why = (DARK, 0, 0), ASKED
@@ -687,15 +688,16 @@ class HeadState:
             held = Opening(opened.session, kind, level, opened.lamps, opened.flash_delay_us, opened.flash_us)
             if (asked, confirm) == (held, number):
                 return self._take_up() if self.waits else "ok"
+        returns = not self.confirm  # after a restart only the confirmation is refused, and not the behavior lamps
         if not self._in_range(asked):
-            return self._refuse("out_of_range", confirm)
-        return self._refuse("not_confirmed" if opened and asked.session == opened.session else "another_session", confirm)
+            return self._refuse("out_of_range", confirm, returns)
+        return self._refuse("not_confirmed" if opened and asked.session == opened.session else "another_session", confirm, returns)
 
     def _take_up(self) -> str:
         """What waits is in force again, once a note of this start says so. Without one it has ended."""
         assert self.waits
         if not self.boot_count:
-            self._end(NOT_KEPT)
+            self._end(NOT_KEPT, returns=True)
             self._keep()
             return "not_kept"
         (self.head, self.confirm), self.waits = self.waits, None
@@ -724,8 +726,8 @@ class HeadState:
             return self._refuse("another_session", number)
         if number and number == self.confirm and self.head == UNKNOWN:
             return "ok"
-        if not self.returns or self.confirm or self.waits or not self._fresh(number):
-            return self._refuse("not_confirmed", number)
+        if not self.returns or self.confirm or not self._fresh(number):
+            return self._refuse("not_confirmed", number, returns=self._earlier(number >> 32))
         return self._light_session() if self._begin(UNKNOWN, number, self.session) else "not_kept"
 
     def _session_close(self, session: int) -> str:
