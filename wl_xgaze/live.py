@@ -128,14 +128,15 @@ _PULSE_MARKS = frozenset(PulseMark)
 def pulse_mark(*, box: bool, clock_good: bool, arrival_time: bool, image: bool, in_doubt: bool) -> PulseMark:
     """What one eye of a sample says of its pulse. Every cause is asked for, so none is forgotten.
 
-    `clock_good` is the rig's clock itself, **not flag bit 1**, which is off for a pulse in doubt too. `image`: this eye's
-    image is in the sample. `in_doubt`: it is not certain which pulse that image belongs to."""
+    `box`: the tracker was run with an eye box, silent or not. `clock_good`: flag bit 1 would be on if no pulse were in
+    doubt, the limit on the error included; **not bit 1 itself**, which is off for a pulse in doubt too. `image`: this
+    eye's image is in the sample. `in_doubt`: it is not certain which pulse that image belongs to."""
     if not box or not clock_good or arrival_time or not image:
         return PulseMark.NOT_STATED
     return PulseMark.NOT_CERTAIN if in_doubt else PulseMark.CERTAIN
 
 
-def use_of(flags: int, mark: int) -> Use:
+def use_of(*, flags: int, mark: int) -> Use:
     """What a reader does with an eye whose `pulse_mark` is `mark`, in a sample with these `flags`. About the time only:
     whether the eye has a position is its two marks' to say."""
     if flags & Flag.CLOCK_TRUSTED or mark == PulseMark.CERTAIN:

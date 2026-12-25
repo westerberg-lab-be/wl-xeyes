@@ -90,7 +90,8 @@ Flag bit 1 and `error_ns` are the whole sample's. Where it is in doubt which pul
 | off | only that a pulse is in doubt | 2 if the doubt is about this eye, 1 if not | 0 |
 | off | anything else (the clock is not trusted, or `mid_ns` is an arrival), **also when a pulse is in doubt as well** | 0 | 0 |
 
-So 1 and 2 always mean that the clock is good. **A tracker without an eye box writes 0 always**, and so do OpenIris's adapter and every
+So 1 and 2 always mean that the clock is good: bit 1 would be on if no pulse were in doubt. **With one eye at 1 and the other at 2, `pulse` and
+`mid_ns` are those of the eye at 1**; `error_ns` stays the whole sample's, and is wider than that eye needs. **A tracker run without an eye box writes 0 always**, and so do OpenIris's adapter and every
 tracker from before 2026-12-25. wl-xgaze writes 0 always until it has the box (its plan's Task 18).
 
 **How it is read:**
@@ -122,7 +123,8 @@ the two tables. `pack` and `unpack` do not compare the mark with bit 1: what doe
   does one that finds the rig's clock to be another.
 - **How far to believe a time** is said by `error_ns` and flag bits 1 and 2 together, and only bit 1 is a promise:
   [time-messages.md](time-messages.md#what-a-sample-says) has every case. wl-xgaze never sets bits 1 and 2 at once, and the error is
-  unknown exactly when bit 2 is set. Times never run backward within a run.
+  unknown exactly when bit 2 is set. Times never run backward within a run. With bit 1 off, an eye may still be used if its
+  [`pulse_mark`](#the-mark-of-each-eyes-pulse) says so.
 - **`settings` changes between two pulses, for both eyes at once.** A message has one number, true of every sample in it: the first
   with a new number carries no older sample, so one lost right before a change is not sent again.
 - **NaN means not measured, or not stated.** A NaN is always written `00 00 c0 7f`.

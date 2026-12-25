@@ -10,7 +10,7 @@ it is on `main`, and nothing is ordered.
 - **Task 11 is built and reviewed (welfare item 2); the PI approved the levels as built on 2026-12-25.** The eye lamp's levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m²
   (`include/xgaze/lamp.hpp`). A console offers 2 first, and nothing asks for it by itself before Task 15. After a restart a level that is gone or not known becomes 0; why, and that a lamp
   refused, is said until a person sets a level. No real lamp is driven.
-- **Task 18a is built, not yet reviewed:** `pulse_mark`, whether each eye's pulse is certain, is in the live sample (`docs/contracts/live-sample.md`), in both languages, with three golden files. The
+- **Task 18a is built and reviewed, its review's fixes made:** `pulse_mark`, whether each eye's pulse is certain, is in the live sample (`docs/contracts/live-sample.md`), in both languages, with three golden files. The
   format is still version 1, and what the tracker sends has not changed by a byte: it writes 0, not stated, until Task 18.
 - **Next: Task 2, the control contract.** Then 3; 4 and 8; 5, 6 and 7; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.

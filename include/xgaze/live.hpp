@@ -70,10 +70,13 @@ struct EyeSample {
   PulseMark pulse_mark = PulseMark::not_stated;
 };
 
-/// What decides an eye's `pulse_mark`. One left out counts as the worse, so it never makes an eye certain.
+/// What decides an eye's `pulse_mark`. **Give each by its name** (`{.box = true, ...}`): five bools in a row are easily
+/// swapped. One left out counts as the worse, so it never makes an eye certain.
 struct PulseCauses {
-  bool box = false;          ///< an eye box says which pulse is which
-  bool clock_good = false;   ///< the rig's clock itself, NOT flag bit 1, which is off for a pulse in doubt too
+  bool box = false;          ///< the tracker was run with an eye box, silent or not
+  /// Flag bit 1 would be on if no pulse were in doubt, the limit on the error included. NOT bit 1 itself, which is off
+  /// for a pulse in doubt too.
+  bool clock_good = false;
   bool arrival_time = true;  ///< the sample's time is an arrival
   bool image = false;        ///< this eye's image is in the sample
   bool in_doubt = true;      ///< it is not certain which pulse that image belongs to

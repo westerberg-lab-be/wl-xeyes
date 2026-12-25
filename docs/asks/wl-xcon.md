@@ -81,7 +81,8 @@ about 30 lines and may be copied. What was read there first: `gaze.py`, `run.py`
    frame wide. A small thread or process of its own, blocked on its socket, is enough: ten questions a second, 32 bytes. Any process
    on that PC reads the same clock.
 3. **Read the flags as [the table](../contracts/time-messages.md#what-a-sample-says) has them.** Only bit 1 is a promise. Without it, wl-xcon decides
-   whether a trial may go on, and shows it.
+   whether a trial may go on, and shows it. **One exception, with an eye box:** where bit 1 is off only because a pulse is in doubt, each eye's
+   `pulse_mark` says whether that eye is used (part 7.4, point 1).
 4. **A new run number is another clock or another count.** Forget the samples before it, as already asked in part 1.
 5. **In the record,** keep each sample's `error_ns` and flags. An analysis leaves out the second before a trust that ends, or before a
    new run.

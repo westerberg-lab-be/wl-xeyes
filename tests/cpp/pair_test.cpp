@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "allocations.hpp"
@@ -91,6 +92,39 @@ TEST(Pair, a_late_eye_is_marked_late_after_500_us) {
   patient.offer(Eye::right, 1, kT, seen(1), kT);
   EXPECT_FALSE(patient.tick(kT + 2'999'999));
   EXPECT_TRUE(patient.tick(kT + 3'000'000));
+}
+
+TEST(Pair, each_eyes_mark_of_its_pulse_is_kept_and_a_missing_eye_states_none) {
+  using live::PulseMark;
+  const auto marked = [](float x, PulseMark mark) {
+    live::EyeSample eye = seen(x);
+    eye.pulse_mark = mark;
+    return eye;
+  };
+  for (const auto& [left, right] : {std::pair{PulseMark::certain, PulseMark::not_certain}, std::pair{PulseMark::not_certain, PulseMark::certain}}) {
+    for (const bool left_first : {true, false}) {
+      Pair pair;
+      const auto offer = [&](bool is_left, std::uint64_t pulse) {
+        return pair.offer(is_left ? Eye::left : Eye::right, pulse, kT, marked(is_left ? 1 : 2, is_left ? left : right), kT);
+      };
+      EXPECT_FALSE(offer(left_first, 10));
+      const auto both = offer(!left_first, 10);
+      ASSERT_TRUE(both);
+      EXPECT_EQ(both->left.pulse_mark, left);
+      EXPECT_EQ(both->right.pulse_mark, right);
+      // One eye alone: its image never came, or came and is late.
+      for (const std::uint64_t pulse : {11U, 12U}) {
+        if (pulse == 12) pair.arrived(left_first ? Eye::right : Eye::left, pulse);
+        EXPECT_FALSE(offer(left_first, pulse));
+        const auto one = pair.tick(kT + kWait);
+        ASSERT_TRUE(one);
+        const live::EyeSample& missing = left_first ? one->right : one->left;
+        is(missing, pulse == 12 ? Mark::late : Mark::no_image);
+        EXPECT_EQ(missing.pulse_mark, PulseMark::not_stated);
+        EXPECT_EQ((left_first ? one->left : one->right).pulse_mark, left_first ? left : right);
+      }
+    }
+  }
 }
 
 TEST(Pair, lateness_is_by_the_clock_not_by_when_it_is_asked) {

@@ -342,7 +342,8 @@ TEST(PulseMark, an_eye_without_an_image_gives_0) {
 
 TEST(PulseMark, is_stated_only_where_all_else_is_well) {
   for (int bits = 0; bits < 32; ++bits) {
-    const PulseCauses causes{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0};
+    const PulseCauses causes{.box = (bits & 1) != 0, .clock_good = (bits & 2) != 0, .arrival_time = (bits & 4) != 0,
+                             .image = (bits & 8) != 0, .in_doubt = (bits & 16) != 0};
     // A box, a good clock, no arrival and an image: then the doubt alone decides.
     const int wanted = bits == 0b01011 ? 1 : bits == 0b11011 ? 2 : 0;
     EXPECT_EQ(static_cast<int>(pulse_mark(causes)), wanted) << bits;

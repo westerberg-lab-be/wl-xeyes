@@ -481,8 +481,47 @@ def test_what_a_reader_does_with_each_value(others):
     """Bit 1 on: the sample is used. Off: 1 used, 2 used and marked, all else not. No other bit has a say."""
     flags = (others & 1) | (others >> 1) << 2  # every bit but bit 1
     for value in range(256):
-        assert live.use_of(flags | Flag.CLOCK_TRUSTED, value) is Use.USE, value
-        assert live.use_of(flags, value) is {1: Use.USE, 2: Use.USE_MARKED}.get(value, Use.DO_NOT_USE), value
+        assert live.use_of(flags=flags | Flag.CLOCK_TRUSTED, mark=value) is Use.USE, value
+        assert live.use_of(flags=flags, mark=value) is {1: Use.USE, 2: Use.USE_MARKED}.get(value, Use.DO_NOT_USE), value
+
+
+def test_a_reader_names_the_flags_and_the_mark():
+    """Two small numbers side by side: swapped, 1 and 2 would read as something else without a word."""
+    with pytest.raises(TypeError):
+        live.use_of(2, 1)
+
+
+def pulse_table(title: str) -> list[list[str]]:
+    """The rows of the table under `**title:**` in the contract's part on the mark, without its head."""
+    part = CONTRACT.read_text().split("## The mark of each eye's pulse\n")[1].split("\n## ")[0]
+    body = part.split(f"**{title}:**\n\n")[1].split("\n\n")[0]
+    return [[cell.strip() for cell in line.strip("|").split("|")] for line in body.splitlines()][2:]
+
+
+def test_the_documents_table_of_what_is_written_is_the_codes():
+    others = [dict(clock_good=False), dict(arrival_time=True), dict(clock_good=False, arrival_time=True)]
+    rows = {(bit, why.split(" (")[0]): cells for bit, why, *cells in pulse_table("What is written")}
+    assert list(rows) == [("on", ""), ("off", "only that a pulse is in doubt"), ("off", "anything else")]
+    # For each row, what each eye can get in it: (this eye in doubt, not in doubt). With bit 1 on no eye is in doubt.
+    for image, column in ((True, 0), (False, 1)):
+        sure, doubt = said(image=image), said(image=image, in_doubt=True)
+        assert rows["on", ""][column] == f"{sure:d}"
+        wanted = f"{doubt:d} if the doubt is about this eye, {sure:d} if not" if image else f"{doubt:d}"
+        assert (rows["off", "only that a pulse is in doubt"][column], doubt == sure) == (wanted, not image)
+        for other in others:
+            for in_doubt in (False, True):
+                assert rows["off", "anything else"][column] == f"{said(image=image, in_doubt=in_doubt, **other):d}"
+
+
+def test_the_documents_table_of_how_it_is_read_is_the_codes():
+    does = {"use the sample": Use.USE, "use this eye": Use.USE, "score this eye, and record it as marked": Use.USE_MARKED,
+            "go by bit 1: do not use this eye": Use.DO_NOT_USE}
+    table = {(bit, value): does[what.split(": its")[0]] for bit, value, what in pulse_table("How it is read")}
+    assert len(table) == 4
+    for bit, flags in (("on", Flag.CLOCK_TRUSTED), ("off", Flag(0))):
+        for value in range(256):
+            named = [key for key in ((bit, "any"), (bit, str(value)), (bit, "0, or any other value")) if key in table]
+            assert table[named[0]] is live.use_of(flags=flags, mark=value), (bit, value)
 
 
 def test_an_unknown_value_counts_as_0():

@@ -72,6 +72,9 @@ The middle of the exposure is its start plus half its length.
 | 0 | 0 | a number | the same, as far as is known: the rig is silent, or has not answered often enough. No promise |
 | 0 | 1 | unknown | when the image came. On the rig's clock if it has answered, or else on the tracker PC's |
 
+**With an eye box, bit 1 is also off where it is in doubt which pulse an eye's image belongs to.** Each eye's `pulse_mark` then says whether that
+eye may still be used ([the live sample](live-sample.md#the-mark-of-each-eyes-pulse)). No tracker states it yet: it is 0.
+
 `sent_ns` is on the same clock as `mid_ns`, and never before it.
 
 **Times only go forward within a run, and never repeat:** each is at least 1 ns after the one before (joining refuses a time that repeats,
