@@ -301,9 +301,15 @@ two events has its run's first image's `lab_ns` and its count's `run`.
 
 ## Version 2, Part 2: reviewed (2026-12-25, at 96abb7c)
 
-**You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Three things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); how the range of µm per pixel follows from the one-time test (§16); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
+**You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Two things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
 
-**One new question (not yet sent):** the reader's one call decodes the small copy through a small program of ours, `xgaze-frames`. May your machines have it? If not, we find another way, and no format changes.
+**After an independent review (2026-12-25; not yet sent)** some things changed that you read. The list is [§27](../superpowers/specs/2026-12-23-files-v2-design.md#27-what-the-independent-review-changed-2026-12-25). What concerns you:
+- **May the comparison of the two barcodes (§4.6) and the learned delay (§5) be put off?** The planned cameras do not read the line, and the eye box proves each image's pulse. `eyes_compared` and its reader stay; `by` is then `box`, and without a box the state is `not known`.
+- A listed file that is absent refuses only itself. The reader says "handed over; ask the lab storage's record", and takes that record as an argument. **In which form would you give it?** A path with what became of it and when would do.
+- `VIDEO_DONE` without `DONE` means "wait", not "refuse".
+- New in `video.json`: the fates `damaged` and `lost`. At `minimal` the table of the 4th file is sent alone.
+- The one call decodes with dav1d's own program, so your machines need `dav1d`, and nothing of ours.
+- The test's range of µm per pixel no longer reaches past what was tested.
 
 What was asked:
 
