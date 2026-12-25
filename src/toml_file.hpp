@@ -1,24 +1,9 @@
 #pragma once
 
-#include <toml++/toml.hpp>
-
-#include <sstream>
-#include <string>
-
 #include "xgaze/camera.hpp"
+#include "xcore/toml_file.hpp"
 
+/// Moved to `xcore/include/xcore/toml_file.hpp` (`docs/xcore.md`). Its names are found here as before.
 namespace xgaze {
-
-/// The file's values. Throws `CameraError`, naming the file and the line.
-inline toml::table parsed_toml(const std::string& path) {
-  try {
-    return toml::parse_file(path);
-  } catch (const toml::parse_error& e) {
-    std::ostringstream why;
-    why << path << ": " << e.description();
-    if (e.source().begin) why << ", line " << e.source().begin.line;
-    throw CameraError(why.str());
-  }
-}
-
+using namespace xcore;
 }  // namespace xgaze

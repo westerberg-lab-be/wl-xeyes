@@ -40,7 +40,7 @@ A request is one msgpack map, and so is its answer:
 
 | `do` | Values | Gives | Refused, beside wrong values |
 |---|---|---|---|
-| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `first_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below) | |
+| `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `first_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below); and `back_ends`, only in a program with camera back ends from outside built in: the `name` and `commit` of each ([more](../xcore.md#camera-back-ends-from-elsewhere)) | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
 | `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
 | `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |

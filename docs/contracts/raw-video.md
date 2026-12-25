@@ -3,7 +3,7 @@
 One image and what is known about it, the same on disk and pushed through a socket. wl-xgaze writes it
 and reads it; this file governs.
 
-- Written by `pack` and read by `unpack_image_header` in C++ (`include/xgaze/camera.hpp`), by
+- Written by `pack` and read by `unpack_image_header` in C++ (`xcore/include/xcore/camera.hpp`), by
   `wl_xgaze/rawvideo.py` in Python. Both accept and refuse the same bytes.
 - Examples: `tests/golden/raw-v2/` holds three images in each of `mono8`, `mono10p` and `mono16` (12 bits), and the same
   by name in a `.json` beside each, which also says how each pixel was made (`tools/make_golden_raw_v2.py`). Version 1 is `tests/golden/raw-v1/`.
@@ -54,7 +54,7 @@ taking a difference, which could also overflow. A file whose records have neithe
 says nothing of when its images came, and is played all at once.
 
 **An image that came incomplete is never a record.** A camera back end says so in place of the image (`Broken` in
-`include/xgaze/camera.hpp`), with no pixels, and nothing of it is written or pushed. In a file it is a pulse left out, as a
+`xcore/include/xcore/camera.hpp`), with no pixels, and nothing of it is written or pushed. In a file it is a pulse left out, as a
 lost one is.
 
 A frame number left out is an image that was lost; `triggers` tells a trigger the camera took

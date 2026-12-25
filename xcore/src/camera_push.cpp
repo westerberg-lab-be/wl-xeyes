@@ -12,10 +12,10 @@
 #include <limits>
 #include <utility>
 
-#include "bytes.hpp"
-#include "xgaze/camera.hpp"
+#include "xcore/bytes.hpp"
+#include "xcore/camera.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 bool prepare(int fd) noexcept {
@@ -125,4 +125,4 @@ void PushCamera::do_stop() noexcept {
   listener_.reset();
 }
 
-}  // namespace xgaze
+}  // namespace xcore
