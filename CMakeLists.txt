@@ -89,7 +89,7 @@ target_compile_options(xgaze_find PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 add_executable(xgaze_track src/xgaze_track.cpp)
 set_target_properties(xgaze_track PROPERTIES OUTPUT_NAME xgaze-track)
-target_link_libraries(xgaze_track PRIVATE xgaze)
+target_link_libraries(xgaze_track PRIVATE xgaze xcore::backends)
 target_compile_options(xgaze_track PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 # Starts xgaze-track and watches it. Links only what it uses, and nothing of the path.
