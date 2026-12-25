@@ -25,11 +25,11 @@ promised: `docs/xcore.md`), and `xgaze-track --left NAME:SERIAL` takes its camer
 a dummy only (`tests/backends/`, `tests/test_backends.py`; the tests that build it are `long`). **No release may have one:** `xcore/cmake/no_back_ends.cmake` checks.
 **Next:** the first real back end, outside this repository.
 
-## The shared layer (2026-12-24, branch `xcore-1`, not merged)
+## The shared layer (2026-12-24, branch `xcore-1`)
 
 **What wl-xspectator needs too is in `xcore/`**, a CMake project and a namespace of its own: cameras, clocks, the drive's room, the restarter, the console's
 link (`docs/xcore.md`). Moved, not changed: `tools/xcore_moved.py` shows it. The old paths lead there. A change to it is made and reviewed here.
-**The PI ruled on 2026-12-19 that the cut waits for XY-076** (`docs/decisions.md`), which is still open: merge it after that, or on the PI's word.
+The PI, 2026-12-24: "Merge now", before XY-076, which stays open with welfare item 1's review.
 
 ## Where the build is (2026-12-23)
 
