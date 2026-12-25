@@ -19,7 +19,7 @@ removes anything, as the reader and `xgaze-retrack` do (XY-120): `docs/superpowe
 **The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Tasks 9, 11 and 16c wait for nothing.** Task 2's tool, `tools/measure_after.py`, decides which PC is bought:
 **it has not run on one yet.** Its one record (`docs/measurements/dev-mac-container/`) is a trial on 3 cores of a loaded laptop. SVT-AV1 4.3.0 keeps sizes and time stamps, and takes at most 240 images a second as the stated rate.
 Task 16c decides how the 30 s are held. Comparing the two barcodes is put off (XY-151). Tasks 17 and 18 touch welfare item 1. wl-xsavefile agrees to all of it (2026-12-25). Full-quality sessions keep every 4th image: `original`, or a hold set in time.
-Open: who clears the session's folder at the rig (wl-xcon), the shape of wl-xsavefile's removal record, and §25's gap at `small`.
+No program clears the session's folder at the rig: a person does, by wl-xsavefile's list. Open: the shape of wl-xsavefile's removal record.
 **Open elsewhere:** wl-xsavefile's own reader needs the PI's yes on how two eyes are lined up. No real session with the planned cameras before version 2.
 
 ## Images that came incomplete (2026-12-24, branch `broken-images`)

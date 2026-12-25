@@ -640,7 +640,9 @@ So the first test to write is one that gives a version 2 recording to all three 
 
 **Files.** 4th images: `video/left-fourth-0001.ximg` and its `.json`, a minute each, a new file where a count starts over, as version 1's files. Originals: `video/left-0001.ximg`, as in version 1, **without the 4th images**. So no image is held twice. Version 1's file for one image every 100 ms (`left-every-0001.ximg`, `condensed_every_ms`) goes away: the 4th images hold more than it did.
 
-**One call for a reader**, in `wl_xgaze/files.py`: `images(eye, fourth=True)` hands out every 4th image in the order of the rows, wherever it lies: the 4th files, their packed form, or the small copy. With each comes its row and `exact`, true for the camera's own pixels and false for a decoded lossy frame. `exact=True` as an argument refuses the lossy ones. `images(eye)` hands out all that is kept, originals and 4th images woven together by `restarts` and `pulse`. Nobody else needs to know which file holds what. wl-xsavefile accepts AV1 on the condition that this one call decodes it. The call starts dav1d's own program, `dav1d -i FILE.ivf --muxer yuv -o -`, which writes the frames to a pipe, and takes the rows from the table. (Read in dav1d 1.5.5's source, `tools/output/yuv.c` and `tools/dav1d_cli_parse.c`, 2026-12-25; not tried.) So a reader's machine needs that program, and none of ours.
+**A kept stretch stays gapless.** The 4th images in it are in the 4th file only. So before a 4th file is replaced, `xgaze-copy` copies those images out unchanged, into `left-kept-0001.ximg` and its `.json`, with the number of the 4th file (kind `kept`). An image is copied if the recording's rule (§21), worked out again from `live.bin` and `live.json`, keeps its row, **or** if an original up to 3 pulses from it is in a file. Either is enough, so a doubt keeps it. Each image is read back and compared with its sum in the 4th file. If a file has none in a kept stretch, that is written in the small copy's description (`kept`: 0). A `kept` file is an original to everybody after: packed, sent, and deleted by the lab's storage when the originals are.
+
+**One call for a reader**, in `wl_xgaze/files.py`: `images(eye, fourth=True)` hands out every 4th image in the order of the rows, wherever it lies. **It looks for each in this order and takes the first: the 4th file, raw or packed; the `kept` file; the whole images; the small copy.** So an exact one is always taken before a lossy one, and none comes twice. It finds the files by `video.json`, or by their names before there is one, and an image in them by its `restarts` and `pulse`. With each comes its row and `exact`, true for the camera's own pixels and false for a decoded lossy frame. `exact=True` as an argument refuses the lossy ones. `images(eye)` hands out all that is kept, originals and 4th images woven together by `restarts` and `pulse`. Nobody else needs to know which file holds what. wl-xsavefile accepts AV1 on the condition that this one call decodes it. The call starts dav1d's own program, `dav1d -i FILE.ivf --muxer yuv -o -`, which writes the frames to a pipe, and takes the rows from the table. (Read in dav1d 1.5.5's source, `tools/output/yuv.c` and `tools/dav1d_cli_parse.c`, 2026-12-25; not tried.) So a reader's machine needs that program, and none of ours.
 
 | | |
 |---|---|
@@ -689,6 +691,7 @@ So the first test to write is one that gives a version 2 recording to all three 
 | `width`, `height`, `padded_width`, `padded_height`, `shrink` | numbers | Before and after padding; `shrink` 1 or 2 |
 | `bits_in`, `bits` | numbers | The camera's, and the video's: 8 |
 | `encoder` | `{name, version, settings}` | `settings` as the encoder was given them, in the order of their names |
+| `kept` | number | How many of the 4th file's images were copied out unchanged (§14). Null: not looked at |
 | `checked` | `{passed, why, images, um_per_px, limits, largest, median}` | §16's result. `limits`, `largest` and `median` have `pupil_percent`, `fine_x_um`, `fine_y_um`, `coarse_x_um`, `coarse_y_um`; for `tiny` only `gray`. Null: not worked out |
 
 | | |
@@ -817,7 +820,7 @@ A file, a part or a field that is missing, damaged, unknown or about something e
 | Step | If stopped here |
 |---|---|
 | 1. `recordings.json`, then `DONE` | No `DONE`: the next run does it again |
-| 2. For each 4th file: its CRC-32 against its description, then whole images, small copy, very small video, check, description | The unfinished one is made again |
+| 2. For each 4th file: its CRC-32 against its description, then whole images, small copy, very small video, check; the images of kept stretches, where the file is to be replaced; description | The unfinished one is made again |
 | 3. Pack originals, whole images, and the 4th files that stay | As version 1 |
 | 4. Send each file to `video/<session>/xgaze/`, read it back, compare its sum | A `.part` there is no file, and is sent again |
 | 5. `video.json`, which says what became of each video file | No marker, so nothing was promised |
@@ -836,7 +839,7 @@ A file, a part or a field that is missing, damaged, unknown or about something e
 | `fourth` | text | What became of its 4th images: `kept` (every file `sent`, or `damaged` or `lost`), `replaced` (at least one), or `none` (there were none) |
 | `settled_lab_ns` | number | When that was settled. After it, no 4th image can be brought back |
 | `files` | list | **Every video file the recorder wrote**, and every one made from them |
-| in each: `file`, `eye`, `kind` | text | `kind`: `original`, `fourth`, `whole`, `small`, `tiny` |
+| in each: `file`, `eye`, `kind` | text | `kind`: `original`, `fourth`, `kept`, `whole`, `small`, `tiny` |
 | `restarts`, `first`, `last` | numbers | The pulses of its first and last image, **both included** |
 | `images`, `bytes`, `blake3` | numbers, text | As recorded, before packing |
 | `fate` | text | `sent`, `replaced`, `damaged` or `lost` |
@@ -855,7 +858,7 @@ Without the last two, one bad file would keep `VIDEO_DONE` away for good, and wi
 
 | | At the promise, before `video.json` is written | At the deed, before the file is deleted |
 |---|---|---|
-| What is asked | Its copy passed §16 (at `minimal`: its very small video). `copy_test.json` covers it: the `small` part, **at `minimal` the `tiny` part**. The setting was given and understood, **and is not `original`**. The recording is not `full`. There is no hold | **Physical facts only.** `VIDEO_DONE` is on the lab's storage and was read back; `video.json` has the sum the marker lists, and calls this file `replaced`. The copy and the whole images are there, with their sizes and sums. The file is still the one that was promised, by its size and BLAKE3. There is no hold |
+| What is asked | Its copy passed §16 (at `minimal`: its very small video). `copy_test.json` covers it: the `small` part, **at `minimal` the `tiny` part**. The setting was given and understood, **and is not `original`**. The recording is not `full`. There is no hold. **Every image of it that lies in a kept stretch is in its `kept` file, compared with its sum** (at `minimal` there are no kept stretches) | **Physical facts only.** `VIDEO_DONE` is on the lab's storage and was read back; `video.json` has the sum the marker lists, and calls this file `replaced`. The copy, the whole images and the `kept` file, if there is one, are there, with their sizes and sums. The file is still the one that was promised, by its size and BLAKE3. There is no hold |
 | If not | `sent`: it goes to the lab's storage | It stays on the rig, and that is said |
 
 The second look does not ask `copy_test.json` again. Whoever changed it meanwhile would otherwise leave files that were neither sent nor deleted. **Whatever is missing or cannot be read means no.** `video.json` is the record of the deletion that the storage design asks for.
@@ -874,7 +877,7 @@ The second look does not ask `copy_test.json` again. Whoever changed it meanwhil
 
 As before, nobody else removes anything at the rig: wl-xsavefile's software does not (its answer, 2026-12-25).
 
-**The session's folder stays at the rig until `VIDEO_DONE`.** Who clears it after that is not settled; wl-xcon is being asked. The check needs `live.bin`, and so does a table. If the folder is not there, no copy passes and nothing is deleted.
+**The session's folder stays at the rig until `VIDEO_DONE`.** **No program clears it. A person does,** by wl-xsavefile's list, which waits for `VIDEO_DONE` (settled with wl-xcon and wl-xsavefile, 2026-12-25). The check needs `live.bin`, and so does a table. If the folder is not there, no copy passes and nothing is deleted.
 
 **No real session is recorded between the plan's Tasks 13b and 26a.** In that time `DONE` is written, but no program can finish the video. There is no camera yet either.
 
@@ -922,7 +925,7 @@ wl-xcon sends two fields with `open`, from its own record of the session:
 | `eye_video` | During the session | After it, once the one-time test has passed |
 |---|---|---|
 | `original` | 4th images and originals | Small copy and very small video. **Originals and every 4th image are sent, unchanged** (§17) |
-| `small` | The same | Small copy and very small video. Originals are sent; 4th files are replaced. How long the lab keeps the originals is wl-xsavefile's to decide |
+| `small` | The same | Small copy and very small video. Originals are sent, **gapless, with the 4th images of their stretches** (§14); 4th files are replaced. How long the lab keeps the originals is wl-xsavefile's to decide |
 | `minimal` | 4th images only, once the test's `tiny` part has passed | Very small video, whole images. No small copy, no originals |
 | Missing, or anything else | As `original` | As `original`, and the rig deletes only what is on the lab's storage |
 
@@ -938,7 +941,7 @@ wl-xcon sends two fields with `open`, from its own record of the session:
 | 1 | Is `came` 0? | It never came whole (§22) |
 | 2 | Does a `video_lost` line of its `kind` cover its pulse, or a `video_stopped` line? | Lost |
 | 3 | Is there no `VIDEO_DONE` yet? | Still to come |
-| 4 | Is it a 4th image in a file that is `replaced`, **and does that file's table have its row**? | Not kept by choice. At `small` its lossy frame is in the copy. At `original` no file is ever `replaced` |
+| 4 | Is it a 4th image in a file that is `replaced`, **and does that file's table have its row**? | Not kept by choice. At `small` its lossy frame is in the copy. At `original` no file is ever `replaced`. **If the rule keeps its row and the `kept` file is absent now: handed over, as in question 5** |
 | 5 | Would it be in a file that is `sent`, by its `kind` and pulses, and is that file absent now? | Handed over; ask the lab storage's record (§17) |
 | 6 | **Is it no 4th image**, and outside every stretch that the recording's rule keeps (§21)? | Not kept by choice |
 | 7 | Anything else | Lost |
@@ -1100,7 +1103,7 @@ An 8 TB drive for each eye, instead of 4 (the storage design's section 11). **Bo
 How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in each 60 of the rest, 23.6 % in all. The 4th images are a quarter of what remains. The storage design had 7.3 TB for the day, by a slightly different sum. It takes ours, 7.06. The start's 2 minutes and the end's 30 s add under 0.1 TB. The drive's file system takes some too, not counted here.
 
 - **Hours left on the console.** `condensed` in `hours_left` is reckoned by this rule: the losses' share as assumed, later as seen in the session, plus a quarter of the rest. At `minimal`, a quarter of everything.
-- **Two long days in a row are a limit on scheduling until the one-time test has passed.** After one 8-hour day about 0.9 TB an eye is free: one more hour. So the first day must be off the drive before the second begins. Before the one-time test has passed that means sending everything, 14.1 TB for both eyes before packing: 13 hours at the 0.3 GB a second that the 2026-12-12 design asks of the lab's storage. After it, 7.8 TB of originals, 7.2 hours, besides making the copies. **A session at `original` sends everything also after the test:** about 0.8 TB an hour more for both eyes, before packing. **At that rate the first weeks cannot have two 8-hour days in a row unless packing helps**, and how much it helps on real images is unknown.
+- **Two long days in a row are a limit on scheduling until the one-time test has passed.** After one 8-hour day about 0.9 TB an eye is free: one more hour. So the first day must be off the drive before the second begins. Before the one-time test has passed that means sending everything, 14.1 TB for both eyes before packing: 13 hours at the 0.3 GB a second that the 2026-12-12 design asks of the lab's storage. After it, 7.8 TB of originals, gapless (0.98 TB an hour for both eyes; about 1.05 in the storage design, with the start and the end), 7.2 hours, besides making the copies. **A session at `original` sends everything also after the test:** about 0.8 TB an hour beyond the gapless originals, for both eyes, before packing. The 4th files as a whole are 1.03. **At that rate the first weeks cannot have two 8-hour days in a row unless packing helps**, and how much it helps on real images is unknown.
 - `check` with `what: storage` and `hours` already answers "does it fit" before a session. The console asks it when a session is opened. **It must name this limit where it shows the hours left**: `hours_left` counts only room that is free now, and beside it stand the hours that would be left once the files in `waiting_for_nas` are gone (`hours_left.once_sent`), with the sentence: "Yesterday's video is still on this drive: about X hours fit now, Y once it is sent."
 - **As the video drive fills,** the recorder gives up "full", then originals, then the 4th images. **As the measurements' drive fills**, patches go first, then the outline, never rows: about 11 GB an hour. Each drive is judged by its own room. If both are one, the order is all of these in a row. Version 1 judged patches by the video's drive, which would be wrong now.
 
@@ -1152,11 +1155,9 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 
 **Open on its side: its reader for version 2 still needs the owner's yes on how two eyes are lined up.** Until then it cannot read a real version 2 session. That holds up nothing that is built here, only the first real session.
 
-**One gap at `small`, found while writing §17 (not decided).** The 4th images that lie near a blink or a loss are in the 4th files only (§14). So once those are replaced, one image in four of each kept stretch is lossy, and the originals that remain are 17.7 % of all images, not the 23.6 % that §23's 7.8 TB counts. If the stretches are to stay whole, `xgaze-copy` can copy those images out unchanged before it replaces a file, as it does the whole images: about 0.24 TB an hour for both eyes.
-
 **For the lab's owner:** nothing that stops the work. Full-quality sessions are answered (§17). A share of images that may miss §16's limits, and whether GPL software or a video card is wanted if SVT-AV1 is too slow, are questions only once there are measurements.
 
-**For wl-xcon:** who clears the session's folder at the rig, and when: not before `VIDEO_DONE`. `open` with `eye_video` and `eye_video_from`, and the warning shown where the session is opened.
+**For wl-xcon:** `open` with `eye_video` and `eye_video_from`, and the warning shown where the session is opened.
 
 **To be measured first,** in this order: how long the tracker PC takes to make, check and send a day (§15); the size at which the small copy holds §16's limits; blinks and losses in real sessions (§23); whether 27 GB of memory slows the path to the sample, and how long a restart takes with it (§21); the drives' speed when half full.
 
@@ -1209,3 +1210,4 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | The barcode rule and the learned delay have nothing to feed them | Put off; the event and its reader stay | §4.6, §5 |
 | A program of ours to decode, 5 % past the tested range, a recording while the last one closes | All three dropped | §14, §16, §21 |
 | Whether full-quality sessions keep their 4th images was open | They do: `original`, or a hold set in time (the owner and wl-xsavefile's answers, 2026-12-25) | §17, §20 |
+| Found while taking in the answers: at `small`, one image in four of a kept stretch would have become lossy | It is copied out unchanged first, and `may_delete` asks for it | §14, §17, §20 |
