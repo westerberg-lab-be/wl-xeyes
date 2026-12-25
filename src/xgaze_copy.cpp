@@ -27,6 +27,10 @@ constexpr const char* kUsage =
     "taken while it was recorded. Only then is the original removed. It may be stopped or killed at any time, and run again:\n"
     "docs/contracts/xeyes-files.md. While a session is being recorded on the same drive it does nothing.\n"
     "\n"
+    "If one file of the session is of another version of the files, or damaged, or a recording's folder cannot be looked at,\n"
+    "nothing of the session is copied or removed, and it says which and what to do. Give --session, or live.json is not\n"
+    "among what is looked at.\n"
+    "\n"
     "It ends with 0 if everything is on the lab's storage, checked (and, with --session, DONE is there); with 1 if anything\n"
     "stayed, or DONE could not be written yet, and it says why.\n";
 

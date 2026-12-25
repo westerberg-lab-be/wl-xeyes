@@ -120,6 +120,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P48. Video kept only where the tracker saw trouble cannot show the trouble it missed.** A P4 found in the wrong place, believed and smooth,
   leaves no image behind in condensed video, so nobody can look. *We:* condensed also keeps images that the clock and the pulse count alone
   choose, the same for both eyes: one each 100 ms and 2 s of every minute, and the events say which are which.
+- **P59. A program that deletes took "I could not look" for "nothing is there".** `xgaze-copy` first looked for another version of the files only where a
+  folder opened: a link, a folder without the right to read it, a mistyped `--session` and the lab's own half copy were all passed over, and the other
+  recordings went by this version's rules. *We:* only "it is not there" lets it go on. Whatever else keeps it from looking stops the whole session before the first
+  byte, and it looks again just before something rests on what it read. **Another version and a damaged file have different ways out** (the newer program; a
+  folder set aside), so each refusal says its own.
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the

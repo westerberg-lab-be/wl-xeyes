@@ -13,7 +13,7 @@ so it still names the programs and modules by their old names. The dated design,
 ## Version 2 of the files (2026-12-25, branch `files-v2`)
 
 **Designed, reviewed and planned; Tasks 1 and 2 are built** (branch `files-v2-first`): `xgaze-copy` refuses a session of another version whole, before it writes or
-removes anything, as the reader and `xgaze-retrack` do (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
+removes anything, as the reader and `xgaze-retrack` do (XY-120), and whatever it cannot look at stops it too (pitfall P59): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
 2026-12-23 and reviewed Part 2 on 2026-12-25; §26 lists what that changed. It holds every 4th image, small lossy copies made after the session, measurements first under
 `DONE` and video later under `VIDEO_DONE`, 30 s held in memory, the pupil's outline, the setting `eye_video`, and the eye box's record of every pulse.
 **The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Tasks 9, 11 and 16c wait for nothing.** Task 2's tool, `tools/measure_after.py`, decides which PC is bought:

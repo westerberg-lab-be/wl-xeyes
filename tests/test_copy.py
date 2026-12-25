@@ -596,7 +596,7 @@ def test_another_recordings_place_is_not_taken(bench):
     """On the lab's storage another recording, or anything at all, has the place: that recording stays, the other one goes."""
     before = bench.here()
     (bench.to / "2").mkdir(parents=True)
-    other = {"recording": "another", "copied": {"whole": True}}
+    other = {"format": "xeyes-storage", "version": 1, "recording": "another", "copied": {"whole": True}}
     (bench.to / "2" / "storage.json").write_text(json.dumps(other))
     run = bench.copy()
     assert run.returncode == 1 and "another recording has this place" in run.stdout
@@ -917,13 +917,131 @@ def test_one_recording_of_another_version_stops_the_session(over, file):
         left_alone(over, f"second/{found('both', file)}", from_=over.pc / "second")
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", "{}", '{"format": "xeyes-files", "version": "1"}', '{"format": "xeyes-storage", "version": null}'])
+@pytest.mark.parametrize("text", ["", "{", "[]", "{}", '{"format": "xeyes-files", "version": 1.5}', '{"format": "xeyes-storage", "version": true}', '{"format": "xeyes-files", "version": "1"}', '{"format": "xeyes-storage", "version": null}'])
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])
 def test_a_file_that_does_not_say_its_version_stops_the_session(over, file, text):
     """Damaged, or without a version: nobody knows by which rules it may go."""
     folder = {"live.json": session_of(over), "storage.json": over.pc}[file]
     (folder / "2" / file).write_text(text)
-    left_alone(over, f"2/{file} ", "--session", session_of(over))
+    left_alone(over, f"2/{file} is damaged", "--session", session_of(over))  # no newer program would know it either
+
+
+def test_the_tenth_recording_is_looked_at_too(over):
+    shutil.copytree(session_of(over) / "2", session_of(over) / "10")
+    sessions.of_another_version(session_of(over) / "10" / "live.json", "both")
+    left_alone(over, f"10/{found('both', 'live.json')}", "--session", session_of(over))
+
+
+@contextmanager
+def no_way_in(folder: Path, how: str):
+    """The folder as a link to where it went, or with no right to read it."""
+    if how == "a link":
+        folder.rename(folder.parent / "moved")
+        folder.symlink_to("moved")
+        yield
+    else:
+        folder.chmod(0)
+        try:
+            yield
+        finally:
+            folder.chmod(0o755)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read everything")
+@pytest.mark.parametrize("how", ["a link", "mode 000"])
+@pytest.mark.parametrize("where", ["session", "beside"])
+def test_a_folder_that_cannot_be_looked_at_stops_the_session(over, how, where):
+    """It may hold another version, as here, and nobody would know."""
+    was, folder = over.here(), {"session": session_of(over), "beside": over.pc}[where] / "2"
+    sessions.of_another_version(folder / {"session": "live.json", "beside": "storage.json"}[where], "both")
+    with no_way_in(folder, how):
+        run = over.copy(*(("--session", session_of(over)) if where == "session" else ()), from_=over.pc / "1", to=over.to / "1")
+    assert run.returncode == 1 and f"{folder.resolve().parent / '2'} cannot be looked at" in run.stderr.replace("/moved", "/2"), run.stdout + run.stderr
+    assert "nothing was copied and nothing removed" in run.stderr and not over.to.exists() and not list(over.at.rglob("DONE"))
+    assert {name.replace("moved/", "2/"): data for name, data in over.here().items() if "moved" not in name or how == "a link"} == was
+
+
+def test_a_session_folder_that_is_not_one_stops_the_copy(over):
+    """Mistyped, or the folder above it: before, all the video went, and only then was it said."""
+    left_alone(over, "cannot be opened", "--session", session_of(over).parent / "xeye")
+    left_alone(over, "no recording in it, so it is not the session's folder", "--session", session_of(over).parent)
+
+
+def test_without_session_it_says_what_nobody_looked_at(bench):
+    said = "without --session nobody looked at the session's own files"
+    assert said in bench.copy("--keep").stdout
+    assert said not in bench.copy("--keep", "--session", session_of(bench)).stdout
+
+
+def test_what_it_says_to_do_about_a_damaged_storage_json_works(over):
+    """Set aside, the other recording goes, nothing of this one is touched, and there is no `DONE`."""
+    (over.pc / "2" / "storage.json").write_text('{"format": "xeyes-sto')
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 1 and "2/storage.json is damaged" in run.stderr and "newer" not in run.stderr
+    for part in (f"Nothing is lost while {(over.pc / '2').resolve()} stays", "2-damaged", "DONE is then not written"):
+        assert part in run.stderr, run.stderr
+    was = recorded(over.pc / "2")
+    (over.pc / "2").rename(over.pc / "2-damaged")
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 1 and "DONE is not written: recording 2 " in run.stdout and not list(over.at.rglob("DONE")), run.stdout + run.stderr
+    assert recorded(over.pc / "2-damaged") == was and set(name.split("/")[0] for name in over.here()) == {"2-damaged"}
+
+
+def test_what_it_says_to_do_about_a_damaged_live_json_works(over):
+    before = over.here()
+    (session_of(over) / "2" / "live.json").write_text("{")
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 1 and "2/live.json is damaged" in run.stderr and "Without --session the video can be sent all the same" in run.stderr
+    run = over.copy()
+    assert run.returncode == 0 and not list(over.at.rglob("DONE")), run.stdout + run.stderr
+    all_there(over, before)
+
+
+def test_another_version_is_for_the_newer_program(over):
+    sessions.of_another_version(over.pc / "2" / "storage.json", "both")
+    said = over.copy().stderr
+    assert "with the newer xgaze-copy" in said and "damaged" not in said
+
+
+@pytest.mark.parametrize("text, says", [(None, "2/storage.json is xgaze-storage version 2"), ("{", "2/storage.json is damaged")])
+def test_a_copy_of_another_version_on_the_labs_storage_stops_it(over, text, says):
+    """Half copied by a newer program, say: it is not written over, and nothing goes by this version's rules."""
+    assert over.copy("--keep").returncode == 0
+    if text is None:
+        sessions.of_another_version(over.to / "2" / "storage.json", "both")
+    else:
+        (over.to / "2" / "storage.json").write_text(text)
+    left_alone(over, f"on the lab's storage, {says}", "--session", session_of(over))
+
+
+@pytest.mark.parametrize("change, says", [({"version": 2}, "xeyes-video version 2"), ({"format": "xgaze-video"}, "xgaze-video version 1")])
+def test_a_video_description_of_another_version_stops_it(over, change, says):
+    path = sorted((over.pc / "2" / "video").glob("*.json"))[0]
+    path.write_text(json.dumps(json.loads(path.read_text()) | change))
+    left_alone(over, f"2/video/{path.name} is {says}", "--session", session_of(over))
+
+
+@pytest.mark.parametrize("place", ["storage", "video", "lab", "live"])
+def test_one_that_changes_after_the_first_look_stops_it(over, place):
+    """The second recording's file is another version's by the time the first is done. Nothing more goes, and there is no `DONE`."""
+    if place == "lab":
+        assert over.copy("--keep").returncode == 0
+    was = recorded(over.pc / "2")
+    path = {"storage": over.pc / "2" / "storage.json", "lab": over.to / "2" / "storage.json", "live": session_of(over) / "2" / "live.json",
+            "video": sorted((over.pc / "2" / "video").glob("*.json"))[0]}[place]
+    changed = json.dumps(json.loads(path.read_text()) | {"version": 2})
+    with subprocess.Popen([program("xgaze-copy"), "--from", over.pc, "--to", over.to, "--session", session_of(over)], stdout=subprocess.PIPE, text=True) as run:
+        out = [run.stdout.readline()]
+        while "removed here" not in out[-1] and out[-1]:
+            out.append(run.stdout.readline())
+        run.send_signal(signal.SIGSTOP)
+        assert (over.pc / "2" / "patches.bin").exists(), "too late to test it"
+        path.write_text(changed)
+        run.send_signal(signal.SIGCONT)
+        said = "".join(out) + run.stdout.read()
+    assert run.returncode == 1 and "STOPPED: " in said and "version 2, and this program knows" in said and not list(over.at.rglob("DONE")), said
+    if place != "live":
+        assert recorded(over.pc / "2") == was
 
 
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])

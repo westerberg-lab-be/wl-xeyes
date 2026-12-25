@@ -508,6 +508,17 @@ def test_retrack_refuses_another_version(tmp_path, file, how):
     assert improved.numbers(storage) == [1]
 
 
+@pytest.mark.parametrize("version", [1.5, True, "1", None])
+@pytest.mark.parametrize("file", ["live.json", "storage.json"])
+def test_retrack_refuses_a_version_that_is_no_whole_number(tmp_path, file, version):
+    """1.5 and true were taken for 1."""
+    session, storage = shutil.copytree(GOLDEN / "1000" / "xeyes" / "1", tmp_path / "session"), shutil.copytree(GOLDEN / "storage" / "1000" / "1", tmp_path / "storage")
+    path = {"live.json": session, "storage.json": storage}[file] / file
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"version": version}))
+    assert f"{file}: not xeyes-" in again(tmp_path, session=session, storage=storage, says=1).stderr
+    assert not (storage / "improved").exists()
+
+
 def test_a_recording_that_is_being_made_or_copied_is_left_alone(copied):
     storage = copied / "storage" / "one" / "1"
     for how, said in ((fcntl.LOCK_SH, "being made"), (fcntl.LOCK_EX, "xgaze-copy")):
