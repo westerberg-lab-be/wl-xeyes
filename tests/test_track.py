@@ -7,6 +7,7 @@ import signal
 import socket
 import subprocess
 
+import live_before
 import numpy as np
 import pytest
 from pictures import ROOT, camera, program
@@ -47,7 +48,10 @@ class Listener:
     def messages(self, wait_s: float = 0.0) -> list[live.Message]:
         got = []
         while select.select([self.end], [], [], wait_s)[0]:
-            got.append(live.unpack(self.end.recv(65535)))
+            data = self.end.recv(65535)
+            # No eye box: every byte is what the tracker wrote before `pulse_mark`, a 0 for each eye's.
+            assert live_before.pack(live_before.unpack(data)) == data
+            got.append(live.unpack(data))
             wait_s = 0.0
         return got
 

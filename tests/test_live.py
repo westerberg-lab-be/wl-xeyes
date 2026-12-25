@@ -6,6 +6,7 @@ unpacks and re-packs whatever it is given: build it first (README)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -14,19 +15,26 @@ import re
 import struct
 import subprocess
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
+from itertools import product
 from pathlib import Path
 
+import live_before
 import pytest
 
 from wl_xgaze import live
-from wl_xgaze.live import Barcode, Flag, FormatError, Mark, SaidBy, Tracker
+from wl_xgaze.live import Barcode, Flag, FormatError, Mark, PulseMark, SaidBy, Tracker, Use
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "live-sample.md"
 GOLDEN = ROOT / "tests" / "golden" / "live-v1"
-NAMES = ["blink_both", "clock_unknown", "five_good", "from_openiris", "gap_saturated", "one_eye_no_image",
-         "one_good", "optical_setup_stated", "p4_lost_left"]
+#: From before `pulse_mark`: frozen, and `BEFORE_SHA256` is of their names and their bytes.
+BEFORE = ["blink_both", "clock_unknown", "five_good", "from_openiris", "gap_saturated", "one_eye_no_image",
+          "one_good", "optical_setup_stated", "p4_lost_left"]
+BEFORE_SHA256 = "f640a6ac2fc961727e83aeb77750981ade6998ece37ebc5d96faf6ddf9293f94"
+#: With it: what each eye says, left and right.
+MARKED = {"pulse_certain_both": (1, 1), "pulse_in_doubt_beside_no_image": (2, 0), "pulse_in_doubt_left": (2, 1)}
+NAMES = sorted([*BEFORE, *MARKED])
 CODES = {"u8": "B", "u16": "H", "u32": "I", "u64": "Q", "i64": "q", "f32": "f"}
 SIZES = {"Header": 48, "Sample": 136, "Eye": 56}
 NAN = math.nan
@@ -65,7 +73,7 @@ def fields() -> list[tuple[str, list[int], str]]:
 
 
 def width(kind: str) -> int:
-    return 4 if kind == "4 bytes" else struct.calcsize("<" + CODES[kind])
+    return int(kind.split()[0]) if kind.endswith(" bytes") else struct.calcsize("<" + CODES[kind])
 
 
 def value(message: live.Message, name: str):
@@ -172,15 +180,18 @@ def test_the_tables_alone_read_the_golden_files(name):
             in_header = field in values
             found = values[field] if in_header else sample
             for part in [] if in_header else field.split("."):
-                found = found[part]
+                # The files from before the mark do not name it. The document says what that means: 0.
+                found = found.get(part, 0) if part == "pulse_mark" and name in BEFORE else found[part]
             wanted = [NAN if v is None else v for v in (found if isinstance(found, list) else [found])]
             ats = ats if in_header else [at + 136 * number for at in ats]
             got = [struct.unpack_from("<" + CODES[kind], data, at)[0] for at in ats]
             assert len(got) == len(wanted) and all(map(same, got, wanted)), (number, field, got, wanted)
             read += 1
-    assert read == len(samples) * (9 + 6 + 2 * 13)
+    assert read == len(samples) * (9 + 6 + 2 * 14)
 
 
+#: The two marks that stand for a number beside them, which the pulse's does not.
+SIGNAL_MARKS = ("fine_mark", "coarse_mark")
 #: A value each field may take beside `one_good`'s others. The rest of the fields take their own plus 1.
 OTHERS = {
     "tracker": Tracker.OPENIRIS, "barcode": Barcode.UNKNOWN, "flags": Flag.ARRIVAL_TIME,
@@ -194,7 +205,7 @@ def test_each_field_sits_at_its_documented_offset():
     before = live.pack(base)
     seen = set()
     for name, ats, kind in fields():
-        if not name or name.endswith("_mark"):
+        if not name or name.endswith(SIGNAL_MARKS):
             continue
         old = value(base, name)
         for place, at in enumerate(ats):
@@ -207,7 +218,7 @@ def test_each_field_sits_at_its_documented_offset():
             assert struct.unpack_from("<" + CODES[kind], after, at) == (new,), (name, place)
             assert value(live.unpack(after), name) == whole, (name, place)
             seen.add((name, place))
-    assert len(seen) == 12 + 6 + 2 * 14
+    assert len(seen) == 12 + 6 + 2 * 15
 
 
 @pytest.mark.parametrize("eye", ["left", "right"])
@@ -341,6 +352,8 @@ def test_a_sample_the_format_forbids_is_refused():
 
 def test_reserved_bytes_and_bits_are_ignored():
     data = golden("one_good")
+    reserved = [at for name, ats, kind in fields() if not name and ats[0] > 6 for at in range(ats[0], ats[0] + width(kind))]
+    assert reserved == [26, 27, 125, 126, 127, 181, 182, 183]
     for name, ats, kind in fields():
         if not name and ats[0] > 6:
             for at in range(ats[0], ats[0] + width(kind)):
@@ -360,7 +373,7 @@ def test_damaged_messages_are_refused_never_misread():
     bad += [patched(five, 4, "H", 2), patched(five, 6, "B", 0), patched(five, 6, "B", 6), patched(five, 6, "B", 4)]
     # A count that the length agrees with is still refused outside 1 to 5.
     bad += [patched(five, 6, "B", 6) + five[-136:], patched(five, 6, "B", 0)[:48]]
-    marks = [ats[0] for name, ats, _ in fields() if name.endswith("_mark")]
+    marks = [ats[0] for name, ats, _ in fields() if name.endswith(SIGNAL_MARKS)]
     bad += [patched(five, at + 136 * n, "B", 8) for at in marks for n in range(5)]
     assert len(marks) == 4
     for data in bad:
@@ -374,6 +387,161 @@ def test_damaged_messages_are_refused_never_misread():
                 live.unpack(attempt)
             except FormatError:
                 pass
+
+
+# The mark of each eye's pulse ------------------------------------------------------------------------
+
+
+def pulse_marks(message: live.Message) -> list[tuple[int, int]]:
+    return [(s.left.pulse_mark, s.right.pulse_mark) for s in message.samples]
+
+
+def pulse_mark_at() -> list[int]:
+    return [ats[0] for name, ats, _ in fields() if name.endswith(".pulse_mark")]
+
+
+def test_every_golden_file_from_before_reads_as_not_stated_and_packs_to_its_bytes():
+    found = hashlib.sha256()
+    for path in sorted(path for path in GOLDEN.iterdir() if path.stem in BEFORE):
+        found.update(path.name.encode() + b"\0" + path.read_bytes())
+    assert found.hexdigest() == BEFORE_SHA256, "a golden file from before the mark was changed"
+    for name in BEFORE:
+        message = live.unpack(golden(name))
+        assert set(pulse_marks(message)) == {(PulseMark.NOT_STATED, PulseMark.NOT_STATED)}, name
+        assert live.pack(message) == golden(name) == live_before.pack(live_before.unpack(golden(name))), name
+        assert "pulse_mark" not in (GOLDEN / f"{name}.json").read_text(), name
+
+
+def test_the_golden_files_with_the_mark_say_what_they_are_named_for():
+    assert pulse_mark_at() == [124, 180]
+    for name, marks in MARKED.items():
+        data, sample = golden(name), live.unpack(golden(name)).samples[0]
+        assert (data[124], data[180]) == marks == (sample.left.pulse_mark, sample.right.pulse_mark), name
+        # As the tracker would send it: bit 1 off exactly where an eye is in doubt, no vergence then, and a wider error.
+        doubt = 2 in marks
+        assert bool(sample.flags & Flag.CLOCK_TRUSTED) == bool(sample.flags & Flag.IN_STEP) == (not doubt), name
+        assert (sample.error_ns > 1_000_000) == doubt, name
+        for eye in (sample.left, sample.right):
+            assert (eye.pulse_mark == 0) == (eye.fine_mark == Mark.NO_IMAGE), name
+
+
+def test_an_eye_says_nothing_of_its_pulse_unless_told():
+    eye = live.unpack(golden("one_good")).samples[0].left
+    values = asdict(eye)
+    assert list(values)[-1] == "pulse_mark" and values.pop("pulse_mark") == 0
+    assert live.EyeSample(**values).pulse_mark is PulseMark.NOT_STATED
+
+
+def said(**causes) -> int:
+    """What an eye gets where all is well but for `causes`."""
+    return live.pulse_mark(**dict(box=True, clock_good=True, arrival_time=False, image=True, in_doubt=False) | causes)
+
+
+def test_one_eye_in_doubt_gives_2_and_1():
+    assert (said(in_doubt=True), said(in_doubt=False)) == (2, 1)
+
+
+def test_clock_untrusted_alone_gives_0_0():
+    assert said(clock_good=False) == 0
+
+
+def test_an_arrival_alone_gives_0_0():
+    assert said(arrival_time=True) == 0
+
+
+def test_both_causes_give_0_0():
+    """An eye in doubt under a clock that is not trusted, or beside an arrival: the clock comes first, for both eyes."""
+    for other in (dict(clock_good=False), dict(arrival_time=True), dict(clock_good=False, arrival_time=True)):
+        assert (said(in_doubt=True, **other), said(in_doubt=False, **other)) == (0, 0), other
+
+
+def test_an_eye_without_an_image_gives_0():
+    assert (said(image=False), said(image=False, in_doubt=True)) == (0, 0)
+
+
+def test_without_a_box_it_is_always_0():
+    names = ("clock_good", "arrival_time", "image", "in_doubt")
+    for causes in product((False, True), repeat=len(names)):
+        assert said(box=False, **dict(zip(names, causes))) == 0, causes
+
+
+def test_1_and_2_always_mean_that_all_else_is_well():
+    names = ("box", "clock_good", "arrival_time", "image", "in_doubt")
+    stated = {causes: mark for causes in product((False, True), repeat=5) if (mark := said(**dict(zip(names, causes))))}
+    assert stated == {(True, True, False, True, False): 1, (True, True, False, True, True): 2}
+
+
+def test_no_cause_can_be_left_out():
+    with pytest.raises(TypeError, match="in_doubt"):
+        live.pulse_mark(box=True, clock_good=True, arrival_time=False, image=True)
+
+
+@pytest.mark.parametrize("others", range(8))
+def test_what_a_reader_does_with_each_value(others):
+    """Bit 1 on: the sample is used. Off: 1 used, 2 used and marked, all else not. No other bit has a say."""
+    flags = (others & 1) | (others >> 1) << 2  # every bit but bit 1
+    for value in range(256):
+        assert live.use_of(flags | Flag.CLOCK_TRUSTED, value) is Use.USE, value
+        assert live.use_of(flags, value) is {1: Use.USE, 2: Use.USE_MARKED}.get(value, Use.DO_NOT_USE), value
+
+
+def test_an_unknown_value_counts_as_0():
+    """In both languages, in either eye and in any sample; the message is taken, and all else in it stands."""
+    for name in ("pulse_in_doubt_left", "five_good"):
+        data = golden(name)
+        newest = data[6] - 1
+        for at in (*pulse_mark_at(), *(at + 136 * newest for at in pulse_mark_at())):
+            told = [patched(data, at, "B", value) for value in range(256)]
+            read_as_0 = live.unpack(told[0])
+            for value in range(3, 256):
+                assert repr(live.unpack(told[value])) == repr(read_as_0), (name, at, value)
+            wanted = told[:3] + [told[0]] * 253
+            assert [through_python(data) for data in told] == wanted
+            assert through_cpp(told) == wanted
+
+
+@pytest.mark.parametrize("value", [3, 4, 127, 255, 256, -1, None, 1.5])
+@pytest.mark.parametrize("eye", ["left", "right"])
+def test_pack_refuses_a_value_above_2(eye, value):
+    base = live.unpack(golden("five_good"))
+    with pytest.raises(FormatError):
+        live.pack(changed(base, f"{eye}.pulse_mark", value))
+    oldest = changed(replace(base, samples=base.samples[-1:]), f"{eye}.pulse_mark", value).samples
+    with pytest.raises(FormatError):
+        live.pack(replace(base, samples=base.samples[:-1] + oldest))
+
+
+def without_the_mark(message) -> str:
+    """Every value of a message of either module by its name. A repr, for a NaN is not equal to itself."""
+    values = asdict(message)
+    for sample in values["samples"]:
+        for eye in ("left", "right"):
+            sample[eye].pop("pulse_mark", None)
+    return repr(values)
+
+
+def test_a_reader_that_skips_the_byte_reads_all_else_the_same():
+    """The reader as it was before, on the same bytes: it takes and refuses the same, and reads the same."""
+    rng = random.Random(3)
+    buffers = [golden(name) for name in NAMES]
+    for _ in range(3000):
+        data = bytearray(golden(rng.choice(NAMES)))
+        for at in pulse_mark_at():
+            data[at] = rng.choice([0, 1, 2, 3, 255])
+        if rng.random() < 0.5:
+            data[rng.randrange(184)] = rng.choice([0, 1, 2, 3, 7, 8, 255])
+        buffers.append(bytes(data))
+    refused = 0
+    for data in buffers:
+        try:
+            before = live_before.unpack(data)
+        except live_before.FormatError as e:
+            refused += 1
+            with pytest.raises(FormatError, match=re.escape(str(e))):
+                live.unpack(data)
+        else:
+            assert without_the_mark(live.unpack(data)) == without_the_mark(before)
+    assert 100 < refused < 2000, f"{refused} refused: this compares nothing if nearly all go one way"
 
 
 # The reader ------------------------------------------------------------------------------------------

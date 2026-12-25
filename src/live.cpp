@@ -24,7 +24,8 @@ void put(ByteWriter& to, const EyeSample& e) {
   to.put(e.lid_lower_mm);
   to.put(e.torsion_deg);
   to.put(e.p1);
-  to.put(std::uint32_t{0});
+  to.put(e.pulse_mark);
+  to.put(std::array<std::uint8_t, 3>{});
 }
 
 void get(ByteReader& from, EyeSample& e) {
@@ -41,7 +42,9 @@ void get(ByteReader& from, EyeSample& e) {
   from.get(e.lid_lower_mm);
   from.get(e.torsion_deg);
   from.get(e.p1);
-  from.skip(4);
+  from.get(e.pulse_mark);
+  if (e.pulse_mark > PulseMark::not_certain) e.pulse_mark = PulseMark::not_stated;  // never refused for it
+  from.skip(3);
 }
 
 /// A number beside a good mark, none beside any other.
@@ -61,7 +64,7 @@ bool allowed(const EyeSample& e) {
   if (!allowed(e.fine_mark, e.fine, e.fine_confidence)) return false;
   if (!allowed(e.coarse_mark, e.coarse, e.coarse_confidence)) return false;
   if (e.said_by != SaidBy::measured && e.said_by != SaidBy::inferred) return false;
-  if (e.lamp == 0) return false;
+  if (e.lamp == 0 || e.pulse_mark > PulseMark::not_certain) return false;
   for (const float v : {e.pupil_mm, e.lid_upper_mm, e.lid_lower_mm, e.torsion_deg, e.p1[0], e.p1[1]}) {
     if (std::isinf(v)) return false;
   }

@@ -54,6 +54,22 @@ class Flag(IntFlag):
     ARRIVAL_TIME = 4
 
 
+class PulseMark(IntEnum):
+    """Whether it is certain which pulse an eye's image belongs to. 1 and 2 always mean that the clock is good."""
+
+    NOT_STATED = 0
+    CERTAIN = 1
+    NOT_CERTAIN = 2
+
+
+class Use(IntEnum):
+    """What a reader does with one eye of a sample."""
+
+    DO_NOT_USE = 0
+    USE = 1
+    USE_MARKED = 2  #: score it, and record it as marked: its time may be off by one or more pulses
+
+
 @dataclass(frozen=True, slots=True)
 class EyeSample:
     fine_mark: Mark
@@ -69,6 +85,7 @@ class EyeSample:
     lid_lower_mm: float
     torsion_deg: float
     p1: tuple[float, float]
+    pulse_mark: PulseMark = PulseMark.NOT_STATED
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,11 +117,30 @@ class Message:
 # One letter a field, in the contract's order; `x` is a reserved byte. "<" adds no padding of its own.
 _HEADER = struct.Struct("<4sHBB3HHIIH2x2fIq")
 _SAMPLE = struct.Struct("<QqIHBB")
-_EYE = struct.Struct("<4B2f2f2f3ff2f4x")
+_EYE = struct.Struct("<4B2f2f2f3ff2fB3x")
 _MAGIC = b"XEYE"
 #: Marks about the whole eye: neither signal can be good, and there is no P1 to report.
 _WHOLE_EYE = (Mark.BLINK, Mark.P1_LOST, Mark.LATE, Mark.NO_IMAGE)
 _FLAGS = 0b111
+_PULSE_MARKS = frozenset(PulseMark)
+
+
+def pulse_mark(*, box: bool, clock_good: bool, arrival_time: bool, image: bool, in_doubt: bool) -> PulseMark:
+    """What one eye of a sample says of its pulse. Every cause is asked for, so none is forgotten.
+
+    `clock_good` is the rig's clock itself, **not flag bit 1**, which is off for a pulse in doubt too. `image`: this eye's
+    image is in the sample. `in_doubt`: it is not certain which pulse that image belongs to."""
+    if not box or not clock_good or arrival_time or not image:
+        return PulseMark.NOT_STATED
+    return PulseMark.NOT_CERTAIN if in_doubt else PulseMark.CERTAIN
+
+
+def use_of(flags: int, mark: int) -> Use:
+    """What a reader does with an eye whose `pulse_mark` is `mark`, in a sample with these `flags`. About the time only:
+    whether the eye has a position is its two marks' to say."""
+    if flags & Flag.CLOCK_TRUSTED or mark == PulseMark.CERTAIN:
+        return Use.USE
+    return Use.USE_MARKED if mark == PulseMark.NOT_CERTAIN else Use.DO_NOT_USE
 
 
 def pack(message: Message) -> bytes:
@@ -133,7 +169,7 @@ def _pack_eye(e: EyeSample) -> bytes:
     return _EYE.pack(e.fine_mark, e.coarse_mark, e.said_by, e.lamp, *_floats(
         *e.fine, *e.coarse, e.fine_confidence, e.coarse_confidence, e.pupil_mm, e.lid_upper_mm, e.lid_lower_mm,
         e.torsion_deg, *e.p1,
-    ))
+    ), _one_of(PulseMark, e.pulse_mark))  # here, for `unpack` lets any value pass
 
 
 def _floats(*values: float) -> list[float]:
@@ -173,10 +209,11 @@ def _unpack_sample(data: bytes, at: int) -> Sample:
 
 def _unpack_eye(data: bytes, at: int, side: str) -> EyeSample:
     (fine_mark, coarse_mark, said_by, lamp, fx, fy, cx, cy, fine_confidence, coarse_confidence,
-     *rest, px, py) = _EYE.unpack_from(data, at)
+     *rest, px, py, pulse) = _EYE.unpack_from(data, at)
     eye = EyeSample(
         _one_of(Mark, fine_mark), _one_of(Mark, coarse_mark), _one_of(SaidBy, said_by), lamp,
         (fx, fy), (cx, cy), fine_confidence, coarse_confidence, *rest, (px, py),
+        PulseMark(pulse) if pulse in _PULSE_MARKS else PulseMark.NOT_STATED,  # never refused for it
     )
     _check_signal(f"{side} fine", eye.fine_mark, eye.fine, fine_confidence)
     _check_signal(f"{side} coarse", eye.coarse_mark, eye.coarse, coarse_confidence)

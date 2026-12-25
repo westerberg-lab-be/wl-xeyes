@@ -119,6 +119,8 @@ std::vector<Field> fields() {
     at("torsion_deg", 40, 8.5F, [](EyeSample& e) -> auto& { return e.torsion_deg; });
     at("p1 x", 44, 9.5F, [](EyeSample& e) -> auto& { return e.p1[0]; });
     at("p1 y", 48, 10.5F, [](EyeSample& e) -> auto& { return e.p1[1]; });
+    at("pulse_mark 1", 52, PulseMark::certain, [](EyeSample& e) -> auto& { return e.pulse_mark; });
+    at("pulse_mark 2", 52, PulseMark::not_certain, [](EyeSample& e) -> auto& { return e.pulse_mark; });
   }
   return all;
 }
@@ -218,6 +220,9 @@ TEST(Live, PackRefusesWhatTheFormatForbidsAndWritesNothing) {
       {"no image, coarse good", whole_eye(Mark::no_image, coarse_good)},
       {"P1 lost beside P1", whole_eye(Mark::p1_lost, [](EyeSample& e) { e.p1[0] = 4; })},
       {"blink inferred", whole_eye(Mark::blink, [](EyeSample& e) { e.said_by = SaidBy::inferred; })},
+      {"pulse mark 3", left([](EyeSample& e) { e.pulse_mark = PulseMark{3}; })},
+      {"pulse mark 255", left([](EyeSample& e) { e.pulse_mark = PulseMark{255}; })},
+      {"the right eye's pulse mark 3", [](Message& m) { m.samples[1].right.pulse_mark = PulseMark{3}; }},
       {"the right eye too", [](Message& m) { m.samples[0].right.fine[0] = kNaN; }},
       {"the oldest sample too", [](Message& m) { m.samples[1].right.fine[0] = kNaN; }},
   };
@@ -288,7 +293,7 @@ TEST(Live, AnyNanIsWrittenAsTheOneNan) {
 
 TEST(Live, UnpackIgnoresReservedBytesAndBits) {
   const auto data = packed(good());
-  for (const std::size_t at : {26, 27, 124, 125, 126, 127, 180, 181, 182, 183}) {
+  for (const std::size_t at : {26, 27, 125, 126, 127, 181, 182, 183}) {
     auto touched = data;
     touched[at] = std::byte{0xA5};
     const auto read = unpack(touched);
@@ -300,6 +305,85 @@ TEST(Live, UnpackIgnoresReservedBytesAndBits) {
   const auto read = unpack(touched);
   ASSERT_TRUE(read);
   EXPECT_EQ(read->samples[0].flags, 2);
+}
+
+/// What an eye gets where all is well but for what `change` does.
+template <class F>
+int said(F change) {
+  PulseCauses causes{.box = true, .clock_good = true, .arrival_time = false, .image = true, .in_doubt = false};
+  change(causes);
+  return static_cast<int>(pulse_mark(causes));
+}
+
+TEST(PulseMark, one_eye_in_doubt_gives_2_and_1) {
+  EXPECT_EQ(said([](PulseCauses& c) { c.in_doubt = true; }), 2);
+  EXPECT_EQ(said([](PulseCauses&) {}), 1);
+}
+
+TEST(PulseMark, clock_untrusted_alone_gives_0_0) {
+  EXPECT_EQ(said([](PulseCauses& c) { c.clock_good = false; }), 0);
+}
+
+TEST(PulseMark, an_arrival_alone_gives_0_0) {
+  EXPECT_EQ(said([](PulseCauses& c) { c.arrival_time = true; }), 0);
+}
+
+TEST(PulseMark, both_causes_give_0_0) {
+  for (const bool doubt : {false, true}) {
+    EXPECT_EQ(said([&](PulseCauses& c) { c.clock_good = false, c.in_doubt = doubt; }), 0) << doubt;
+    EXPECT_EQ(said([&](PulseCauses& c) { c.arrival_time = true, c.in_doubt = doubt; }), 0) << doubt;
+  }
+}
+
+TEST(PulseMark, an_eye_without_an_image_gives_0) {
+  EXPECT_EQ(said([](PulseCauses& c) { c.image = false; }), 0);
+  EXPECT_EQ(said([](PulseCauses& c) { c.image = false, c.in_doubt = true; }), 0);
+}
+
+TEST(PulseMark, is_stated_only_where_all_else_is_well) {
+  for (int bits = 0; bits < 32; ++bits) {
+    const PulseCauses causes{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0};
+    // A box, a good clock, no arrival and an image: then the doubt alone decides.
+    const int wanted = bits == 0b01011 ? 1 : bits == 0b11011 ? 2 : 0;
+    EXPECT_EQ(static_cast<int>(pulse_mark(causes)), wanted) << bits;
+  }
+}
+
+TEST(PulseMark, a_cause_left_out_never_makes_an_eye_certain) {
+  EXPECT_EQ(pulse_mark(PulseCauses{}), PulseMark::not_stated);
+  EXPECT_EQ(pulse_mark({.clock_good = true, .arrival_time = false, .image = true, .in_doubt = false}), PulseMark::not_stated) << "box";
+  EXPECT_EQ(pulse_mark({.box = true, .arrival_time = false, .image = true, .in_doubt = false}), PulseMark::not_stated) << "clock";
+  EXPECT_EQ(pulse_mark({.box = true, .clock_good = true, .image = true, .in_doubt = false}), PulseMark::not_stated) << "arrival";
+  EXPECT_EQ(pulse_mark({.box = true, .clock_good = true, .arrival_time = false, .in_doubt = false}), PulseMark::not_stated) << "image";
+  EXPECT_EQ(pulse_mark({.box = true, .clock_good = true, .arrival_time = false, .image = true}), PulseMark::not_certain);
+  EXPECT_EQ(EyeSample{}.pulse_mark, PulseMark::not_stated);
+}
+
+TEST(PulseMark, what_a_reader_does_with_each_value) {
+  for (int others = 0; others < 8; ++others) {
+    const auto flags = static_cast<std::uint8_t>((others & 1) | (others >> 1) << 2);  // every bit but bit 1
+    for (int value = 0; value < 256; ++value) {
+      const auto mark = static_cast<PulseMark>(value);
+      EXPECT_EQ(use_of(flags | kClockTrusted, mark), Use::use) << value;
+      EXPECT_EQ(use_of(flags, mark), value == 1 ? Use::use : value == 2 ? Use::use_marked : Use::do_not_use) << value;
+    }
+  }
+}
+
+TEST(PulseMark, an_unknown_value_counts_as_0) {
+  const auto data = packed(good(2));
+  for (const std::size_t at : {124U, 180U, 136U + 124U, 136U + 180U}) {
+    for (int value = 0; value < 256; ++value) {
+      auto told = data;
+      told[at] = static_cast<std::byte>(value);
+      const auto read = unpack(told);
+      ASSERT_TRUE(read) << at << " = " << value;
+      const Sample& sample = read->samples[at > 184 ? 1 : 0];
+      const EyeSample& eye = at % 136 == 124 ? sample.left : sample.right;
+      EXPECT_EQ(static_cast<int>(eye.pulse_mark), value <= 2 ? value : 0) << at;
+      EXPECT_EQ(packed(*read), value <= 2 ? told : data) << at << " = " << value;
+    }
+  }
 }
 
 TEST(Allocations, EveryFormIsCounted) {  // Task 5's test of the whole path counts with these too

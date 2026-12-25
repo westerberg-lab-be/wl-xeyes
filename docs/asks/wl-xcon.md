@@ -319,7 +319,7 @@ pulses. The PI decided on 2026-12-25: trials go on and are scored, and marked; t
 **Agreed**, but for one thing marked proposed in point 6.
 
 1. **A mark for each eye in the live sample, `pulse_mark`**, which you score by and write in your record. It is the first byte of the eye block's reserved four, at offset 52; the other three stay reserved.
-   It is not in [the format](../contracts/live-sample.md) yet: the plan's Task 18a writes it there. Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
+   It is in [the format](../contracts/live-sample.md#the-mark-of-each-eyes-pulse), with three golden files (`tests/golden/live-v1/pulse_*`); **the tracker writes 0 always until the plan's Task 18 fills it.** Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
 
    | `pulse_mark` | It says of this eye |
    |---|---|
