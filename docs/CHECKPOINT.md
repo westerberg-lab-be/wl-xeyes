@@ -2,6 +2,18 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
+## The eye box (2026-12-25, branch `eye-box-build`)
+
+**Being built by [its plan](superpowers/plans/2026-12-25-eye-box.md)**, for the Basler pair that is the PI's tentative choice. Nothing is ordered, and nothing of it is on `main`. Welfare items 1, 2 and 4: the PI
+sees each welfare task as built before it goes there.
+- **Task 1 is done:** `firmware/`, a Rust workspace at 1.100.0 with one crate, `eyebox-proto`, still empty; the markers `kicad` and `ngspice` and `require_tool` in `tests/conftest.py`; the design of 2026-12-12 amended, each place
+  marked "Amended, eye box design"; the asks written.
+- **Next: Task 2**, the control contract; Task 11, the lamp's levels, may run beside it.
+- **`cargo test --manifest-path firmware/Cargo.toml`** needs `rustup`'s `cargo` on the `PATH`, which reads `rust-toolchain.toml`. A push runs it only when it changed the firmware; the full check always does.
+- **Before a commit, `WLXE_REQUIRE_TOOLS=1`**, so that a missing KiCad or ngspice fails its tests and never skips them. No test needs either yet.
+- **The neighbors:** wl-xcon agreed on 2026-12-25 to the opening, the refused opening and the commands that name their session (`docs/asks/wl-xcon.md` §7, which marks what is still open); what we owe it is in Tasks 15 and
+  16. wl-sync, wl-xspectator (`docs/asks/wl-xspectator.md`, new) and wl-xpreproc have not been sent their parts of that day.
+
 ## The name (2026-12-24, branch `rename-xgaze`)
 
 **wl-xeyes is wl-xgaze** (the PI, 2026-12-23): the package `wl_xgaze`, the C++ (`include/xgaze/`, `xgaze::`, `XGAZE_*`), the programs `xgaze-track`,

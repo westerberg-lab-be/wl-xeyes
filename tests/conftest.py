@@ -1,18 +1,46 @@
-"""Finds wl-xcon, for the tests that run its code against ours.
+"""Finds what is not this repository's own: wl-xcon, and the outside tools that some tests run.
 
-The checkout is the one `WLXE_XCON` points at, or a folder `wl-xcon` inside this repository or beside it. Without
-one those tests are skipped; with `WLXE_REQUIRE_XCON=1`, as in CI, that is a failure. It is read, never changed."""
+**wl-xcon**, for the tests that run its code against ours. The checkout is the one `WLXE_XCON` points at, or a folder `wl-xcon` inside this repository or beside it. Without
+one those tests are skipped; with `WLXE_REQUIRE_XCON=1`, as in CI, that is a failure. It is read, never changed.
+
+**A tool** (`require_tool`) is one on the `PATH`. A test marked `kicad` or `ngspice` needs `kicad-cli` or `ngspice`. Without it
+the test is skipped; with `WLXE_REQUIRE_TOOLS=1`, as before a commit and in CI's full check, that is a failure."""
 
 from __future__ import annotations
 
 import importlib
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+
+#: Each marker, and the program that a test which carries it runs.
+TOOLS = {"kicad": "kicad-cli", "ngspice": "ngspice"}
+
+
+def require_tool(name: str) -> Path:
+    """The program's path. Without it the test is skipped, or fails where `WLXE_REQUIRE_TOOLS=1`."""
+    found = shutil.which(name)
+    if found is None:
+        if os.environ.get("WLXE_REQUIRE_TOOLS") == "1":
+            pytest.fail(f"WLXE_REQUIRE_TOOLS=1 and no {name} on the PATH", pytrace=False)
+        pytest.skip(f"no {name} on the PATH")
+    return Path(found)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    for marker, tool in TOOLS.items():
+        config.addinivalue_line("markers", f"{marker}: runs {tool}. Skipped without it; fails with WLXE_REQUIRE_TOOLS=1")
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    for marker, tool in TOOLS.items():
+        if item.get_closest_marker(marker):
+            require_tool(tool)
 
 
 @pytest.fixture(scope="session")

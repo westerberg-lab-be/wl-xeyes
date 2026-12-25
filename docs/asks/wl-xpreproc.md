@@ -295,3 +295,22 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
 meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers
 within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
 two events has its run's first image's `lab_ns` and its count's `run`.
+
+## The eye box's record of every pulse, for version 2 (2026-12-25; nothing of it is agreed)
+
+**Why.** The eye cameras are now a tentative choice of a model that puts nothing on an image but a 16-bit frame number: no time of its own, no line state, no trigger count. So neither eye's image can carry the
+barcode, and which pulse an image belongs to has to be worked out from two sources: the capture card's time of arrival, and the eye box, which writes down for every pulse what each eye did.
+([The box's design, §3](../superpowers/specs/2026-12-24-eye-box-basler-changes.md#3-pulses-the-barcode-and-which-image-belongs-to-which-pulse); [the plan, Calls 6 and 13 to 15, and Task 21](../superpowers/plans/2026-12-25-eye-box.md).)
+**Version 1 stays frozen. No real session with these cameras is recorded before version 2.**
+
+1. **The record as a source for version 2.** For each pulse: its number; the barcode's level at it; for each eye whether the trigger was sent or held, how many exposures began in its period (0, 1, 2, or 3 and more), and how long after the pulse
+   the first one did, in µs; and whether it started the face cameras and the body cameras. With each batch come the box's boot count, the run of its pulses, and each eye's totals. We propose to store it once for each pulse. **Does
+   that fit your reader, and where do you want it?**
+2. **The barcode is the box's, and is kept as the box's** (**agreed 2026-12-23**). It is stored once. Both eyes' `barcode` stay "unknown" (2): two copies of one reading would always agree, even when one camera had slipped. Whether the eyes
+   are together rests on each camera's own exposures.
+3. **A mark on each eye's part of a row whose pulse was not proved** (XY-146). Trials go on and are scored while it is in doubt which pulse an eye's image belongs to, and the PI decided on 2026-12-25 that such samples are marked. For each eye and
+   row we would write that it was unproved when it was sent, how many periods were in doubt, and whether it was proved later. `eyes_compared` does not say it: it says only whether the two eyes are together. **What would you do with
+   such rows, and is this enough for it?**
+4. **What does `pulse` mean?** In version 1 it is the trigger as each camera's own clock places it, and the box's count is `box_pulse` beside it (item 1(d) of question (b) above). These cameras have no clock. We propose that in version 2 `pulse` is **the
+   box's pulse**, by its boot count, run and number, once the record has proved it, and that the mark of 3 says when it has not. What it is to mean in version 1's files, if any were ever made with these cameras, is not agreed either
+   (XY-117: a camera that misses its first triggers).
