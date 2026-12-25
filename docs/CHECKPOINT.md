@@ -12,7 +12,7 @@ it is on `main`, and nothing is ordered.
   refused, is said until a person sets a level. No real lamp is driven.
 - **Next: Task 2, the control contract.** Then 3; 4 and 8; 5, 6 and 7; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
-- **The neighbors** (`docs/asks/`): wl-xcon agreed in writing on 2026-12-25 to most of its part 7, which marks what is open and what is only proposed; it added `without_eyes`, now in the plan. What we owe
+- **The neighbors** (`docs/asks/`): wl-xcon answered all of its part 7 in writing on 2026-12-25; two things there are still proposed. New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader and ready to build (Task 18a). What we owe
   it is in Tasks 15 and 16. wl-sync, wl-xspectator and wl-xpreproc have not been sent their parts of that day; nor have wl-xpreproc's items 13 to 15 and wl-stack's.
 
 ## What is on `main`

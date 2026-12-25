@@ -196,11 +196,15 @@ head. The box cannot see a head: it knows what a person told your console. Nothi
 and [its plan](../superpowers/plans/2026-12-25-eye-box.md); the new commands will be in [the commands](../contracts/control.md) when they are built (the plan's Tasks 15 to 19).
 **7.1 to 7.3 are welfare item 2 and 7.4 is welfare item 1: the PI reviews your half and ours, as built, before any animal.**
 
-Each point is marked **agreed**, which you accepted in writing on 2026-12-25; **open**, which waits for your answer; or **proposed**, where the words are ours and you have not judged them.
+You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Everything here is agreed, but for two things marked proposed:** what to do while the two figures of the count check are not
+measured (7.4, point 6), and `head` in a session without eyes (7.2b).
 
-### 7.1 Opening a session: **agreed**, but for points 6 to 8 and the 5 s of point 4
+**"60 s of silence" is always the silence of our own programs towards the box:** the tracker or `xgaze-run` hangs, or the link to the box is cut. It is never yours. When wl-xcon falls silent, nothing goes
+dark (the PI, 2026-12-25; 7.3, point 8).
 
-**One thing of yours to change:** your XC-958 (branch `after-calibration`, read 2026-12-25) still plans "a second confirmation on screen before head-fixed counts". The PI replaced it on
+### 7.1 Opening a session: **agreed**
+
+**You correct XC-958 and XC-185 in your next branch.** XC-958 (branch `after-calibration`, read 2026-12-25) still plans "a second confirmation on screen before head-fixed counts". The PI replaced it on
 2026-12-25: the form's choice is the confirmation (point 1).
 
 1. **The form's choice of head-fixed or head-free is the confirmation**, and there is no second question (the PI, 2026-12-25). Head-fixed lights all lamps at that moment;
@@ -208,25 +212,25 @@ Each point is marked **agreed**, which you accepted in writing on 2026-12-25; **
    fixed. The behavior lamps stay dark in every session until the PI has seen their light where the eyes can come nearest, and released them.
 2. **The choice has no default and is remembered from nowhere**, not from the last session and not from the animal. Your form starts empty.
    Two gaps remain by your own word: after an `open` that your side refuses itself, and after the dialog is closed, it still holds the last choice. You will empty it in both, with a test,
-   before a lamp depends on it. (Your XC-185, which says that the dialog keeps the last session's choice, is out of date, as you told us.)
+   before a lamp depends on it. (Your XC-185, which says that the dialog keeps the last session's choice, is out of date; see above.)
 3. **`open` carries it as `head`: "fixed" or "free".** "Chaired, head not fixed" is "free". Anything but exactly "fixed" counts as free, and the answer says so.
 4. **Send `open` once, after your own opening has gone through, at once, and never through a queue.** A demo sends no `open`, so no lamp comes on.
-   **Open:** one that is over 5 s old when the tracker comes to it is refused. We told you this limit, and you have not objected or agreed.
+   One that is over 5 s old when the tracker comes to it is refused.
 5. **A session that you take up again after a restart of yours joins the one the tracker holds:** no new `open`, and no lamp changes. If `state` names another session or
    none, you pause and tell a person.
-6. **Open. For as long as it is so, the console shows that the eye lamp is on, at which level, and that the session is head-fixed**, so that a wrong choice is seen. `state` has
+6. **For as long as it is so, the console shows that the eye lamp is on, at which level, and that the session is head-fixed**, so that a wrong choice is seen. `state` has
    `eye_lamp_on`, `lamp_w_m2` and `head` for it.
-7. **Open. A head that is fixed later, in a session opened as head-free,** needs a close and a new opening.
-8. **Open. The form can show the level that the eye lamp will open at**: ask `check` with `what` "opening" and the `animal`, and show `lamp_w_m2`. It is the level last set in setup, else the same animal's of
-   that day, else the lowest start level, and it stays for the whole session.
+7. **A head that is fixed later, in a session opened as head-free,** needs a close and a new opening.
+8. **The form can show the level that the eye lamp will open at**: ask `check` with `what` "opening" and the `animal`, and show `lamp_w_m2`. It is the level last set in setup, else the same animal's of
+   that day, else the lowest start level, and it stays for the whole session. If `check` does not answer, your form says that the level is not known.
 
-### 7.2 When `open` is refused, or its answer is lost: **agreed**; the table's words are **proposed**
+### 7.2 When `open` is refused, or its answer is lost: **agreed**, the table's words too
 
 **What you do.** The console shows our reason and two choices, and no run starts until a person has made one:
 - **choose the head's state again**, starting empty, and try once more. The old choice is never sent again;
 - **go on without eye tracking**: only tasks that need no eyes, written in your record with who chose it (7.2b).
 
-**What we owe you** (built with the plan's Tasks 15 and 16; the names are ours, so say if one does not fit):
+**What we owe you** (built with the plan's Tasks 15 and 16):
 1. **Every refusal of `open` has a fixed word, `refused`, beside `why`, one plain sentence for staff that says what to do.** Show the sentence and act on the word. The words are in
    the table below; one may be added, so treat a word you do not know like any other refusal.
 2. **`state` names the session that the tracker holds: `session`, null or a map with `session` and `recording`.** `recording` there is the number that `open` answered with,
@@ -237,7 +241,7 @@ Each point is marked **agreed**, which you accepted in writing on 2026-12-25; **
 **After a refused `open` all lamps are dark**, also one that was lit for setup, with three exceptions: `session_open`, where the open session stays as it is; `box_silent`, where we go on telling the box
 until it answers; and `not_known`, or no answer at all. In the last case and for `session_open`, ask `state` before you show the choices: if its `session` is yours, it is open, and you join it.
 
-**Proposed, the words and what they say:**
+**The words and what they say:**
 
 | `refused` | What staff read in `why`, in substance |
 |---|---|
@@ -269,39 +273,42 @@ until it answers; and `not_known`, or no answer at all. In the last case and for
 
 The rows from `count_check` to `box_refused` come with the box, and `already_done` is new; the others can happen today, in words that say less about what to do.
 
-**7.2a. Joining a session: agreed.** You compare our `state`'s `head` with the head that you sent last. If it differs, is missing or cannot be read, no run starts: you send `close` until it is
-answered, and a person chooses again, from empty. The case behind it: a first `open` with "fixed" was slow, a person then chose "free", and the first one was taken after all, so the eye lamp is on for
+**7.2a. Joining a session: agreed.** You compare our `state`'s `head` with the head that you sent last.
+- **It is the opposite of what you sent last, is missing, or cannot be read:** no run starts, you send `close` until it is answered, and a person chooses again, from empty.
+- **It is "unknown": you do not close.** You join, start no run, and ask a person how the head is; you send the answer as `head`. It is "unknown" after 60 s of silence of our own programs towards the
+  box (never yours), until a person has said how the head is (7.3, point 4). The lamps are dark meanwhile.
+
+The case behind it: a first `open` with "fixed" was slow, a person then chose "free", and the first one was taken after all, so the eye lamp is on for
 a head that was last said to be free.
-- **What we owe for it:** `state`'s `head` is what was sent last and taken: `open`'s, or that of a later `head`. It is so in a session without eyes too (7.2b), where `without_eyes` is true beside it.
-- After 60 s of silence `head` is "unknown" until a person confirms again (7.3, point 4). Joining at that moment closes the session, which is on the safe side: the lamps are dark already.
+
+**What we owe for it:** `state`'s `head` is what was sent last and taken, `open`'s or that of a later `head`, or "unknown" as above; it is never left out. It is so in a session without eyes too (7.2b), where `without_eyes` is true beside it.
 
 **7.2b. Going on without eye tracking: agreed.** A person chooses it, and you send `open` once more, with a field of its own, **`without_eyes: true`**, beside the `head` that your form says.
 - **What it does:** the eye lamp is dark whatever `head` is, and the behavior lamps come on, once the PI has released them. Our files record it as a person's choice, with who made it.
 - **When you send it:** only after a settled refusal. After `not_known`, or no answer, you ask `state` first. After `session_open` you send nothing.
 - **Never a third time by itself.** If this `open` is refused too, the session goes on without lamps, and the console says so.
+- **Proposed: `head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
+  for "fixed"; `state` shows it, and the behavior lamps come back. **The eye lamp stays dark with both.**
 
-### 7.3 In a session, and at its end
+### 7.3 In a session, and at its end: **agreed**
 
-**Agreed:**
 1. **Every command that acts on a session names it by `session` and `recording`**, always: `close`, `apply`, `video`, and in a session `head`, `start_eye`, `go_on_unmatched`
    and `check` with "triggers". The answer has `session_is`: "open"; "closed", which means that it was done before, and nothing changes; or "not known", and nothing changes. So a command that
    comes late never reaches the next session.
 2. **`close` is repeated until it is answered**, and until then the console says loudly that the lamps may be on. When the box has not answered us, our own answer says so too, in these
    words: "The lamps may still be on."
-
-**Open:**
-
 3. **When the head is released in a session, send `head` with "free"**, by a person's act. All lamps go dark, and a moment later the behavior lamps come back. No device of ours notices
-   a released head. This is never refused, and needs no `confirmed`.
-4. **When all lamps went dark after 60 s of silence, a person must say how the head is before they come back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
+   a released head. This is never refused, and needs no `confirmed`. **You build a button of its own for it, "The head is released"**, and repeat the command until it is answered; no run that needs eyes starts
+   after it. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
+4. **When all lamps went dark after 60 s of silence of our own programs towards the box (a hang, or the link cut; never wl-xcon's silence), a person must say how the head is before they come back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
    `warnings` ask for it. `confirmed` is true only if a person has just confirmed that very thing; no program remembers it or fills it in.
 5. **Setup has a confirmation of its own.** To aim the eye cameras before a session, a person confirms that the head is fixed (`head` "fixed", `confirmed` true); it holds for 30 minutes
    at most, and never counts for an opening.
 6. **An empty booth has another one, "no animal"** (`head` "no animal", `confirmed` true), for the light meter, the model eye and focusing: a button and a sentence of its own, not to be taken
    for "fixed". 30 minutes at most. While it holds, show it with the minutes left; `open` is refused.
-7. **Send what lights a lamp without a queue, and drop it when no answer comes**: `open`, `head` with "fixed" or "no animal", `lamp` above 0, `behavior_lamps`. We refuse one that is
+7. **Send what lights a lamp without a queue, never repeat it, and drop it when no answer comes**: `open`, `head` with "fixed" or "no animal", `lamp` above 0, `behavior_lamps`. We refuse one that is
    over 5 s old, but cannot see how long it waited on your side or on the network.
-8. **If wl-xcon itself is gone while a session is open, the lamps stay on until a person closes it** (the PI, 2026-12-25). Nothing of ours darkens them. Please let the page say so plainly when it has
+8. **If wl-xcon itself is gone while a session is open, the lamps stay on until a person closes it** (the PI, 2026-12-25). Nothing of ours darkens them. Your page says so plainly when it has
    lost wl-xcon: "The session is still open and the lamps are on."
 
 ### 7.4 An eye whose pictures cannot be matched to their pulses (welfare item 1; it touches item 3)
@@ -309,31 +316,55 @@ a head that was last said to be free.
 Both eye cameras start on one pulse. Now and then it can be in doubt which pulse an eye's picture belongs to. Its position is as good as before; its time may be off by one or more
 pulses. The PI decided on 2026-12-25: trials go on and are scored, and marked; the eye is started again between two trials; if that fails, the session pauses and a person decides.
 
-**Agreed:** a `state` that stops coming counts as "off" (5 below).
+**Agreed**, but for one thing marked proposed in point 6.
 
-**Open**, with our answers to what you asked:
+1. **A mark for each eye in the live sample, `pulse_mark`**, which you score by and write in your record. It is the first byte of the eye block's reserved four, at offset 52; the other three stay reserved.
+   It is not in [the format](../contracts/live-sample.md) yet: the plan's Task 18a writes it there. Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
 
-1. **Score trials on samples whose time is not promised (flag bit 1 off), in this one case**, and write their flags in your record. The case is seen in `state`: that eye's `pulses` is not "known".
+   | `pulse_mark` | It says of this eye |
+   |---|---|
+   | 0 | Not stated |
+   | 1 | It is certain which pulse this eye's image belongs to |
+   | 2 | It is not certain. The position is as good as ever; the time may be off by one or more pulses |
+
+   **What we write:**
+   - **Flag bit 1 on:** 1 for each eye that has an image, since every pulse is certain then. **0 for an eye without an image:** there is nothing whose pulse could be certain.
+   - **Bit 1 off for the pulses alone:** 2 for an eye in doubt, 1 for one that is certain, 0 for one without an image.
+   - **Bit 1 off for any other cause** (the clock is not trusted, or `mid_ns` is an arrival)**: 0 for both eyes**, also when a pulse is in doubt as well. So 1 and 2 always mean that the clock is good.
+   - An older tracker, OpenIris's adapter and a tracker without an eye box write 0 always.
+
+   **How you read it:**
+   - **Bit 1 on:** use the sample.
+   - **Bit 1 off:** at 1, use that eye; at 2, score it and record it as marked; at 0 or any other value go by bit 1, so do not use it.
+
+   **No new format version.** The format's own rule allows a reserved byte to be used if 0 means "not stated" and a reader that ignores it is still right. Our two `unpack`s, in Python and in C++, skip these bytes, and
+   flag bits 0 and 1 stay off for the pair as they would without the mark. `error_ns` stays the pair's too, so for an eye at 1 beside one at 2 it is wider than it need be.
+
+   **`state`'s `pulses` still decides whether a trial may start** (point 3). The mark is for scoring only.
 2. **Send `apply` only when the trial is wholly over:** the blink wait has passed, the trial is scored, and its reward, if it earned one, has been ordered. We start the eye again on `apply`, and cannot see
    any of that. Sent earlier, it could withhold a reward that was earned.
 3. **The answer to `apply` names in `starting` each eye that is in doubt.** If the task uses that eye, start no trial until `state` says of its `pulses` **"known"**: the start is done; or **"unmatched"**, which
    only a person's `go_on_unmatched` sets. Ask `state` every 100 ms meanwhile. The samples cannot tell you: they look good all the time. A refused `apply` names the eyes too; without any answer, start no
    trial.
-4. **The start has failed when `state` says "off".** The limit is ours, 3 s from `apply`, and `facts` gives it. Please have no time-out of your own after which a trial starts anyway.
-5. **"Off", or no `state` any more: pause and warn loudly.** It is the pause of part 5, "waiting for the eye tracker", with its housekeeping and its limits, and no time limit of its own. A person chooses:
+4. **The start has failed when `state` says "off".** The limit is ours, 3 s from `apply`, and `facts` gives it. No time-out of yours starts a trial; your console says how long it has waited.
+5. **"Off", or no `state` any more, which counts as "off": pause and warn loudly.** It is the pause of part 5, "waiting for the eye tracker", with its housekeeping and its limits, and no time limit of its own. A person chooses:
    `start_eye` (`who`, `eye`) tries again; `restart` starts the tracker again; `go_on_unmatched` (`who`, `eye`) goes on with that eye's time marked as uncertain and without vergence; or the session ends.
 6. **Ask for the count check** (`check` with `what` "triggers") before a session and at each long pause, for only you know of a pause. It holds each eye for a moment, one after the other. If it fails before
    a session we start that eye again and check once more by ourselves; if it fails again, `open` is refused (`count_check`) until a person has read a clear warning and sent `go_on_unmatched`.
+   - **You run it only while no trial runs, and start none before its answer.**
+   - **`facts` will give two figures:** the longest that a check can take, after which it counts as failed, and the length of pause from which it is worth running. **Neither is measured.** The bench gives them, with
+     the real cameras (the plan's Task 31, `tools/box_check_length.py`).
+   - **Proposed:** until then both are null in `facts`. You then run the check before a session only and in no pause, and wait for its answer without a limit of your own.
 
-### 7.5 A session with a free head: **open**
+### 7.5 A session with a free head: **agreed**
 
-The eye cameras run in the dark, so that wl-sync still gets the left one's exposures; nothing is searched for and no picture is kept. **What do you want to be sent?** Until you say, samples come as always,
-one a pulse, each eye marked 7 ("no image") and without a number, and `state` says "not looked for". So no format changes and nothing can be read as gaze. Your loss warnings and the pause of
-part 5 should not judge those samples.
+The eye cameras run in the dark, so that wl-sync still gets the left one's exposures; nothing is searched for and no picture is kept. Samples come as today,
+one a pulse, each eye marked 7 ("no image") and without a number, and `state` says "not looked for". So no format changes and nothing can be read as gaze. You silence your loss warnings and the pause of
+part 5 for such a session, and record the eyes as "not looked for".
 
-### 7.6 The rig: **open**
+### 7.6 The rig: **agreed**
 
-For the rig's specification, from [the eye box design, §13.3](../superpowers/specs/2026-12-19-eye-box-design.md#133-the-wl-xcon-rig-spec) as [changed](../superpowers/specs/2026-12-24-eye-box-basler-changes.md#8-the-booths-crossings-replaces-the-designs-14-table). The eye cameras are tentative; nothing is ordered.
+All nine go into your rig's specification as requirements, with our UNVERIFIED mark on the connectors of point 1. **None of it is an approval to buy.** From [the eye box design, §13.3](../superpowers/specs/2026-12-19-eye-box-design.md#133-the-wl-xcon-rig-spec) as [changed](../superpowers/specs/2026-12-24-eye-box-basler-changes.md#8-the-booths-crossings-replaces-the-designs-14-table). The eye cameras are tentative; nothing is ordered.
 1. **Two coax connectors in the booth's wall panel**, one for each eye camera, that join their shell to the cage and still pass the link's speed. We found connectors rated 12G, but
    insulated ones; one that does both is UNVERIFIED.
 2. **Four ST fibers through the wall**, no longer the eight fibers of 2026-12-19: exposure out, barcode in, and the control link's two.
@@ -347,7 +378,7 @@ For the rig's specification, from [the eye box design, §13.3](../superpowers/sp
 
 ### 7.7 The session's files: **agreed**
 
-1. **`open` is refused for a session that has its `DONE`** (`already_done`, a proposed word). Its files are complete and may have been taken over already, so nothing may be added. It is not built yet: it comes
+1. **`open` is refused for a session that has its `DONE`** (`already_done`). Its files are complete and may have been taken over already, so nothing may be added. It is not built yet: it comes
    with the plan's Task 15.
 2. **The rig's folder is cleared by a person**, by the list that wl-xsavefile gives, and only after `VIDEO_DONE`. No program of yours or ours clears it by itself. Agreed by you and by wl-xsavefile on 2026-12-25;
    `VIDEO_DONE` was not yet in wl-xsavefile's documents on its `main` that day.
