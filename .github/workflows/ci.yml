@@ -3,6 +3,7 @@ name: ci
 # **Small on purpose.** The organization's repositories share one pool of 60 job slots, and the PI
 # wants CI use kept down (2026-12-08). So:
 #   - a push runs ONE job: build and test on Linux, with a short simulated session of wl-xcon's `main`;
+#     the eye box's Rust tests run in it only when the push changed what they test;
 #   - a newer push to the same ref cancels the older run;
 #   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per
 #     branch, just before its merge is asked for. It is never cancelled by a push.
@@ -60,6 +61,18 @@ jobs:
         env:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
+      # A push that touches no firmware does not even fetch Rust. Where the commit before the push is not to be had (a new branch,
+      # a forced push), main is compared with. A run that a newer push canceled leaves its change to the full check.
+      - name: Did the eye box's firmware change?
+        id: firmware
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BEFORE" || git fetch -q --depth=1 origin main
+          if git diff --quiet FETCH_HEAD HEAD -- firmware rust-toolchain.toml tests/golden/box-v1; then changed=false; else changed=true; fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.firmware.outputs.changed == 'true'
+        run: cargo test --locked --manifest-path firmware/Cargo.toml
 
   full:
     # Both compilers; the sanitizers on one of them; both ends of the Python range.
@@ -89,10 +102,15 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DXGAZE_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - run: cargo test --locked --manifest-path firmware/Cargo.toml
+        if: matrix.cxx == 'g++'  # once: no C++ compiler has a part in it
+      # KiCad and ngspice are installed here by the first task whose tests run them (the eye box's plan, Tasks 22 and 24). Until it does,
+      # WLXE_REQUIRE_TOOLS fails those tests rather than skip them. Pushes skip them.
       - run: pytest -q
         env:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
+          WLXE_REQUIRE_TOOLS: "1"
           WLXE_REQUIRE_HISTORY: "1"
 
   long:

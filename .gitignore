@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 /build*/
 dist/
+/firmware/target/
 .pytest_cache/
 
 # Neighboring checkouts, inside the repository where CI (or a worktree) puts them

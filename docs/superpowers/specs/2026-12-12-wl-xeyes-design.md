@@ -4,6 +4,8 @@
 
 **Changed after approval, the same day, facts only:** §3.1 (the sensor at 850 nm, mono only, Emergent's noise, a sixth camera), §9 stage 0 (the finder's pass number) and the notes marked *Corrected 2026-12-12*. No decision changed.
 
+**Amended 2026-12-25 for the eye box**, at each place marked *Amended, eye box design*. The two designs behind it: [the eye box](2026-12-19-eye-box-design.md) (2026-12-19) and [what the Basler cameras and head-free sessions change in it](2026-12-24-eye-box-basler-changes.md) (approved by the PI 2026-12-24, with the PI's answers of 2026-12-25). Where the two differ the second holds, and where this document says otherwise they hold. Nothing is ordered.
+
 **Labels.** **[call]** = my choice; the PI was not asked. **TARGET** = what we aim for, not measured. ARITHMETIC = calculated. ESTIMATE = judgment. INFERENCE = a reasoned step. ASSUMED = a chosen input. UNVERIFIED = not confirmed.
 **No speed, delay or precision of our rig has been measured.** Web pages were read 2026-12-12 unless a date is given. "(search text)" = a search engine's extract, to be re-read before ordering.
 
@@ -36,7 +38,7 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 **Choices inside it [call]:**
 - **Fit a spot shape to P1 and P4, do not threshold.** P4 will be about 1 pixel wide. Thresholding a spot that small steps between pixels (0.4-1.2 arcmin in a small simulation); fitting removed the steps (Cameras §2).
-- **One pulse starts both cameras.** The earlier plan let cameras run free (wl-sync, S3 §8). Two free cameras drift apart, so vergence would mix two instants. wl-sync still makes no trigger; our own small box does (§3.3).
+- **One pulse starts both cameras.** The earlier plan let cameras run free (wl-sync, S3 §8). Two free cameras drift apart, so vergence would mix two instants. wl-sync still makes no trigger; our own small box does (§3.3). *Amended, eye box design: one box for each rig, inside the booth; it also starts, feeds and lights the behavior cameras.*
 
 **Decisions that conflict, and what I followed**
 
@@ -56,6 +58,12 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 > booth unit on 12 to 24 V, the camera on 12 V at its GPIO plug), each on its own USB controller in the tracker's PC. There is no faster pair, no card for one, and no 29 January
 > date; the Blackflys are ordered by 12 February. **Read what follows, and every "example camera" and 1000/s figure in this document, as the survey that led there.** Still open: the lens's
 > sharpness at 43 cm. Full size at 500/s needs the camera's 8-bit converter ([Teledyne's page](https://softwareservices.flir.com/BFS-U3-04S2/latest/Model/spec.html), read 2026-12-19).
+>
+> *Amended, eye box design:* **a pair of Basler boA1936-400cm at 1000/s, over coax to a capture card, is the PI's tentative choice since 2026-12-23. It would replace the Blackfly
+> pair above and its fiber units; it is not final, and nothing is ordered.** The eye box is designed for it. Coax goes from the PC straight to each camera and powers it, so the box
+> gives an eye camera no supply, and there is no fiber unit. Trigger on the camera's Line 1 (5 V), exposure out on Line 2, inverted, each camera's ground kept apart from the box's.
+> **An image carries a 16-bit frame number and nothing else**, so must-have 5 below, the barcode's state with every image, is met by the box: it reads the barcode at every pulse and
+> says what each eye did at it ([the changes, §2 and §3](2026-12-24-eye-box-basler-changes.md#2-the-eye-cameras-wiring-replaces-the-designs-7-camera-input-and-8s-exposure-input)).
 
 **No camera is chosen (PI, round 15).** This section holds what any camera must do, the candidates, and how the choice gets made. A choice changes only this section, its file `cameras/<model>.toml`, one camera back end, and §3.6's camera table. Nothing else in the software may hold a camera's numbers.
 
@@ -111,6 +119,13 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 ### 3.2 The lamp
 
+> *Amended, eye box design* (welfare item 2; the PI, 2026-12-24 and 2026-12-25; [§6 of the changes](2026-12-24-eye-box-basler-changes.md#6-the-eye-lamp-welfare-item-2-changes-the-designs-10-the-eye-lamp)):
+> - **The highest working level is 70 W/m², not 88**, and the two sealed current limits are set there. The sum below stands as the allowance for all lamps together, about 90 at the
+>   animal's eyes; the behavior cameras' lamps take their share of it, up to 16.
+> - **Its levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70.** Setup starts at 2.
+> - **It is dark unless a person has opened the session as head-fixed**, or has confirmed that the head is fixed or that no animal is in the booth.
+> - The driver and the second sealed current limit sit in the eye box under a sealed cover. One shielded pair carries the LED's current to the plate; the gray filter stays sealed at the LED.
+
 - **One lamp, below the screen, lighting both eyes** (PI, round 14). It is one 850 nm LED behind a wide lens, giving a parallel beam at least 60 mm across. In a parallel beam an eye can sit anywhere.
 - **[call] LED:** Thorlabs M850L3 class, 900 mW least and 1100 mW typical at 1000 mA from 1 × 1 mm ([2015 catalog](https://www.thorlabs.com/catalogpages/Obsolete/2015/M395L3.pdf), search text; check that it is still sold). **Lens:** an aspheric condenser, 75 mm wide, 60 mm focal length, coated for 650-1050 nm, such as Thorlabs ACL7560U-B ([listing](https://www.3doptix.com/catalog/optics/lens/thorlabs/ACL7560U-B)). At 45 cm the even middle of the beam is about 67 mm; both eyes of any macaque need 56 mm (ARITHMETIC).
 - **Where:** lamp 25° below the line of sight, camera 35° below (Ressmeyer 2026). **It only just fits:** the 75 mm lens in its mount covers 20-30° below, between the screen's edge at 19.9° and the camera lens at 31.5° (ARITHMETIC). Make a cardboard mock-up before ordering.
@@ -151,25 +166,28 @@ A program on its own Linux PC that runs two eye cameras, finds each eye's pupil,
 
 ### 3.3 The eye box (trigger, levels, protection)
 
-A small microcontroller board **[call]** in one case:
-1. makes the 500 or 1000/s pulse that starts both cameras, and counts the pulses;
-2. brings that pulse and the sync box's 5 V barcode to the camera's level (from 3.3 V for the Blackfly to about 15 V for the Baumer; built last, once the camera is known);
-3. passes the left camera's exposure to the sync box (GPIO26, 5 V, falling edge) through an isolator, so a wrong camera setting cannot put 24 V into it;
-4. counts both cameras' exposures against its pulses and reports any difference;
-5. raises and drops the motors' power relay;
-6. sets the lamp's level through the driver's level input, once at setup and never during a session. It can only go below the sealed cap.
+*Amended, eye box design:* **replaced** by [the eye box design](2026-12-19-eye-box-design.md) of 2026-12-19 and [its changes](2026-12-24-eye-box-basler-changes.md) of 2026-12-24. In short, one shielded box in the booth:
+1. makes the 500 or 1000/s pulse that starts both eye cameras, and on every 5th or 10th of those pulses starts five behavior cameras;
+2. records for every pulse the barcode's level, and what each eye camera did at it;
+3. sends the left camera's exposure to the sync box as a light pulse on a fiber, and gets the barcode on another;
+4. sets the eye lamp's level, below the sealed cap, and switches the behavior cameras' lamps, all under welfare item 2;
+5. feeds the motors through a relay that is open while recording (welfare item 4), and reads the setup number;
+6. talks to the tracker's PC over a pair of fibers of its own.
+
+What stood here until 2026-12-25 (levels up to 15 V for the Baumer, a copper path to the sync box's GPIO26 through an isolator, the lamp's level "once at setup and never during a session") no longer holds.
 
 ### 3.4 Motors and mounts
 
 - **Motors** (Motors §7.5, option A): one sideways slide carries both cameras; one braked focus slide per camera. Height by hand, in slots. The lamp never moves. Power is cut by relay while recording. A move needs a person at the rig to confirm it, and stops at hard ends.
 - **First buy one slide**, and test it and one lamp (Motors §7.6). **If the lamp fails the test:** lamp on a hand-locked plate and focus motors only, the PI's fallback.
 - **Two keyed positions:** direct view and stereoscope. One plate holds cameras, slides and lamp, and drops onto pins in either place. The stereoscope shows only ±12°, which the lamp covers (P1 at most 44° from the cornea's center, against its edge at 49°; Cameras §7.1 formula, ARITHMETIC). The lamp's centerline clears the near mirror by only 4.8-6.1° (optics drawing §5), so the beam's edge may strike the mirror: check in the mock-up.
-- **Every position has a setup number**, read from a keyed plug on the plate. Settings and calibration maps are saved under it. A new number means recalibrate.
+- **Every position has a setup number**, read from a keyed plug on the plate. Settings and calibration maps are saved under it. A new number means recalibrate. *Amended, eye box design: a contact in each position's pin block codes the number, and the box reads it.*
+- *Amended, eye box design:* the relay and the slides' controllers sit in the eye box, which refuses to close the relay while a session is open. The brakes hold without power. The plate, and each camera's body on it, are insulated.
 - **One eye alone** (round 6): in direct view, a flat filter that blocks visible light and passes 850 nm, in front of one eye **[call]**. The animal sees nothing through it; the camera still sees the eye. Its effect on P1 and P4 is checked on the model eye.
 
 ### 3.5 Computer, network, model eye
 
-- **PC:** Linux, its own machine. Needs 8 or more fast cores; slots for the camera's card and the USB card; four fast drive slots for video, two filled; a **direct 10-gigabit fiber link to the task PC**, no switch between and no electrical path from the rig's PC to the task PC (PI, 2026-12-13), and a **10-gigabit port to the lab**. That is more than an ordinary desktop's lanes, so a workstation board. A second system drive holds Windows for OpenIris.
+- **PC:** Linux, its own machine. Needs 8 or more fast cores; slots for the camera's card and the USB card; four fast drive slots for video, two filled; a **direct 10-gigabit fiber link to the task PC**, no switch between and no electrical path from the rig's PC to the task PC (PI, 2026-12-13), and a **10-gigabit port to the lab**. That is more than an ordinary desktop's lanes, so a workstation board. A second system drive holds Windows for OpenIris. *Amended, eye box design: the camera's card is a capture card with one coax for each eye camera, while the Basler pair is the tentative choice; and the control link's adapter takes a USB port.*
 - **Video storage** (PI, round 15). Fast drives in the PC hold the day: one 8 TB drive per camera, 4.4 hours at full size. **The drives are 4 TB per eye (PI, 2026-12-13), so half that: the full-size hours here are for bursts, and a session records condensed.** After the session each one-minute file is compressed **without any loss [call]**, so a re-run gives the same answer; copied to the NAS; read back, unpacked and compared with the original's checksum; **and only then removed from the PC.** Nothing is compressed or copied during a session. A second pair of drives doubles what the PC holds.
   **Amended 2026-12-25 (PI):** the drives are **8 TB per eye**, not 4. During a session the rig keeps every 4th image, and besides it the images around blinks and losses and the regular checks. Each recording ends with 30 s in full, not 2 minutes, held in memory. After the session it makes a small lossy copy, which is what stays for good, and sends the measurements first and video later. The two drives make one volume; if one fails, that day's video of both eyes is lost, and the measurements lie on another drive. An 8-hour day then fills about 7.1 TB an eye (ARITHMETIC, 1200 × 478 at 1000/s, 21 % of the time lost to blinks, ASSUMED). This holds wherever this page says 4 TB or 2 minutes at the end: here, in §3.6 and in §4's table of files. [Version 2 of the files, Part 2](2026-12-23-files-v2-design.md).
 - **The NAS does not exist yet** (it is planned). What the tracker needs from it: **about 16 TB a week for condensed video, which sessions record, and 71 for full, which is for short bursts only** (§3.6, PI 2026-12-13), a 10-gigabit link, and 0.3 GB/s of writing and reading together. **If it isn't there, the PC keeps every file and warns; nothing is deleted.** Full video (bursts only) then fills the drives in one 4-hour day; condensed, the video of sessions, in about five.
@@ -187,7 +205,7 @@ The PI buys; agents never order. $ unless marked; €1 = $1.15 ASSUMED. **Nothin
 | LED driver with supply; second current limit | 423 + 40 | S0 §7.10, 2026-09-27; ESTIMATE | with the lamp |
 | Cap filter, 25 mm | 126 | S0, for OD 1.0 | strength from the meter reading |
 | 2 lens filters, 850 nm | 481 | search text | thread follows the lens |
-| Eye box | 150 | ESTIMATE | its voltages follow the camera |
+| Eye box | 150 | ESTIMATE. *Amended, eye box design:* **no longer enough.** Not priced yet: the shielded enclosure, a certified supply of about 100 W with its small shield, the filtered feed-through, two boards, fiber parts, the keyed connector and its cables | the PI orders, after the plan's Task 28 |
 | 3 slides, 3 controllers, brakes, relay, brackets | 519 + 435 | Motors §7.5; the slide's page shows two prices; rest ESTIMATE | one slide first; check it carries the camera |
 | Plates and pins, two positions | 350 | ESTIMATE | after the mock-up; holes follow the camera |
 | Tracker PC (workstation); Linux and Windows drives | 4,000 + 200 | ESTIMATE | nothing |
@@ -304,7 +322,7 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 | Format version, tracker and version, setup number, settings number | yes | name only |
 | Pulse count; gap since the last | yes | frame number |
 | Mid-exposure time on wl-xcon's clock, and its error; time sent | yes | absent: arrival time, labeled so |
-| Barcode state | yes | no |
+| Barcode state | yes. *Amended, eye box design: "unknown" with cameras that cannot read it; the box's reading is never put here* | no |
 | Per eye: validity, reason, who says so | measured | "inferred"; never "blink" |
 | Per eye: P1 − P4; pupil − P1; lamp number (always 1 for now); confidence of each | yes | computed from its positions |
 | Per eye: pupil mm, lids, torsion (empty) | yes | pupil in pixels |
@@ -318,7 +336,7 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 
 | File | Holds |
 |--|---------|
-| `live.bin`, `live.json` | Every frame, every measurement, fixed rows: pulse count; each camera's frame number, camera time and PC lab time; **barcode state on every frame**; all of §4. Never changed after closing. The `.json` names each column, unit and clock |
+| `live.bin`, `live.json` | Every frame, every measurement, fixed rows: pulse count; each camera's frame number, camera time and PC lab time; **barcode state on every frame** (*amended, eye box design: with the Basler pair it is the box's, kept once for each pulse, in version 2 of the files*); all of §4. Never changed after closing. The `.json` names each column, unit and clock |
 | `patches.bin` | 24 × 24 pixels around P1 and P4: about 8 GB/h at 1000/s (ARITHMETIC). Lets spots be refitted for a whole session when the video is condensed **[call]** |
 | `video/` | Raw one-minute files, each with first and last frame, start and end lab time, clock state, checksum, full or condensed; compressed after the session (§3.5). **Full:** everything. **Condensed:** 2 minutes at the start, 2 at the end, and every blink and lost stretch with 0.5 s around it; and, that nothing the tracker sees has a part in, one image each 100 ms and 2 s of each minute (PI, 2026-12-13; [the files' contract](../../contracts/xeyes-files.md#video) has the settings) |
 | `settings.jsonl`, `events.jsonl` | Changes; clock-sync state; drops, temperatures, restarts |
@@ -334,8 +352,8 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 |--|---------|
 | wl-xcon | The sample format and reader; per-eye validity; OpenIris adapter; joining; fast rule; a 50 ms wait before scoring an answer; pause and restart; console pages; warn when a task's targets lie past the farthest dots where P4 was seen at that background brightness. Documents: S0 §7, S5, architecture, ADR-0003, the EYE decisions |
 | wl-xpreproc | A reader for `xeyes/`; a second raw definition for pupil − P1; rules in ms where they count samples, for 1000/s; its search for OpenIris's file name |
-| wl-sync | Test 1000 edges/s on GPIO26 (its text assumes about 500); confirm the eye box on the barcode output; note that eye cameras are now started by the eye box |
-| wl-xcamacq | No eye cameras. Behavior cameras, lamps and filters to 940 nm |
+| wl-sync | Test 1000 edges/s on GPIO26 (its text assumes about 500); confirm the eye box on the barcode output; note that eye cameras are now started by the eye box. *Amended, eye box design: exposure and barcode go over two fibers; [the asks](../../asks/wl-sync.md)* |
+| wl-xcamacq | No eye cameras. Behavior cameras, lamps and filters to 940 nm. *Amended, eye box design: now wl-xspectator. The box gives its five cameras trigger, barcode and power, and drives its lamps' flash and mode lines; [the asks](../../asks/wl-xspectator.md)* |
 | wl-stack, wl-orchestrator | A setup recipe and lab-time service for this PC; **the NAS's size and link (§3.5)**; the repository's address |
 
 ## 6. What the console shows
@@ -358,11 +376,14 @@ Each eye, each sample: **good**, or **blink, P1 lost, P4 lost, pupil lost, late,
 | NAS missing, full or slow; a copy that does not match | Files stay on the PC; warn; try again. **Nothing is deleted** until its copy is checked |
 | Bad setting | Values outside limits are refused. If lost samples double after a change, offer the old values |
 | Lamp off or dim | Seen as P1's brightness falling; warn. The program never turns a lamp up to compensate |
-| Cameras out of step | Vergence marked unusable; each eye alone stays good |
+| Cameras out of step | Vergence marked unusable; each eye alone stays good. *Amended, eye box design: also while it is unproved which pulse an eye's image belongs to. Trials go on and are scored, the samples are marked, and the eye is started again between two trials; if that fails, the session pauses and a person decides (the PI, 2026-12-25)* |
+| *Amended, eye box design:* the eye box is not heard | The motors' relay opens after 1 s. Pulses go on. The lamps go dark after 60 s, and a person confirms again |
+| *Amended, eye box design:* the eye box restarts in a session | Lamps dark at once. Within 60 s the tracker takes the session up again, never above its own level, and starts the pulses; the gap is recorded and warned of. Motor power stays off until the session ends |
+| *Amended, eye box design:* the setup number changes in a session | A fault, and a warning |
 
 **For the PI's welfare review before any animal, as numbered items:**
 1. The automatic pause and restart.
-2. The lamp: working level (0.88 of the human limit at most), fixed cap, meter reading before any animal, who may open the cover.
+2. The lamp: working level (0.88 of the human limit at most; *amended, eye box design: 70 W/m² for the eye lamp, and all lamps together under the same limit*), fixed cap, meter reading before any animal, who may open the cover. *Amended, eye box design: it covers the behavior cameras' lamps too, which stay dark in every session until the PI has seen their light at the nearest place the eyes can reach.*
 3. The blink wait: reward comes 50 ms later, and a trial can end as "blink" with neither reward nor error.
 4. The motors near the face: power cut while recording, a person's confirmation at the rig.
 
@@ -401,7 +422,7 @@ Dates and durations are ESTIMATES. Each gate is go or stop.
 | Waits for | Work |
 |---|---|
 | One bench camera, its lens, the lamp | First camera back end, lamp tests, compression on real images |
-| Makers' answers, then the PI's choice | The pair, its card and lenses, eye box levels, stage 2, final plates |
+| Makers' answers, then the PI's choice | The pair, its card and lenses, eye box levels, stage 2, final plates. *Amended, eye box design: the box no longer waits; its logic and boards are built for the tentative Basler pair by [its plan](../plans/2026-12-25-eye-box.md), and ordered by the PI* |
 | Blackfly pair | OpenIris rehearsal and comparison |
 | The NAS | Copying; full video for more than one day |
 | Model eye | Precision, daily check |
@@ -421,18 +442,18 @@ Building all of it: about 13-16 weeks (ESTIMATE: the spike's 7-10 weeks plus the
 |-|-----------|-------|
 | 1 | **P4 too dim or too jittery on real eyes**, above all with small pupils on bright backgrounds. One lamp near the limit helps (§3.2). OpenIris would suffer too | One bench camera, the lamp, model eye: days. Only an animal truly answers |
 | 2 | **The lamp does not fit** between screen and camera, gives less light than calculated, or is uneven across both eyes | Cardboard mock-up: now, free. Then one lamp and a meter |
-| 3 | **Time:** three large builds at once, and **the camera is open**: answers, a loan and a choice by 29 January, over the holidays | Send the makers' questions now. Fallback: Blackfly pair at 500/s, ordered by 12 February |
+| 3 | **Time:** three large builds at once, and **the camera is open**: answers, a loan and a choice by 29 January, over the holidays | Send the makers' questions now. Fallback: Blackfly pair at 500/s, ordered by 12 February. *Amended, eye box design: a Basler pair is the tentative choice (§3.1), and the box's plan does not wait for the order* |
 | 4 | **Blinks and glints marked wrongly on real eyes**: rewards for false positions. One lamp gives no second P1 to check against | First hour of animal video, by hand |
 | 5 | **Lost images or rare long delays at 1000/s on Linux** while writing 1 GB/s; nothing published for any candidate | Full-rate simulated stream, 8 h: now, at reduced size if the drives are not bought |
 | 6 | **The upper corners have no gaze at all** with one lamp: a task that puts targets there cannot run | Calibration shows it; move targets, or §3.7 |
 | 7 | **The lens is not sharp at 43 cm**, or the quiet mode is missing or slow | One lens on the bench camera; the makers' answers |
 | 8 | **The same-video comparison cannot be done**: OpenIris's video format is unknown | One minute of Blackfly video |
-| 9 | **The barcode is read at an unknown moment in the exposure** | Stage 2, test 4; exposure pulses are the second way |
+| 9 | **The barcode is read at an unknown moment in the exposure** | Stage 2, test 4; exposure pulses are the second way. *Amended, eye box design: with the Basler pair the box reads it, at every pulse* |
 | 10 | **Coarse gaze too poor to score**: it moves 0.2-1° or more as the pupil changes (Kimmel 2012, via S5) | Simulation now; two background levels in stage 4 |
 | 11 | **The NAS is not there, or far too small, when full video starts.** Sessions record condensed; full video is for bursts. A month of full video at 4 hours a day, which no session does, would be about 290 TB before compression | Tell whoever plans the NAS now; measure compression on the first real images; the switch |
 | 12 | **The sensor in the Baumer and all three Emergents ends one day.** [Sony's page](https://www.sony-semicon.com/en/products/is/industry/global-shutter.html) lists it as available; no maker's end notice was found (Search 2 §3). Low | Ask in writing with the quote; keep the camera interface |
-| 13 | **Motors or the cameras' supply add noise to recordings** | Saline test |
+| 13 | **Motors or the cameras' supply add noise to recordings** | Saline test. *Amended, eye box design: a shielded box, the motors without power while recording, and a noise test at the rig that includes the PC's supply, which feeds the eye cameras over the coax* |
 
 ## 13. Questions for the PI
 
-None open. The camera is chosen (§3.1). One date to keep: **12 February 2027**, to order the Blackfly pair.
+None open. The camera is chosen (§3.1). One date to keep: **12 February 2027**, to order the Blackfly pair. *Amended, eye box design: the choice is open again, with a Basler pair as the tentative one (§3.1).*

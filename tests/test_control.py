@@ -19,7 +19,7 @@ from consoles import WHO, Console, Hand, videos, wait_for
 from wl_xgaze import files
 from wl_xgaze.live import Mark
 
-LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 88]
+LEVELS = [0, 2, 3, 4, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]
 COMMANDS = ["facts", "open", "close", "speed", "lamp", "video", "suggest", "accept", "set", "automatic", "apply", "check", "move", "state", "restart", "warn"]
 
 
@@ -44,7 +44,7 @@ def test_the_console_learns_what_there_is(running):
     facts = running.do("facts")
     assert facts["commands"] == COMMANDS
     assert facts["speeds_hz"] == [500, 1000]
-    assert facts["lamp"] == {"levels_w_m2": LEVELS, "absent": ""}
+    assert facts["lamp"] == {"levels_w_m2": LEVELS, "first_w_m2": 2, "absent": ""}
     assert facts["motors"]["absent"] == "no motors"
     assert len(facts["settings"]) == 29
     for one in facts["settings"]:
@@ -193,17 +193,17 @@ def test_odd_senders_do_not_stop_it(running):
 
 
 def test_a_lamp_level_above_the_cap_does_not_exist(running):
-    assert max(running.do("facts")["lamp"]["levels_w_m2"]) == 88
+    assert max(running.do("facts")["lamp"]["levels_w_m2"]) == 70
     running.do("lamp", who=WHO, level_w_m2=40)
     for level in [*range(-5, 200), 1 << 8 | 40, 1 << 16 | 40, 1 << 32 | 40, (1 << 63) - 1]:
         if level in LEVELS:
             continue
-        assert "not one of the lamp's levels: 0, 10, 20" in running.no("lamp", who=WHO, level_w_m2=level)
-    for level in (40.0, 87.9, 1e9, "40", [40], True):
+        assert "not one of the lamp's levels: 0, 2, 3, 4, 6" in running.no("lamp", who=WHO, level_w_m2=level)
+    for level in (40.0, 69.9, 1e9, "40", [40], True):
         assert "whole number" in running.no("lamp", who=WHO, level_w_m2=level)
     for other in ({"levels_w_m2": [200]}, {"cap": 200}, {"percent": 100}):
         assert "unknown" in running.no("lamp", who=WHO, level_w_m2=40, **other)
-    assert "no setting is called" in running.no("set", who=WHO, eye="both", settings={"lamp_w_m2": 88})
+    assert "no setting is called" in running.no("set", who=WHO, eye="both", settings={"lamp_w_m2": 70})
     assert running.state()["lamp_w_m2"] == 40
     for level in LEVELS:
         assert running.do("lamp", who=WHO, level_w_m2=level)["level_w_m2"] == level == running.state()["lamp_w_m2"]

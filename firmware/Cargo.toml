@@ -1,0 +1,13 @@
+# The eye box's firmware: docs/superpowers/plans/2026-12-25-eye-box.md, Call 1. Test it on any computer:
+#     cargo test --manifest-path firmware/Cargo.toml
+[workspace]
+resolver = "3"
+members = ["proto"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/westerberg-lab-be/wl-xgaze"
+publish = false
