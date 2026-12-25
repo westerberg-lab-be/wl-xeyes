@@ -21,14 +21,15 @@ no real back end does yet (XY-002). The files cannot tell it from a lost image b
 ## The way in for cameras from elsewhere (2026-12-24, branch `camera-way-in`, cut from `xcore-1`, not merged)
 
 **A camera back end that lives outside this repository can be built in by name** (`WL_CAMERA_BACKENDS`, `xcore/include/xcore/backends.hpp`; how, and what is
-promised: `docs/xcore.md`), and `xgaze-track --left NAME:SERIAL` takes its camera. None is built in by default; a name that is not there refuses to start. Tried with
-a dummy only (`tests/backends/`, `tests/test_backends.py`; the tests that build it are `long`). **No release may have one:** `xcore/cmake/no_back_ends.cmake` checks.
+promised: `docs/xcore.md`), and `xgaze-track --left NAME:SERIAL` takes its camera. None is built in by default; a name that is not there refuses to start.
+**Only a `CameraError` leaves a back end**, whatever it throws, so the other eye goes on after a restart; each one's commit is found at every build. Tried with
+dummies only (`tests/backends/`, `tests/test_backends.py`; the tests that build it are `long`). **No release may have one:** `xcore/cmake/no_back_ends.cmake` checks.
 **Next:** the first real back end, outside this repository.
 
 ## The shared layer (2026-12-24, branch `xcore-1`)
 
 **What wl-xspectator needs too is in `xcore/`**, a CMake project and a namespace of its own: cameras, clocks, the drive's room, the restarter, the console's
-link (`docs/xcore.md`). Moved, not changed: `tools/xcore_moved.py` shows it. The old paths lead there. A change to it is made and reviewed here.
+link (`docs/xcore.md`). Moved, not changed, in dc8ec4c: `tools/xcore_moved.py` shows it; changed since where the way in needed it. The old paths lead there. A change to it is made and reviewed here.
 The PI, 2026-12-24: "Merge now", before XY-076, which stays open with welfare item 1's review.
 
 ## Where the build is (2026-12-23)
