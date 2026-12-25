@@ -868,7 +868,13 @@ void Tracker::start() {
       side.camera->stop();
     }
   }
-  if (started == 0) throw CameraError("no camera could be started: " + not_started[0] + (not_started[0].empty() || not_started[1].empty() ? "" : "; ") + not_started[1]);
+  if (started == 0) {
+    std::string why;
+    for (std::size_t k = 0; k < 2; ++k) {
+      why += (k == 0 ? "" : "; ") + (not_started[k].empty() ? path.sides[k].not_opened : not_started[k]);
+    }
+    throw CameraError("no camera could be started: " + why);
+  }
   for (std::size_t k = 0; k < 2; ++k) {
     if (!not_started[k].empty()) path.sides[k].not_opened = not_started[k];
   }
