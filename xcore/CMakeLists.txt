@@ -76,3 +76,6 @@ target_link_libraries(xcore PUBLIC Threads::Threads PRIVATE xcore::toml)
 # As wl-xgaze's own: no fused multiply-adds, so that numbers differ as little as they can from machine to machine.
 target_compile_options(xcore PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
 target_compile_definitions(xcore PRIVATE XCORE_VERSION="${PROJECT_VERSION}")
+
+# Cameras from elsewhere, by name: WL_CAMERA_BACKENDS. A program that takes them links xcore::backends too.
+include(cmake/backends.cmake)

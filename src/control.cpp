@@ -963,13 +963,20 @@ struct Control::Work {
     const std::string at = preview ? preview->address() : "";
     out["pictures"] = {{"port", at.empty() ? Json(nullptr) : Json(port_of(at))}, {"per_second", parts.pictures_per_second}, {"topics", Preview::kTopics}};
     out["storage"] = {{"name", parts.storage_name.empty() ? Json(nullptr) : Json(parts.storage_name)}};
+    if (!parts.back_ends.empty()) {
+      out["back_ends"] = Json::array();
+      for (const auto& [name, commit] : parts.back_ends) out["back_ends"].push_back({{"name", name}, {"commit", commit}});
+    }
     return out;
   }
 
   /// What the cameras, the eye box and this PC say of themselves, for a recording that begins now.
   Hardware hardware_now() const {
     Hardware out;
-    for (std::size_t k = 0; k < 2; ++k) out.cameras[k] = tracker->report(k == 0 ? Eye::left : Eye::right);
+    for (std::size_t k = 0; k < 2; ++k) {
+      out.cameras[k] = tracker->report(k == 0 ? Eye::left : Eye::right);
+      if (!parts.read_by[k].empty()) out.cameras[k].read += " (" + parts.read_by[k] + ")";
+    }
     out.heat = [gate = heat_gate](Eye eye) { return gate->heat(eye); };
     out.box = parts.box;
     out.moved = moved;

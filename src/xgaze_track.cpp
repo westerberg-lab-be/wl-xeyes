@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "kept.hpp"
+#include "xcore/backends.hpp"
 #include "xgaze/control.hpp"
 #include "xgaze/copy.hpp"
 #include "xgaze/lamp.hpp"
@@ -48,11 +49,15 @@ constexpr const char* kUsage =
     "             [--video full|condensed]]\n"
     "            [--control HOST:PORT [--pictures HOST:PORT] [--lamp simulated]\n"
     "             [--lost-over SECONDS]]\n"
+    "            [--left-back-end FILE] [--right-back-end FILE]\n"
     "\n"
     "CAM          sim:FILE     goes round and round a raw video, at the camera's rate\n"
     "             file:PATH    plays a raw video once, by the times on it\n"
     "             push:SOCKET  takes each image from a program that connects to SOCKET\n"
     "             (docs/contracts/raw-video.md; whose eye the images say they are is not asked)\n"
+    "             NAME:SERIAL  the camera of that serial number, by a back end that was built in (docs/xcore.md)\n"
+    "--left-back-end, --right-back-end\n"
+    "             what else that camera needs: a settings file that its back end reads. For NAME:SERIAL only\n"
     "--settings   the cameras' files, and each eye's settings (include/xgaze/setup.hpp)\n"
     "--to         where the samples go, by UDP (docs/contracts/live-sample.md)\n"
     "--time       where the rig answers time messages, by UDP (docs/contracts/time-messages.md). Without it every time\n"
@@ -80,12 +85,29 @@ constexpr const char* kUsage =
     "\n"
     "xgaze-track --session-over FOLDER --who WHO\n"
     "             writes wl-xcon's word that the session whose xeyes/ folder this is is over, and ends: xgaze-run has it do so\n"
-    "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n";
+    "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n"
+    "\n"
+    "xgaze-track --back-ends\n"
+    "             prints the camera back ends that were built in, NAME and its commit, one a line, or none, and ends\n";
 
 volatile std::sig_atomic_t asked_to_stop = 0;
 
 /// What `xgaze-run` shares with this program, if it started it.
 std::optional<xgaze::Kept> kept;
+
+/// Whether that is a camera of a back end built in (NAME:SERIAL), and none of our own three.
+bool from_elsewhere(std::string_view source) {
+  const std::string_view kind = source.substr(0, source.find(':'));
+  return kind != "sim" && kind != "file" && kind != "push";
+}
+
+/// Its back end, and its serial number. Throws `std::invalid_argument` for a name that is not in this build, or no serial.
+std::pair<const xcore::BackEnd&, std::string> back_end_of(const std::string& source) {
+  const std::size_t colon = source.find(':');
+  const xcore::BackEnd& one = xcore::back_end_named(source.substr(0, colon));
+  if (colon == std::string::npos || colon + 1 == source.size()) throw std::invalid_argument(source + ": not NAME:SERIAL");
+  return {one, source.substr(colon + 1)};
+}
 
 /// **Never two trackers on one camera**: a lock on its name, which the system holds for this program and lets go when the program
 /// is gone, however it went. Throws `CameraError`, with who has it.
@@ -94,7 +116,8 @@ class CameraLock {
   explicit CameraLock(const std::string& source) {
     const std::size_t colon = source.find(':') + 1;
     std::error_code error;
-    const std::string name = source.substr(0, colon) + fs::weakly_canonical(source.substr(colon), error).string();
+    // A file or a socket by where it is, however it was written; a serial number as it stands, whatever folder this runs in.
+    const std::string name = from_elsewhere(source) ? source : source.substr(0, colon) + fs::weakly_canonical(source.substr(colon), error).string();
     std::uint64_t sum = 14695981039346656037ULL;  // FNV-1a: the same name, the same file
     for (const char c : name) sum = (sum ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
     std::array<char, 40> file;
@@ -151,7 +174,12 @@ xgaze::CameraFacts facts_of(const std::string& given, xgaze::CameraFacts facts) 
   return facts;
 }
 
-std::unique_ptr<xgaze::Camera> camera(const std::string& given, xgaze::CameraFacts facts, xgaze::Clock& clock) {
+/// `settings`: a back end's own file; empty for our own three.
+std::unique_ptr<xgaze::Camera> camera(const std::string& given, xgaze::CameraFacts facts, const std::string& settings, xgaze::Clock& clock) {
+  if (from_elsewhere(given)) {
+    const auto [one, serial] = back_end_of(given);
+    return one.camera({facts, serial, settings, clock});
+  }
   const std::size_t colon = given.find(':');
   const std::string kind = given.substr(0, colon), where = colon == std::string::npos ? "" : given.substr(colon + 1);
   if (where.empty()) throw std::invalid_argument(given + ": not sim:FILE, file:PATH or push:SOCKET");
@@ -159,8 +187,7 @@ std::unique_ptr<xgaze::Camera> camera(const std::string& given, xgaze::CameraFac
     return std::make_unique<xgaze::SimCamera>(facts, all_images(where, facts), facts.rate_hz, xgaze::Faults{}, clock);
   }
   if (kind == "file") return std::make_unique<xgaze::FileCamera>(where, true, facts, clock);
-  if (kind == "push") return std::make_unique<xgaze::PushCamera>(where, facts);
-  throw std::invalid_argument(given + ": not sim:FILE, file:PATH or push:SOCKET");
+  return std::make_unique<xgaze::PushCamera>(where, facts);
 }
 
 /// A camera whose images could not even be read: it says so when it is opened, as a real one does that is not there.
@@ -176,9 +203,9 @@ class NotThere final : public xgaze::Camera {
   const std::string why_;
 };
 
-std::unique_ptr<xgaze::Camera> camera_or_why_not(const std::string& given, const xgaze::CameraFacts& facts, xgaze::Clock& clock) {
+std::unique_ptr<xgaze::Camera> camera_or_why_not(const std::string& given, const xgaze::CameraFacts& facts, const std::string& settings, xgaze::Clock& clock) {
   try {
-    return camera(given, facts, clock);
+    return camera(given, facts, settings, clock);
   } catch (const xgaze::CameraError& e) {
     return std::make_unique<NotThere>(facts, e.what());
   }
@@ -286,9 +313,15 @@ int run(std::span<char*> args) {
     std::fprintf(stderr, "xgaze-track: wl-xcon's word that the session is over was not written: %s\n", why.c_str());
     return 1;
   }
+  if (args.size() == 2 && std::string_view(args[1]) == "--back-ends") {
+    if (xcore::back_ends().empty()) std::puts("none");
+    for (const xcore::BackEnd& one : xcore::back_ends()) std::printf("%s %s\n", std::string(one.name).c_str(), std::string(one.version).c_str());
+    return std::fflush(stdout) == 0 ? 0 : 1;
+  }
   std::map<std::string, std::string> given{{"--clock", "real"}};
   const std::set<std::string> names{"--left", "--right", "--settings", "--to", "--time", "--clock", "--record", "--storage", "--under", "--video",
-                                    "--session", "--animal", "--viewing", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by"};
+                                    "--session", "--animal", "--viewing", "--control", "--pictures", "--lamp", "--lost-over", "--kept-by",
+                                    "--left-back-end", "--right-back-end"};
   for (std::size_t k = 1; k < args.size(); k += 2) {
     const std::string name = args[k];
     if (!names.contains(name) || k + 1 == args.size()) {
@@ -308,8 +341,20 @@ int run(std::span<char*> args) {
   }
   std::signal(SIGPIPE, SIG_IGN);  // who read what this says may be gone; the samples go on
   std::vector<std::unique_ptr<CameraLock>> locks;
-  if (given.contains("--kept-by")) {
-    kept.emplace(xgaze::Kept::at(std::atoi(given["--kept-by"].c_str())));
+  if (given.contains("--kept-by")) kept.emplace(xgaze::Kept::at(std::atoi(given["--kept-by"].c_str())));
+  std::array<std::string, 2> read_by;  // the back end of each eye's camera, for its files
+  for (const auto& [k, eye] : {std::pair{0, std::string("--left")}, {1, std::string("--right")}}) {
+    if (from_elsewhere(given[eye])) {
+      const xcore::BackEnd& one = back_end_of(given[eye]).first;
+      read_by[static_cast<std::size_t>(k)] = "back end " + std::string(one.name) + ", " + std::string(one.version);
+    } else if (given.contains(eye + "-back-end")) {
+      throw std::invalid_argument(eye + "-back-end is for a camera NAME:SERIAL, and " + given[eye] + " is none");
+    }
+  }
+  if (from_elsewhere(given["--left"]) && given["--left"] == given["--right"]) {
+    throw std::invalid_argument(given["--left"] + ": one camera, and given for both eyes");
+  }
+  if (kept) {
     for (const std::string& source : std::set{given["--left"], given["--right"]}) locks.push_back(std::make_unique<CameraLock>(source));
   }
   const bool in_step = given["--clock"] == "stepped";
@@ -352,7 +397,8 @@ int run(std::span<char*> args) {
         throw xgaze::CameraError(source + " sends images at its own speed, which nothing here can change");
       }
       header.um_per_px[k] = static_cast<float>(one.camera.um_per_px);
-      eyes[k] = {camera_or_why_not(source, one.camera, clock), one.find, one.judge};
+      const auto settings = given.find(k == 0 ? "--left-back-end" : "--right-back-end");
+      eyes[k] = {camera_or_why_not(source, one.camera, settings == given.end() ? "" : settings->second, clock), one.find, one.judge};
     }
     run = std::uniform_int_distribution<std::uint32_t>(1)(random);
     return std::make_unique<xgaze::Tracker>(std::move(eyes[0]), std::move(eyes[1]),
@@ -365,6 +411,8 @@ int run(std::span<char*> args) {
   std::unique_ptr<xgaze::EyeBox> box;
   if (given["--left"].starts_with("sim:") && given["--right"].starts_with("sim:")) box = std::make_unique<xgaze::SimEyeBox>();
   parts.box = box.get();
+  for (const xcore::BackEnd& one : xcore::back_ends()) parts.back_ends.emplace_back(one.name, one.version);
+  parts.read_by = read_by;
   parts.record = places(given);
   parts.keep = full ? xgaze::Keep::full : xgaze::Keep::condensed;
   if (const auto where = storage(given)) std::tie(parts.storage_name, parts.storage_root) = *where;
@@ -389,6 +437,9 @@ int run(std::span<char*> args) {
   if (rig) rig->start();
   std::fprintf(stderr, "xgaze-track %s: run %u, samples to %s\n", std::string(xgaze::version()).c_str(), run, given["--to"].c_str());
   std::fprintf(stderr, "xgaze-track: %s\n", control->recorder() ? "recording" : "nothing is recorded");
+  for (const xcore::BackEnd& one : xcore::back_ends()) {
+    std::fprintf(stderr, "xgaze-track: camera back end built in: %s, %s\n", std::string(one.name).c_str(), std::string(one.version).c_str());
+  }
   if (given.contains("--control") && !kept) std::fprintf(stderr, "xgaze-track: answers at %s\n", control->address().c_str());
   if (!rig) std::fprintf(stderr, "xgaze-track: no --time: every sample says when its image came, on this PC's clock\n");
   std::uint64_t said = 0, untrusted = 0, sent = 0, recordings = 0;

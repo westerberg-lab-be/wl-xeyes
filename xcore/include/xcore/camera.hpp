@@ -252,13 +252,14 @@ class Camera {
   /// What the camera is, and the rate and exposure it is set to.
   const CameraFacts& facts() const noexcept { return facts_; }
 
-  /// Everything that can fail or takes memory. Throws `CameraError`.
+  /// Everything that can fail or takes memory. Throws `CameraError`, **and nothing else, whatever `do_open` throws**; the camera is then closed.
   void open();
 
   /// Whether the camera took it, under a name of `facts`. One that cannot change it says false.
   bool set(std::string_view name, double value) noexcept;
 
-  /// Images start now. Throws `CameraError` unless open. From here on nothing allocates or throws.
+  /// Images start now. Throws `CameraError` unless open, and where it fails; nothing else, whatever `do_arm` throws. From here on nothing
+  /// allocates or throws.
   void arm();
 
   /// The next image, waiting for it no longer than `wait`. After `Lost` or `Ended`, the same again; after `Broken`, the next one.

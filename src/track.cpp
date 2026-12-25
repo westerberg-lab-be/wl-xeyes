@@ -11,6 +11,7 @@
 #include "at_one_pulse.hpp"
 #include "trigger_match.hpp"
 #include "path.hpp"
+#include "xcore/only_camera_errors.hpp"
 #include "xgaze/pair.hpp"
 
 namespace xgaze {
@@ -93,6 +94,14 @@ struct GoneOver {
 std::size_t bytes_of(const CameraFacts& facts) {
   return pixel_bytes(static_cast<std::uint16_t>(facts.width), static_cast<std::uint16_t>(facts.height), facts.pixel_format);
 }
+/// What a camera says of itself. That it cannot is no reason to go without its images.
+CameraReport report_of(const Camera& camera) {
+  try {
+    return camera.report();
+  } catch (...) {
+    return {.read = "it could not be read: " + xcore::words_of_what_was_thrown()};
+  }
+}
 std::size_t eight_of(const CameraFacts& facts) { return static_cast<std::size_t>(facts.width * facts.height); }
 
 }  // namespace
@@ -112,7 +121,7 @@ struct Tracker::Path {
 
     const Eye eye;
     const std::unique_ptr<Camera> camera;
-    CameraReport report = camera->report();  // what it says of itself: again once open, before any thread starts
+    CameraReport report = report_of(*camera);  // what it says of itself: again once open, before any thread starts
     const double um_per_px;
     Finder finder;
     Judge judge;
@@ -171,7 +180,7 @@ struct Tracker::Path {
         add(place_y, found.p1[1] + kGazeOut * (found.p1[1] - found.pupil[1]));
       }
     }
-    std::string not_opened;  // why, if it could not be: set before its threads start
+    std::string not_opened;  // why, if it could not be, or not be started: set before `armed`, and read after it
     std::string_view why;  // set before `received_all`
     bool lost = false;
     std::thread receiving, finding;
@@ -830,7 +839,7 @@ void Tracker::start() {
   for (Path::Side& side : path.sides) {
     try {
       side.camera->open();
-      side.report = side.camera->report();
+      side.report = report_of(*side.camera);
       ++open;
     } catch (const CameraError& e) {
       if (!path.options.one_camera_will_do) throw;
@@ -845,8 +854,29 @@ void Tracker::start() {
     side.receiving = std::thread([&path, &side] { path.receive(side); });
   }
   // Last, so that making threads is over before the first image.
-  for (Path::Side& side : path.sides) {
-    if (side.not_opened.empty()) side.camera->arm();
+  std::array<std::string, 2> not_started;
+  std::size_t started = 0;
+  for (std::size_t k = 0; k < 2; ++k) {
+    Path::Side& side = path.sides[k];
+    if (!side.not_opened.empty()) continue;
+    try {
+      side.camera->arm();
+      ++started;
+    } catch (const CameraError& e) {
+      if (!path.options.one_camera_will_do) throw;
+      not_started[k] = std::string("it could not be started: ") + e.what();
+      side.camera->stop();
+    }
+  }
+  if (started == 0) {
+    std::string why;
+    for (std::size_t k = 0; k < 2; ++k) {
+      why += (k == 0 ? "" : "; ") + (not_started[k].empty() ? path.sides[k].not_opened : not_started[k]);
+    }
+    throw CameraError("no camera could be started: " + why);
+  }
+  for (std::size_t k = 0; k < 2; ++k) {
+    if (!not_started[k].empty()) path.sides[k].not_opened = not_started[k];
   }
   path.armed.store(true, std::memory_order_release);
   for (Path::Side& side : path.sides) side.for_receiver.call();

@@ -13,8 +13,8 @@ import xcore_moved
 
 ROOT = Path(__file__).resolve().parent.parent
 XCORE = ROOT / "xcore"
-#: None: the files as they are. The first change to a moved file sets it to the merge that brought `xcore/` in (docs/xcore.md).
-MOVED_AT: str | None = None
+#: The commit that moved the files: a moved file has been changed since, for a reason (docs/xcore.md).
+MOVED_AT = "dc8ec4c31c03049536c0e7a00c47e9c000b7f3e0"
 
 
 def _code() -> list[Path]:

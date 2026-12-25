@@ -156,7 +156,7 @@ def test_one_eyes_video_cut_short_leaves_the_other(folder, listener):
 
 @pytest.mark.parametrize("change, says", [
     ({"left": "file:nowhere.ximg"}, "nowhere.ximg"),
-    ({"left": "usb:1"}, "usb:1: not sim:FILE, file:PATH or push:SOCKET"),
+    ({"left": "usb:1"}, "usb: not in this build"),
     ({"left": "sim:"}, "sim:: not sim:FILE"),
     ({"right": "sim"}, "sim: not sim:FILE"),
     ({"settings": "nowhere.toml"}, "nowhere.toml"),
