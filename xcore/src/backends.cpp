@@ -1,0 +1,22 @@
+#include "xcore/backends.hpp"
+
+#include <stdexcept>
+
+namespace xcore {
+
+std::unique_ptr<Camera> BackEnd::camera(const BackEndAsked<kBackEndInterface>& asked) const {
+  std::unique_ptr<Camera> made = make(asked);
+  if (!made) throw CameraError(std::string(name) + ":" + asked.serial + ": its back end gave no camera, and no reason");
+  return made;
+}
+
+const BackEnd& back_end_named(std::string_view name, std::span<const BackEnd> among) {
+  std::string there;
+  for (const BackEnd& one : among) {
+    if (one.name == name) return one;
+    there += (there.empty() ? "" : ", ") + std::string(one.name);
+  }
+  throw std::invalid_argument(std::string(name) + ": not in this build. Camera back ends in it: " + (there.empty() ? "none" : there));
+}
+
+}  // namespace xcore

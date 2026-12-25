@@ -128,13 +128,13 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   add_executable(xgaze_tests
-    tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/broken_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
+    tests/cpp/allocations.cpp tests/cpp/at_one_pulse_test.cpp tests/cpp/backends_test.cpp tests/cpp/broken_test.cpp tests/cpp/camera_test.cpp tests/cpp/change_test.cpp
     tests/cpp/clock_test.cpp tests/cpp/control_test.cpp tests/cpp/copy_test.cpp tests/cpp/finder_test.cpp tests/cpp/hardware_test.cpp tests/cpp/lamp_test.cpp tests/cpp/live_test.cpp
     tests/cpp/no_alloc_test.cpp tests/cpp/pair_test.cpp tests/cpp/preview_test.cpp tests/cpp/record_test.cpp tests/cpp/recordings_test.cpp tests/cpp/restarter_test.cpp tests/cpp/send_test.cpp
     tests/cpp/sessions_test.cpp tests/cpp/setup_test.cpp tests/cpp/suggest_test.cpp tests/cpp/track_test.cpp tests/cpp/track_time_test.cpp tests/cpp/trigger_match_test.cpp tests/cpp/version_test.cpp)
   target_compile_definitions(xgaze_tests PRIVATE XGAZE_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xgaze_tests PRIVATE src)
-  target_link_libraries(xgaze_tests PRIVATE xgaze xcore::json xcore::cppzmq libzmq GTest::gtest_main)
+  target_link_libraries(xgaze_tests PRIVATE xgaze xcore::backends xcore::json xcore::cppzmq libzmq GTest::gtest_main)
   target_compile_options(xgaze_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
   gtest_discover_tests(xgaze_tests)
 
