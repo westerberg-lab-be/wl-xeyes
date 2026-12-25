@@ -12,12 +12,13 @@ so it still names the programs and modules by their old names. The dated design,
 
 ## Version 2 of the files (2026-12-25, branch `files-v2`)
 
-**Designed, reviewed and planned; Task 1 is built** (branch `files-v2-first`): `xgaze-copy` refuses a session of another version whole, before it writes or
+**Designed, reviewed and planned; Tasks 1 and 2 are built** (branch `files-v2-first`): `xgaze-copy` refuses a session of another version whole, before it writes or
 removes anything, as the reader and `xgaze-retrack` do (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
 2026-12-23 and reviewed Part 2 on 2026-12-25; §26 lists what that changed. It holds every 4th image, small lossy copies made after the session, measurements first under
 `DONE` and video later under `VIDEO_DONE`, 30 s held in memory, the pupil's outline, the setting `eye_video`, and the eye box's record of every pulse.
-**The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Tasks 2, 9, 11 and 16c wait for nothing.** Task 2's tool decides which PC is bought,
-16c how the 30 s are held. Comparing the two barcodes is put off (XY-151). Tasks 17 and 18 touch welfare item 1. wl-xsavefile agrees to all of it (2026-12-25). Full-quality sessions keep every 4th image: `original`, or a hold set in time.
+**The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Tasks 9, 11 and 16c wait for nothing.** Task 2's tool, `tools/measure_after.py`, decides which PC is bought:
+**it has not run on one yet.** Its one record (`docs/measurements/dev-mac-container/`) is a trial on 3 cores of a loaded laptop. SVT-AV1 4.3.0 keeps sizes and time stamps, and takes at most 240 images a second as the stated rate.
+Task 16c decides how the 30 s are held. Comparing the two barcodes is put off (XY-151). Tasks 17 and 18 touch welfare item 1. wl-xsavefile agrees to all of it (2026-12-25). Full-quality sessions keep every 4th image: `original`, or a hold set in time.
 Open: who clears the session's folder at the rig (wl-xcon), the shape of wl-xsavefile's removal record, and §25's gap at `small`.
 **Open elsewhere:** wl-xsavefile's own reader needs the PI's yes on how two eyes are lined up. No real session with the planned cameras before version 2.
 

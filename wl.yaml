@@ -104,6 +104,16 @@ third_party:
     why: >-
       Opens the console mock-ups and the comparison's page in a browser and
       measures them. Tests only.
+  - name: svt-av1
+    constraint: ">=4.3"
+    why: >-
+      A developer's program: tools/measure_after.py times the making of small
+      eye videos with it. 4.3.0 is the only version tried; Ubuntu's own are older.
+  - name: dav1d
+    constraint: ">=1.4"
+    why: >-
+      A developer's program: tools/measure_after.py decodes those videos with it.
+      1.4 is what Ubuntu 24.04 has.
 
 requires: []
 
