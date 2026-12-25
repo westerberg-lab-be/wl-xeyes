@@ -52,6 +52,9 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 | The working light level may go up to ".9 the human limit". It stays a welfare item, with a meter reading before any animal. *The arithmetic gives 0.88: the design, §3.2* | 14 |
 | The red glow: "Hide them where we can", with the lamp at one level all session | 9 |
 | The "lamp looks dim" warning gets a dead band, so that it stops going on and off while the reading hovers at the line: "Yes, small dead band". Its width is a console setting (XY-072). It changes the warning only, never the lamp | 2026-12-16 |
+| **The eye lamp's ceiling is 70 W/m², as a design:** "Yes, 70 at most". All lamps share one allowance, and the behavior cameras' add up to 16. *Replaces levels up to 88 (2026-12-19)* | 2026-12-24 |
+| Its levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70, and setup starts at 2: "Start at 2, fine steps". *Replaces steps of 5 from 20 (2026-12-19)* | 2026-12-24 |
+| All lamps go dark after 60 s without contact with the eye box, and after 30 minutes of setup without a session; a person then confirms again that the head is fixed: "60 seconds and 30 minutes". Welfare item 2, seen again as built ([§6.3](superpowers/specs/2026-12-24-eye-box-basler-changes.md)) | 2026-12-24 |
 | Motors: sideways and focus, if cheap; else focus only. Power is cut while recording. *The cheaper way was found* | 5, 9 |
 | One tracker, two fixed keyed positions (direct view, stereoscope). Settings are saved per position; recalibrate after each swap | 10 |
 | Background brightness varies a lot. Test the whole range; the console warns when a task's targets reach past what that brightness allows | 10 |
@@ -61,6 +64,8 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 |---|---|
 | **The eye cameras are a Teledyne Blackfly S pair, BFS-U3-04S2M-CS, at 500 images a second** (2026-12-19). A 1000/s pair's cost and fans ruled it out. Not ordered. *Replaces "i dont want to commit yet" (15) and the fast pair with a Blackfly pair beside it (12)* | 2026-12-19 |
 | Each camera leaves the booth on fiber, through one Newnex FireNEX-5000H+: "Newnex extender". Its booth unit runs on 12 to 24 V, the camera on 12 V at its GPIO plug | 2026-12-19 |
+| **Tentative, nothing ordered: one Basler boA1936-400cm an eye, at 1000 images a second**, over coax to a capture card. Its copper through the booth wall is acceptable for this camera. *Would replace the Blackfly pair and its fiber units* | 2026-12-23 |
+| The eye box as changed for the Basler cameras, five behavior cameras and head-free sessions: "Approve the design" ([the changes](superpowers/specs/2026-12-24-eye-box-basler-changes.md)) | 2026-12-24 |
 | **No camera is chosen:** "cameras, i dont want to commit yet." *Replaces "Buy two now" (12) and "baumer is our standard at the moment" (13)* | 15 |
 | A Blackfly pair beside the fast one, as the live backup and for the same-video comparison. wl-xeyes must read Blackfly video too. Not ordered | 12 |
 | The PI buys. Agents never order | 12 |

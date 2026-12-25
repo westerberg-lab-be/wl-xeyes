@@ -1,6 +1,6 @@
 # What the Basler cameras and head-free sessions change in the eye box
 
-Status: **2026-12-24, reviewed twice, waiting for the PI.** It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
+Status: **approved by the PI as a design, 2026-12-24** (his answers: §12). It changes the [eye box design](2026-12-19-eye-box-design.md) ("the design" below);
 everything it does not name stands. **Nothing is ordered, and nothing here approves light on an animal.** The cameras are the PI's
 **tentative** choice of 2026-12-23. No number here is a measurement of our system.
 
@@ -126,7 +126,8 @@ raw-video record can already say that the lines are unknown.
   2.0 V, held to 5 V. The design's level selection for each camera is dropped **[call]**: one board, 5 V, five equal outputs.
 - **The box does not isolate these outputs any more [call].** The box powers these cameras, so their ground is its ground, and the
   barcode's input is not isolated in the camera. To keep it at that one ground, their network cables must not join the camera's shell to
-  the switch's: wl-xspectator's to settle, and part of the noise test.
+  the switch's: wl-xspectator's to settle (it checks cables without a shield), as are mounts that insulate each housing. Both are part of
+  the noise test.
 - **The spare fiber to wl-sync** for a behavior camera's exposure stays an empty position.
 
 ## 5. The behavior lamps: WELFARE item 2 (replaces the design's §10, "The behavior lamps")
@@ -143,10 +144,13 @@ The box gives each lamp two signals. The mode is set before a session and refuse
 | Flash | a pulse with each face trigger, 100 a second | not active |
 | Steady | low | active |
 
-- **The flash covers the exposure.** It is 1 ms as wl-xspectator plans it, and these cameras begin to expose about 81 to 89 µs after their
-  trigger (MAKER). So the box starts the flash later by a set delay, or makes it a little longer; the bench decides, within the lamp's limit.
+- **The flash covers the exposure.** These cameras begin to expose about 81 to 89 µs after their trigger (MAKER). wl-xspectator asks for a
+  flash that starts 70 µs after the trigger and lasts 1.05 ms: it then ends at 1120 µs, and a 1 ms exposure at 1089 at the latest
+  (COMPUTED). That is 10.5% of the time at 100/s, within the lamp's limit of 15%, and 5% more light than the 4 W/m² of §6.1. Both times are
+  settings of the box, held in hardware; the lamp's rise time is unknown, and the bench decides.
 - **No single fault may give steady light at the flash current** (wl-xspectator's rule). A cut wire, a short to ground, a box without power
-  or one starting up all read as "not steady" **[call]**. Both lines active at once must be safe in the lamp itself.
+  or one starting up all read as "not steady" **[call]**. With both lines active the lamp gives its low
+  steady light and nothing more: wl-xspectator requires that an active mode line selects the low current whatever the flash line does.
 - **Outside a session both lines are low**, and after any reset they stay low until the tracker opens the session again.
 - **The box holds the flash to its length in hardware**, as a first guard. The lamp's own limit on its on-time is the real one.
 - **The second way off** stays: the switched supply of each lamp.
@@ -174,7 +178,7 @@ of their own. The sums use lamps and distances that are not final, and are worke
 ### 6.2 Fine steps at the bottom
 
 A simulation of this camera found the fourth reflection too bright at 70 in about a third of scenes, and suggested 4 to 12 W/m². It rests on
-assumed brightness, so only the first pictures will tell. In steps of 5 there are two levels in that range. **Proposed: 0, 2, 3, 4, 6, 8, 10,
+assumed brightness, so only the first pictures will tell. In steps of 5 there are two levels in that range. **The levels (PI): 0, 2, 3, 4, 6, 8, 10,
 12, 15, 20, then steps of 5 to 70; and setup starts at 2, not at 20.** Lower is less light for the animal.
 
 At 2 of 70 the driver gets about 0.14 V of its 5 V (COMPUTED, if light follows voltage). Whether it is steady there is UNVERIFIED: the bench
@@ -190,8 +194,7 @@ lamp could go on shining on an animal whose head was released after its session.
 - "Fixed" is given for one setup and the one session that follows it, after the second confirmation. The confirmation is a field of its
   own in the command. No program may remember it or fill it in for a later session, and opening the same session again needs a new one.
 - **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown.
-- A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **[for the PI,
-  §12]**.
+- A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **(PI, §12)**.
 
 **When the tracker and the box disagree, or do not hear each other:**
 - After a restart of the tracker in the middle of a session, the new tracker takes the session up only if it knows the session and its
@@ -199,7 +202,7 @@ lamp could go on shining on an animal whose head was released after its session.
   session named is not the one it has.
 - After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation, if that is still
   valid by the next rule.
-- **After 60 seconds of silence all lamps are dark, and no program can light them again [for the PI, §12].** The time counts at both ends. If the
+- **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
   was without power for ten minutes does not light a lamp when the power returns.
@@ -277,15 +280,18 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 - **wl-xpreproc:** the pulse records as a source for version 2 of the files.
 - **wl-sync:** nothing new.
 
-## 12. For the PI
+## 12. What the PI decided, 2026-12-24
 
-All of welfare item 2, and as a design only:
-1. The eye lamp's ceiling at 70 W/m² (§6.1).
-2. The finer steps, and setup starting at 2 instead of 20 (§6.2).
-3. All lamps dark after 60 seconds without contact, or after 30 minutes of setup without a session, and a new confirmation after each of
-   these and after every close (§6.3).
+Asked in a dialog, as a design. The first three are welfare item 2.
 
-And this document as a whole. **Seen again as built, before any animal:** all lamps, the flash and mode lines, and the head-free rule.
+| Question | His choice |
+|---|---|
+| The eye lamp's ceiling (§6.1) | "Yes, 70 at most" |
+| The low levels (§6.2) | "Start at 2, fine steps" |
+| When the lamps turn off by themselves (§6.3) | "60 seconds and 30 minutes" |
+| The document as a whole | "Approve the design" |
+
+**Seen again as built, before any animal:** all lamps, the flash and mode lines, the head-free rule, and the measured light.
 
 The [build plan](../plans/2026-12-19-eye-box.md) was approved for the older design. Its tasks on the pulses, the lamp rule, the tracker's side
-and the board change with this document and are rewritten once it is approved. `docs/contracts/control.md` changes with §6.3.
+and the board are rewritten to this document before they start. `docs/contracts/control.md` changes with §6.3, in the code's own commit.
