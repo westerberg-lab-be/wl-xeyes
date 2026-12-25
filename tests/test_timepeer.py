@@ -16,6 +16,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import live_before
 import pytest
 from pictures import ROOT, program
 
@@ -149,7 +150,10 @@ class Tracked:
 
     def next(self) -> live.Sample:
         """The next sample, held to what is true of every one."""
-        message = live.unpack(self._end.recv(2048))
+        data = self._end.recv(2048)
+        # No eye box: every byte is what the tracker wrote before `pulse_mark`, with the clock trusted too.
+        assert live_before.pack(live_before.unpack(data)) == data
+        message = live.unpack(data)
         sample, flags = message.samples[0], message.samples[0].flags
         assert not (flags & Flag.CLOCK_TRUSTED and flags & Flag.ARRIVAL_TIME)
         assert bool(flags & Flag.ARRIVAL_TIME) == (sample.error_ns == live.ERROR_UNKNOWN)

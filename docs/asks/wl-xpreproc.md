@@ -308,9 +308,13 @@ barcode, and which pulse an image belongs to has to be worked out from two sourc
    that fit your reader, and where do you want it?**
 2. **The barcode is the box's, and is kept as the box's** (**agreed 2026-12-23**). It is stored once. Both eyes' `barcode` stay "unknown" (2): two copies of one reading would always agree, even when one camera had slipped. Whether the eyes
    are together rests on each camera's own exposures.
-3. **A mark on each eye's part of a row whose pulse was not proved** (XY-146). Trials go on and are scored while it is in doubt which pulse an eye's image belongs to, and the PI decided on 2026-12-25 that such samples are marked. For each eye and
-   row we would write that it was unproved when it was sent, how many periods were in doubt, and whether it was proved later. `eyes_compared` does not say it: it says only whether the two eyes are together. **What would you do with
-   such rows, and is this enough for it?**
+3. **A mark on each eye's part of a row whose pulse was not proved** (XY-146). Trials go on and are scored while it is in doubt which pulse an eye's image belongs to, and the PI decided on 2026-12-25 that such samples are marked. In version 2 each
+   eye's part of a row has **two separate columns** for it (agreed with wl-xsavefile on 2026-12-25):
+   - **What was said live**, `pulse_mark` as it was sent, in the same three words: 0 not stated, 1 certain, 2 not certain ([the live sample](../contracts/live-sample.md#the-mark-of-each-eyes-pulse)). **"Not stated" is never stored as "not certain".**
+   - **Whether the pulse was proved later.** It never overwrites what was said live.
+
+   Beside them, how many periods were in doubt: with a clock that is not trusted the live mark is 0, and only this still tells of the doubt. `eyes_compared` says none of it: it says only whether the two eyes are together. **What would you do
+   with such rows, and is this enough for it?**
 4. **What does `pulse` mean?** In version 1 it is the trigger as each camera's own clock places it, and the box's count is `box_pulse` beside it (item 1(d) of question (b) above). These cameras have no clock. We propose that in version 2 `pulse` is **the
-   box's pulse**, by its boot count, run and number, once the record has proved it, and that the mark of 3 says when it has not. What it is to mean in version 1's files, if any were ever made with these cameras, is not agreed either
+   box's pulse**, by its boot count, run and number, once the record has proved it, and that the second column of 3 says when it has not. What it is to mean in version 1's files, if any were ever made with these cameras, is not agreed either
    (XY-117: a camera that misses its first triggers).

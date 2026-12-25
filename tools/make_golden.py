@@ -17,7 +17,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from wl_xgaze import live
-from wl_xgaze.live import Barcode, EyeSample, Flag, Mark, Message, SaidBy, Sample, Tracker
+from wl_xgaze.live import Barcode, EyeSample, Flag, Mark, Message, PulseMark, SaidBy, Sample, Tracker
 
 GOLDEN = Path(__file__).resolve().parent.parent / "tests" / "golden" / "live-v1"
 NAN = math.nan
@@ -72,6 +72,9 @@ def messages() -> dict[str, Message]:
     ]
     inferred = {"said_by": SaidBy.INFERRED, "fine_confidence": 1.0, "coarse_confidence": 1.0,
                 "pupil_mm": NAN, "lid_upper_mm": NAN, "lid_lower_mm": NAN}
+    certain, in_doubt = {"pulse_mark": PulseMark.CERTAIN}, {"pulse_mark": PulseMark.NOT_CERTAIN}
+    # An eye in doubt by one pulse, at 1000 a second: no vergence, the time not promised, its error a period wider.
+    one_off = {"flags": Flag(0), "error_ns": NEWEST.error_ns + 1_000_000}
     return {
         "one_good": ONE,
         "five_good": replace(ONE, samples=tuple(_before(n) for n in range(5))),
@@ -88,6 +91,10 @@ def messages() -> dict[str, Message]:
         "gap_saturated": _one(gap=live.GAP_MAX),
         # Its optics and lamp stated in the settings: the id of the golden sessions' (tests/golden/files-v1/, `optical_setup`).
         "optical_setup_stated": replace(ONE, optical_setup=0xA2EB68C5),
+        # With an eye box: what each eye says of its pulse.
+        "pulse_certain_both": _one(left=replace(LEFT, **certain), right=replace(RIGHT, **certain)),
+        "pulse_in_doubt_left": _one(**one_off, left=replace(LEFT, **in_doubt), right=replace(RIGHT, **certain)),
+        "pulse_in_doubt_beside_no_image": _one(**one_off, left=replace(LEFT, **in_doubt), right=replace(RIGHT, **NO_IMAGE)),
     }
 
 
@@ -101,10 +108,20 @@ def _plain(value):
     return int(value)
 
 
+def _values(message: Message) -> dict:
+    """By name. `pulse_mark` is left out where no eye of the message states it: the files from before it stay as they were."""
+    values = _plain(asdict(message))
+    eyes = [sample[eye] for sample in values["samples"] for eye in ("left", "right")]
+    if not any(eye["pulse_mark"] for eye in eyes):
+        for eye in eyes:
+            del eye["pulse_mark"]
+    return values
+
+
 def files() -> dict[str, bytes]:
     made = {}
     for name, message in messages().items():
-        values = {"format": live.FORMAT_VERSION} | _plain(asdict(message))
+        values = {"format": live.FORMAT_VERSION} | _values(message)
         made[f"{name}.bin"] = live.pack(message)
         made[f"{name}.json"] = (json.dumps(values, indent=1, allow_nan=False) + "\n").encode()
     return made
