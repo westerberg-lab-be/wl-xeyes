@@ -217,13 +217,14 @@ lamp could go on shining on an animal whose head was released after its session.
   program may remember it or fill it in for a later session, and opening the same session again needs a new one.
 - **Every close of a session, and every change of the state, makes the lamp dark first.** After a close the state is unknown. So when a head
   is said to be free in an open session, the behavior lamps go off for a moment too, and come back (2026-12-25).
-- **Opening a session asks whether the head is fixed (PI, 2026-12-25: "On at opening, head asked").** If yes, all lamps come on at that
-  moment, with no separate step. If the head is free, only the behavior lamps come on (§5, once released). The answer is the person's
-  confirmation and is sent with the opening. It has no default and is never remembered. An opening that is refused leaves the lamps dark. A
-  setup before it stays possible, and the opening asks again. A head fixed later, in a session opened with a free head, needs a close and a
-  new opening.
-- **This question is the second confirmation above, if it stays a second one:** wl-xcon's form declares the session head-fixed, and the
-  question asks the person again. The eye lamp needs both. It must not be answered from the form **[our condition]**.
+- **Opening a session as head-fixed is the confirmation, and all lamps come on at that moment (PI, 2026-12-25: "At opening"; "No, the form's
+  choice is enough").** There is no second question at the opening, and the PI knew the risk: one wrong click can light the eye lamp on a
+  free head. This replaces the second confirmation above, for an opening only. Those for setup, for an empty booth and after 60 seconds of
+  silence stay. With a free head only the behavior lamps come on (§5, once released), and anything but exactly "fixed" counts as free. Staff
+  open only after the head is fixed. The choice has no default, is never remembered, and is sent at once. An opening that is refused leaves
+  the lamps dark. A head fixed later, in a session opened with a free head, needs a close and a new opening.
+- **The console shows, as long as it is so, that the eye lamp is on and that the session is head-fixed,** so that a wrong choice is seen
+  (2026-12-25).
 - The eye lamp opens at the level set in setup since the last close, else at the same animal's last level that day, else at 2 **[call]**. A
   level set under "no animal" never counts.
 - A setup that is not followed by a session ends too: after 30 minutes without one the lamp goes dark and asks again **(PI, §12)**.
@@ -242,7 +243,8 @@ lamp could go on shining on an animal whose head was released after its session.
   another. This is the one lamp command allowed during a session.
 - An ordinary restart of the tracker does not reach 60 seconds: by the restarter's settings, three failed ones in a row take about 42 (COMPUTED).
   This replaces the design's "keeps the lamps as they are" without end.
-- **A close must reach the box**, also when no tracker runs. The box answers it. Without that answer the console says: "The lamps may still be on."
+- **A close must reach the box**, also when no tracker runs. The box answers it. Without that answer the console says: "The lamps may still
+  be on." It names its session, so that one that is late never closes the next (2026-12-25).
 
 **Added 2026-12-25 (PI: "Yes, add them").** The lamps stay on only while the box keeps getting the sign that the session's and the control
 programs are alive. No other message counts, so this replaces "no valid message" above. Without the sign they are dark in about 65 seconds:
@@ -257,8 +259,9 @@ console shows it, and the lamp stays as it is. The ways off below, for resets an
 
 **What remains:** no device notices a head released in the middle of a head-fixed session: then the eye lamp and the behavior lamps both
 stay on. And if wl-xcon is gone while the tracker and the box go on, the session stays open and the lamps stay on, until a person closes it.
-**The PI confirmed the second on 2026-12-25: "Stay on until closed".** The lamps are not darkened when wl-xcon stops; the tracker's side
-says plainly that nobody is asking and the lamps are on.
+Nor does any device notice a session opened as head-fixed by mistake (accepted by the PI, 2026-12-25).
+**The PI confirmed that the lamps stay on without wl-xcon, 2026-12-25: "Stay on until closed".** The lamps are not darkened when wl-xcon
+stops; the tracker's side says plainly that nobody is asking and the lamps are on.
 
 ### 6.4 The eye cameras in the dark
 
@@ -308,7 +311,7 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 4. Fifty starts of one eye while the other runs: the first image is the released pulse's each time.
 5. One hour at 1000/s with everything running: wl-sync's edges against the box's count of left exposures, one to one.
 6. The eye lamp at each level from 2 W/m² up: steady, and the same after a restart.
-7. **Dark in every case it must be:** no state, a free head (the eye lamp; changed 2026-12-25), no second confirmation, after a close, after
+7. **Dark in every case it must be:** no state, a free head (the eye lamp; changed 2026-12-25), no confirmation, after a close, after
    60 seconds of silence, another session's
    name, a restart of the box, of the tracker and of both, the box without power for more than 60 seconds while the tracker runs, a level output stuck high, and the control fiber pulled.
 8. The behavior lamps: every single fault on the two lines, in both modes.
@@ -318,9 +321,9 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 
 ## 11. What it asks of others
 
-- **wl-xcon:** the head's state with its second confirmation, before setup turns on the lamp; the question at every opening, sent with it
-  (2026-12-25); a close that reaches the box, or a clear warning; what it wants to be sent in a head-free session; bonded coax connectors in
-  the wall panel.
+- **wl-xcon:** the head's state with its second confirmation, before setup turns on the lamp; the form's choice of head-fixed or head-free
+  without a default and never remembered, and the session named in every command (2026-12-25); a close that reaches the box, or a clear
+  warning; what it wants to be sent in a head-free session; bonded coax connectors in the wall panel.
 - **wl-xspectator:** the lamps' connector and the levels of the flash and mode lines, safe when both are active; the light at the nearest place the
   eyes can reach; network cables that do not join the grounds.
 - **wl-xpreproc:** the pulse records as a source for version 2 of the files.
@@ -352,7 +355,8 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
 | An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
-| When the eye lamp comes on (§6.3; welfare item 2) | "On at opening, head asked" |
+| When the eye lamp comes on (§6.3; welfare item 2) | "At opening" |
+| A second question about the head at the opening (§6.3; welfare item 2) | "No, the form's choice is enough" |
 
 **Seen again as built, before any animal:** all lamps, the flash and mode lines, the head-free rule, and the measured light, at the nearest
 reachable place too.
