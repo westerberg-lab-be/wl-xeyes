@@ -327,6 +327,25 @@ def test_a_mirrored_trace_is_named(pair):
     assert report.verdict("place", "left") != "pass" and "mirrored" in " ".join(report.why("place", "left"))
 
 
+def test_the_reason_gives_the_difference_in_scale_with_its_sign(pair):
+    """1.1% too large is said with a plus, 1.1% too small with a minus, each as the number it was judged by; a difference that rounds to
+    nothing has no sign."""
+    for part, sign in ((1.011, "+"), (0.989, "-")):
+        report = pair.report(pair.with_ours(fine=lambda fine, key: fine * part))  # noqa: B023
+        why = " ".join(report.why("place", "left"))
+        off = re.findall(r"session (\w): (sideways|up and down), our scale is (\S+)% off", why)
+        scales = {(s["session"], s["axis"]): s["percent"] for s in report.about["tests"]["place"]["eyes"]["left"]["numbers"]["scales"]}
+        assert off, why
+        for session, axis, said in off:
+            assert re.fullmatch(r"[+-]\d\.\d\d", said) and said[0] == sign, why
+            assert float(said) == pytest.approx(scales[session, axis], abs=0.0051)
+    # A hair smaller than theirs: -0.001%, which is said as nothing.
+    report = pair.report(pair.with_ours(fine=lambda fine, key: pair.theirs[key].fine * 0.99999))
+    numbers = report.about["tests"]["place"]["eyes"]["left"]["numbers"]["scale_percent"]
+    assert all(-0.005 < one < 0 for one in numbers), numbers
+    assert "our scale differs by 0.00% sideways and 0.00% up and down" in " ".join(report.why("place", "left"))
+
+
 # The hard moments ---------------------------------------------------------------------------------------------------
 
 
