@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xgaze, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-147.** (XY-120 to XY-122 are taken by branch `files-v2`, XY-142 to XY-145 by `camera-way-in`; XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-148.** (XY-120 to XY-122 are taken by branch `files-v2`, XY-142 to XY-145 by `camera-way-in`; XY-126 to XY-130 were set aside and not used.)
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -116,6 +116,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Needs the rig
 
+- **XY-147** Bring the PI the behavior lamps' light at the nearest place the eyes can reach, computed from the chosen lamp and then measured in the booth; until the PI has seen it and released them, a setting compiled into the eye box keeps them dark in every session (welfare item 2). — 2026-12-25, [the plan's gate, Task 33](superpowers/plans/2026-12-25-eye-box.md#task-33-gate-hardware-welfare-item-2-the-behavior-lamps-light-where-the-eyes-can-come-nearest-and-their-release) — waits on: the lamp's choice, its place in the booth and the light meter
 - **XY-021** Find how near P1 a P4 can still be trusted: 0.30 mm does no harm on simulated eyes, 0.40 is the limit now, and a real P1 has a skirt. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: a bench camera, the lamp and the model eye
 
 - **XY-008** Re-set the finder's patch size and the validity limits on real images. — 2026-12-12, [design §4.3](superpowers/specs/2026-12-12-wl-xeyes-design.md#43-the-finder) — waits on: a bench camera, the lamp and the model eye
