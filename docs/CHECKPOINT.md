@@ -10,9 +10,9 @@ it is on `main`, and nothing is ordered.
 - **Task 11 is built and reviewed (welfare item 2); the PI approved the levels as built on 2026-12-25.** The eye lamp's levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m²
   (`include/xgaze/lamp.hpp`). A console offers 2 first, and nothing asks for it by itself before Task 15. After a restart a level that is gone or not known becomes 0; why, and that a lamp
   refused, is said until a person sets a level. No real lamp is driven.
-- **Task 2 is built (branch `eye-box-contract`), not reviewed:** [the control contract](contracts/eye-box.md), its reference `wl_xgaze/eyebox.py` and `tests/golden/box-v1/`. Its last part lists what the sources left open; the
-  seven choices marked [dark] are for the PI's review of welfare item 2.
-- **Next: Task 3.** Then 4 and 8; 5, 6 and 7; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
+- **Task 2 is built and was reviewed; what the review asked for is in, and not reviewed yet (branch `eye-box-contract`):** [the control contract](contracts/eye-box.md), its reference `wl_xgaze/eyebox.py` and `tests/golden/box-v1/`. The PI decided on
+  2026-12-25 what a restart of the box does: "Back on by itself, with memory" (part 6; Call 21). `traces.json` is what the firmware, `eyebox-sim` and the tracker are held to. The ten choices marked [dark] are for the PI's review of welfare item 2.
+- **Next: Task 3.** Then 4 and 8; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
 - **The neighbors** (`docs/asks/`): wl-xcon answered all of its part 7 in writing on 2026-12-25; two things there are still proposed. New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader and ready to build (Task 18a). What we owe
   it is in Tasks 15 and 16. wl-sync, wl-xspectator and wl-xpreproc have not been sent their parts of that day; nor have wl-xpreproc's items 13 to 15 and wl-stack's.

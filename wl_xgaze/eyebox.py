@@ -43,6 +43,7 @@ BATCH = 0xC0
 KINDS = {name: kind for name, (kind, _) in REQUESTS.items()} | {"batch": BATCH}
 STATUS = {
     "ok": 0, "session_open": 1, "out_of_range": 2, "not_now": 3, "bad_image": 4, "unknown_kind": 5, "not_confirmed": 6, "another_session": 7,
+    "not_kept": 8,
 }
 REPORT = (
     ("fw_major", "B"), ("fw_minor", "B"), ("fw_patch", "B"), ("boot_count", "I"), ("reset_cause", "B"), ("uptime_ms", "I"),
@@ -232,6 +233,22 @@ def decode(wire: bytes) -> dict:
     return {"direction": "from box" if kind & ANSWER else "to box", "seq": seq, "message": message}
 
 
+def read_stream(data: bytes, reader: str) -> list[dict | str]:
+    """What `reader`, "box" or "tracker", finds in a run of bytes: a frame's `seq` and `message`, or the word for its fault. What has no end yet is left."""
+    mine = {"box": "to box", "tracker": "from box"}[reader]
+    found: list[dict | str] = []
+    for run in data.split(b"\0")[:-1]:
+        if not run:
+            continue
+        try:
+            read = decode(run + b"\0")
+        except FrameError as why:
+            found.append(why.fault)
+        else:
+            found.append({"seq": read["seq"], "message": read["message"]} if read["direction"] == mine else "kind")
+    return found
+
+
 # One pulse's record ------------------------------------------------------------------------------------------------------------------
 
 
@@ -259,7 +276,7 @@ def unpack_record(word: int) -> dict[str, int]:
 # The head's state and the lamps: WELFARE item 2 --------------------------------------------------------------------------------------
 
 UNKNOWN, FREE, FIXED, NO_ANIMAL = range(4)  #: the report's `head`
-STARTED, CLOSED, SILENCE, SETUP_OVER, ASKED, OTHER_SESSION, HEAD_FREE, NOT_RELEASED = range(1, 9)  #: `dark_why` and `lamps_why`; 0 nothing
+STARTED, CLOSED, SILENCE, SETUP_OVER, ASKED, OTHER_SESSION, HEAD_FREE, NOT_RELEASED, NOT_KEPT = range(1, 10)  #: `dark_why` and `lamps_why`; 0 nothing
 DARK, FLASH, STEADY = range(3)  #: `lamps`
 
 SILENCE_MS = 60_000
@@ -268,6 +285,7 @@ LEVEL_MAX_MV = 5000
 FLASH_MAX_US = 1050
 FLASH_DELAY_MAX_US = 500
 SPENT_KEPT = 64
+NOTE_FAULT = 1 << 15  #: the report's `faults`: the box's note is not in order
 
 
 @dataclass(frozen=True)
@@ -290,29 +308,111 @@ class Opening:
     flash_us: int
 
 
+@dataclass(frozen=True)
+class Note:
+    """What outlives a restart: the contract's part 6. `right` is the kind and the number that were in force; `ended` has a setup's number too."""
+
+    session: Opening | None = None
+    right: tuple[int, int] | None = None
+    ended: tuple[int, ...] = ()
+
+
+class PowerCut(Exception):
+    """The box lost its power. Whoever caught it starts it again with `HeadState.restart`."""
+
+
+class Memory:
+    """The flash, as far as part 6 needs it. How the notes lie in it is this reference's own: the firmware's may differ.
+
+    `flash`: "good", "full" (no note can be written, the old one can be made unreadable) or "dead". `cut`: where in the next write the power goes."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self.data = b""
+        self.flash = "good"
+        self.cut: str | None = None
+
+    def write(self, note: Note) -> bool:
+        """Whether it was written and reads back."""
+        cut, self.cut = self.cut, None
+        new = self._coded(note)
+        if cut is None:
+            if self.flash == "good":
+                self.data = new
+            return self.data == new and self.read() == note
+        self.data = {"before": self.data, "half": new[: len(new) // 2], "after": new}[cut]
+        raise PowerCut(cut)
+
+    def void(self) -> bool:
+        """Zeros over what is there: no erase is needed for it."""
+        if self.flash != "dead":
+            self.data = b""
+        return not self.data
+
+    def read(self) -> Note | None:
+        """None for one that is in doubt. A memory that never had one gives an empty note."""
+        if not self.data:
+            return Note()
+        if len(self.data) < 3 or crc16(self.data[:-2]) != int.from_bytes(self.data[-2:], "little") or self.data[0] != self.VERSION:
+            return None
+        head = struct.Struct("<B QBHBHH BQ B")
+        _, *opening, kind, confirm, n = head.unpack_from(self.data)
+        ended = struct.unpack_from(f"<{n}Q", self.data, head.size)
+        return Note(Opening(*opening) if opening[0] else None, (kind, confirm) if confirm else None, ended)
+
+    def _coded(self, note: Note) -> bytes:
+        s = note.session or Opening(0, 0, 0, 0, 0, 0)
+        kind, confirm = note.right or (0, 0)
+        data = struct.pack(
+            "<B QBHBHH BQ B", self.VERSION, s.session, s.head, s.lamp_mv, s.lamps, s.flash_delay_us, s.flash_us, kind, confirm, len(note.ended)
+        )
+        data += struct.pack(f"<{len(note.ended)}Q", *note.ended)
+        return data + struct.pack("<H", crc16(data))
+
+    def spoil(self, how: str) -> None:
+        """What a box finds when it starts: "as it was", "missing", "damaged", "half written" or "another version"."""
+        if how == "missing":
+            self.data = b""
+        elif how == "damaged":
+            self.data = self.data[:5] + bytes([self.data[5] ^ 0x10]) + self.data[6:] if self.data else b"\x01"
+        elif how == "half written":
+            self.data = self.data[: len(self.data) // 2] or b"\x01"
+        elif how == "another version":
+            whole = bytes([self.VERSION + 1]) + (self.data or self._coded(Note()))[1:-2]
+            self.data = whole + struct.pack("<H", crc16(whole))
+        elif how != "as it was":
+            raise ValueError(how)
+
+
 def _flash_allowed(lamps: int, delay_us: int, length_us: int) -> bool:
     return lamps <= STEADY and delay_us <= FLASH_DELAY_MAX_US and length_us <= FLASH_MAX_US and not (lamps == FLASH and length_us == 0)
 
 
 class HeadState:
-    """The contract's parts 6 and 7, on a clock in ms that it is given and that never goes back."""
+    """The contract's parts 6 and 7, on a clock in ms that it is given and that never goes back or wraps."""
 
-    def __init__(self, released: Release | None = None):
+    def __init__(self, released: Release | None = None, memory: Memory | None = None):
         self.released = released
+        self.memory = memory or Memory()
         self.now = 0
         self.restart()
 
     def restart(self) -> None:
-        """Everything is forgotten, the confirmations that ended too."""
-        self.just_started = True
+        """All dark; what the note says is still known, and what was in force in its session waits."""
+        note = self.memory.read()
+        self.note_in_order = note is not None
+        self.written = note  #: what the flash holds; None if that is in doubt
+        note = note or Note()
         self.head = UNKNOWN
         self.confirm = 0  #: the one in force; 0 none
-        self.spent: list[int] = []
-        self.session: Opening | None = None  #: the open one, as it was opened or resumed
+        self.session = note.session  #: the open one, as it was opened
+        self.waits = note.right  #: after a restart: the kind and the number that a resume may bring back
+        self.spent = list(note.ended)
         self.level_mv = 0
         self.lamps = (DARK, 0, 0)  #: the behavior lamps' mode, the flash's delay and length
         self.dark_why = self.lamps_why = STARTED
-        self.alive_at = self.given_at = self.now
+        self.alive_at = self.given_at = self.now  #: for what waits, the start
 
     def ask(self, now: int, kind: str, **fields: int) -> str | None:
         """The answer's status; None for a request that is not about the lamps, which changes nothing here."""
@@ -326,7 +426,7 @@ class HeadState:
         if now < self.now:
             raise ValueError("the clock went back")
         self.now = now
-        if not self.confirm:
+        if not self.confirm and not self.waits:
             return
         silent, over = self.alive_at + SILENCE_MS, self.given_at + SETUP_MS
         if self.session or silent <= over:
@@ -335,15 +435,17 @@ class HeadState:
             why, at = SETUP_OVER, over
         if now >= at:
             self._end(why)
+            self._keep()
 
     def report(self) -> dict[str, int]:
-        """The report's fields that this decides."""
+        """The report's fields that this decides; of `faults` bit 15 only."""
         setup = self.confirm and not self.session
         return {
             "head": self.head, "dark_why": self.dark_why, "lamps_why": self.lamps_why,
             "released": self.released.modes if self.released else 0,
             "setup_left_s": -((self.now - self.given_at - SETUP_MS) // 1000) if setup else 0,
             "session": self.session.session if self.session else 0, "lamp_mv": self.level_mv, "lamps": self.lamps[0],
+            "faults": 0 if self.note_in_order else NOTE_FAULT,
         }  # fmt: skip
 
     def outputs(self) -> dict:
@@ -361,42 +463,68 @@ class HeadState:
             self.spent = [*self.spent, confirm][-SPENT_KEPT:]
 
     def _end(self, why: int) -> None:
-        """All dark, and the state unknown."""
-        if not self.confirm:
+        """All dark, and the state unknown. Whoever calls it keeps the note next."""
+        if not self.confirm and not self.waits:
             return
-        self._spend(self.confirm)
-        self.confirm, self.head = 0, UNKNOWN
+        self._spend(self.waits[1] if self.waits else self.confirm)
+        self.confirm, self.head, self.waits = 0, UNKNOWN, None
         self.level_mv, self.lamps = 0, (DARK, 0, 0)
         self.dark_why = self.lamps_why = why
 
-    def _fresh(self, confirm: int) -> bool:
-        return confirm not in (0, self.confirm) and confirm not in self.spent
+    def _keep(self) -> bool:
+        """The note as it should be now, written if it is another. If it cannot be, none is left. False: an old one may still be there."""
+        right, ended = self.waits, self.spent
+        if self.confirm and self.session:
+            right = (self.head, self.confirm)
+        elif self.confirm:
+            ended = [*ended, self.confirm][-SPENT_KEPT:]  # a setup's is never taken again after a restart
+        note = Note(self.session, right, tuple(ended))
+        if note == self.written:
+            return True
+        self.note_in_order = self.memory.write(note)
+        if self.note_in_order:
+            self.written = note
+        else:
+            self.written = Note() if self.memory.void() else None
+        return self.written is not None
 
-    def _begin(self, head: int, confirm: int) -> None:
+    def _fresh(self, confirm: int) -> bool:
+        return confirm not in (0, self.confirm) and confirm not in self.spent and not (self.waits and confirm == self.waits[1])
+
+    def _begin(self, head: int, confirm: int, session: Opening | None = None) -> bool:
+        """Dark, the note, and only then in force. False if there is no note of it: then it has ended already."""
         self._end(ASKED)
-        self.just_started = False
+        before, self.session = self.session, session
         self.head, self.confirm = head, confirm
         self.alive_at = self.given_at = self.now
+        self._keep()
+        if self.note_in_order:
+            return True
+        self._end(NOT_KEPT)
+        self.session = before
+        return False
 
-    def _light_session(self) -> None:
-        """What the open session was opened with, as far as its confirmation and the release allow it."""
+    def _gives(self, head: int) -> tuple[int, tuple[int, int, int], int]:
+        """In the open session: the level, the behavior lamps, and why these are dark."""
         opened, release = self.session, self.released
         assert opened is not None
-        self.level_mv = opened.lamp_mv if self.head == FIXED else 0
-        self.dark_why = 0 if self.head == FIXED else HEAD_FREE
         flash = opened.lamps == FLASH
         allowed = release is not None and release.modes & opened.lamps and not (flash and opened.flash_us > release.longest_flash_us)
-        self.lamps = (opened.lamps, opened.flash_delay_us, opened.flash_us) if allowed else (DARK, 0, 0)
-        self.lamps_why = NOT_RELEASED if opened.lamps and not allowed else 0
+        lamps = (opened.lamps, opened.flash_delay_us, opened.flash_us) if allowed else (DARK, 0, 0)
+        return opened.lamp_mv if head == FIXED else 0, lamps, NOT_RELEASED if opened.lamps and not allowed else 0
+
+    def _light_session(self) -> str:
+        self.level_mv, self.lamps, self.lamps_why = self._gives(self.head)
+        self.dark_why = 0 if self.head == FIXED else HEAD_FREE
+        return "ok"
 
     def _refuse(self, status: str, confirm: int) -> str:
         """For the five requests that carry a confirmation."""
-        if status == "session_open":
-            if confirm != self.confirm:
-                self._spend(confirm)
-            return status
-        self._end(OTHER_SESSION if status == "another_session" else ASKED)
-        self._spend(confirm)
+        if status != "session_open":
+            self._end(OTHER_SESSION if status == "another_session" else ASKED)
+        if confirm != self.confirm and not (self.waits and confirm == self.waits[1]):
+            self._spend(confirm)
+        self._keep()
         return status
 
     # The requests
@@ -414,7 +542,8 @@ class HeadState:
             return "ok"
         if not self._fresh(confirm):
             return self._refuse("not_confirmed", confirm)
-        self._begin(head, confirm)
+        if not self._begin(head, confirm):
+            return "not_kept"
         self.dark_why = 0
         if head == NO_ANIMAL:
             self.lamps_why = 0
@@ -422,9 +551,16 @@ class HeadState:
 
     def _dark(self) -> str:
         self._end(ASKED)
-        return "ok"
+        return "ok" if self._keep() else "not_kept"
+
+    def _given(self) -> tuple[int, tuple[int, int, int], int]:
+        """What the session's confirmation gives, in force or waiting."""
+        head = self.waits[0] if self.waits else self.head
+        return self._gives(head) if self.session and head != UNKNOWN else (0, (DARK, 0, 0), 0)
 
     def _lamp(self, mv: int) -> str:
+        if mv == 0 and self._given()[0]:
+            return self._dark()
         if mv == self.level_mv:
             return "ok"
         if mv == 0:
@@ -442,6 +578,8 @@ class HeadState:
     def _behavior_lamps(self, lamps: int, flash_delay_us: int, flash_us: int) -> str:
         asked = (lamps, flash_delay_us, flash_us)
         if lamps == DARK:
+            if self._given()[1][0] != DARK:
+                return self._dark()
             if self.lamps[0] != DARK:
                 self.lamps, self.lamps_why = (DARK, 0, 0), ASKED
             return "ok"
@@ -474,28 +612,26 @@ class HeadState:
             return self._refuse("out_of_range", confirm)
         if self.head == NO_ANIMAL or not self._fresh(confirm):
             return self._refuse("not_confirmed", confirm)
-        return self._take(asked, confirm)
-
-    def _take(self, asked: Opening, confirm: int) -> str:
-        self._begin(asked.head, confirm)
-        self.session = asked
-        self._light_session()
-        return "ok"
+        return self._light_session() if self._begin(asked.head, confirm, asked) else "not_kept"
 
     def _session_resume(self, confirm: int, **fields: int) -> str:
         asked, opened = Opening(**fields), self.session
-        if opened and self.confirm:
-            level = opened.lamp_mv if self.head == FIXED else 0
-            now = Opening(opened.session, self.head, level, opened.lamps, opened.flash_delay_us, opened.flash_us)
-            if (asked, confirm) == (now, self.confirm):
-                return "ok"
+        kind, number = self.waits or (self.head, self.confirm)
+        if opened and number:
+            level = opened.lamp_mv if kind == FIXED else 0
+            held = Opening(opened.session, kind, level, opened.lamps, opened.flash_delay_us, opened.flash_us)
+            if (asked, confirm) == (held, number):
+                return self._take_up() if self.waits else "ok"
         if not self._in_range(asked):
             return self._refuse("out_of_range", confirm)
-        if opened and asked.session != opened.session:
-            return self._refuse("another_session", confirm)
-        if not self.just_started or not self._fresh(confirm):
-            return self._refuse("not_confirmed", confirm)
-        return self._take(asked, confirm)
+        return self._refuse("not_confirmed" if opened and asked.session == opened.session else "another_session", confirm)
+
+    def _take_up(self) -> str:
+        """What waits is in force again. The note says so already."""
+        assert self.waits
+        (self.head, self.confirm), self.waits = self.waits, None
+        self.alive_at = self.given_at = self.now
+        return self._light_session()
 
     def _session_confirm(self, session: int, head: int, confirm: int) -> str:
         ours = self.session is not None and session == self.session.session
@@ -507,9 +643,7 @@ class HeadState:
             return self._refuse("another_session", confirm)
         if self.head != UNKNOWN or not self._fresh(confirm) or (head == FIXED and self.session.head == FREE):
             return self._refuse("not_confirmed", confirm)
-        self._begin(head, confirm)
-        self._light_session()
-        return "ok"
+        return self._light_session() if self._begin(head, confirm, self.session) else "not_kept"
 
     def _session_close(self, session: int) -> str:
         if self.session and session not in (0, self.session.session):
@@ -517,8 +651,8 @@ class HeadState:
         self._end(CLOSED)
         if self.session:
             self.dark_why = self.lamps_why = CLOSED
-        self.session, self.just_started = None, False
-        return "ok"
+        self.session = None
+        return "ok" if self._keep() else "not_kept"
 
     def _lamp_alive(self, confirm: int) -> str:
         if not confirm or confirm != self.confirm:
@@ -531,7 +665,6 @@ class HeadState:
         if self.session:
             return "session_open"
         self._end(ASKED)
-        self.just_started = False
         return "ok"
 
 

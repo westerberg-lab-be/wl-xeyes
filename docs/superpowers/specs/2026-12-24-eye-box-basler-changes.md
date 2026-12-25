@@ -234,7 +234,11 @@ lamp could go on shining on an animal whose head was released after its session.
   confirmation, which the restarter keeps for that session alone. **If it does not, it sends 0 at once.** The box does the same if the
   session named is not the one it has.
 - After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation, if that is still
-  valid by the next rule and the programs below are alive (2026-12-25).
+  valid by the next rule and the programs below are alive (2026-12-25). **Amended 2026-12-25 (PI: "Back on by itself, with memory"): the box itself must agree.** It
+  keeps a permanent note of the session and of what was last confirmed in it, and lights only if that still holds: the same session, the same confirmation, the same
+  level, within 60 seconds of its start. A head said to be free, a close, going dark or 60 seconds of silence end that in the note before they are answered. A note that
+  is missing, damaged, half written or of another version lights nothing. A lamp lights only after its note has been written and read back. So a
+  tracker or a restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that and as long as its note can be read.
 - **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
@@ -353,6 +357,7 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | The behavior lamps and the head (§5; welfare item 2) | "Any open session", after the light at the nearest reachable place was brought to the PI |
 | wl-xcon stops during a session (§6.3; welfare item 2) | "Stay on until closed" |
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
+| The box itself restarts in a session (§6.3; welfare item 2) | "Back on by itself, with memory", between that, "a person confirms" and "keep the current plan" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
 | An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
 | When the eye lamp comes on (§6.3; welfare item 2) | "At opening" |

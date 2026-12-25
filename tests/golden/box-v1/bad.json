@@ -21,5 +21,12 @@
 {"name": "a-batch-with-a-record-too-few", "wire": "0501c007110101050330e201050a77e00102010101046ee00101010101041e03e6041803e6041803e6041803e6041803e6041803e6041803e6041803e6041803e6037bbe00", "error": "length"},
 {"name": "a-batch-of-none", "wire": "0501c007110101050330e201010477e00102010101046ee0010101010103dca300", "error": "length"},
 {"name": "a-batch-of-65", "wire": "0501c007110101050330e201054177e00102010101046ee00101010101041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e6041e03e603dc2900", "error": "length"},
-{"name": "status-8", "wire": "0701910708e2a500", "error": "status"}
+{"name": "a-batch-shorter-than-its-head", "wire": "0501c007110101050330e201050a77e00102010101046ee00101010103840800", "error": "length"},
+{"name": "an-answer-of-an-unknown-kind-with-2-bytes", "wire": "0401ff0701036e7500", "error": "length"},
+{"name": "status-9", "wire": "0701910709c3b500", "error": "status"},
+{"name": "a-crc-and-a-version-that-are-wrong", "wire": "06020107112200", "error": "crc"},
+{"name": "a-version-and-a-kind-that-are-wrong", "wire": "06024007d7df00", "error": "version"},
+{"name": "a-version-and-a-length-that-are-wrong", "wire": "07020107012ed700", "error": "version"},
+{"name": "a-length-and-a-status-that-are-wrong", "wire": "08019107090957a500", "error": "length"},
+{"name": "a-run-of-303-with-a-group-past-the-end", "wire": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00", "error": "long"}
 ]
