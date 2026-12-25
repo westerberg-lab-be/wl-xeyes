@@ -166,7 +166,9 @@ def test_wl_xcon_loses_what_it_should(xcon, mark):
 
 def test_the_bridge_is_a_test_tool():
     """Nothing that runs in a session knows of it, or of the message it speaks."""
-    files = [p for folder in ("src", "include") for p in (ROOT / folder).rglob("*") if p.is_file()]
+    folders = [ROOT / name for name in ("src", "include", "xcore/src", "xcore/include")]
+    assert all(folder.is_dir() for folder in folders)
+    files = [p for folder in folders for p in folder.rglob("*") if p.is_file()]
     assert len(files) > 10
     for file in files:
         text = file.read_text(encoding="utf-8").lower()
