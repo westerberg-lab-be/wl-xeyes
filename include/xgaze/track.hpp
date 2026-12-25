@@ -71,7 +71,7 @@ class Tracker {
     /// another program too. One that the cable did not take counts.
     std::atomic<std::int64_t>* sent_at = nullptr;
     std::atomic<std::uint64_t>* sent_pulse = nullptr;
-    /// A camera that cannot be opened is lost from the start, and the other eye goes on. Else `start` throws.
+    /// A camera that cannot be opened or started is lost from the start, and the other eye goes on. Else `start` throws.
     bool one_camera_will_do = false;
   };
   struct EyeCounts {

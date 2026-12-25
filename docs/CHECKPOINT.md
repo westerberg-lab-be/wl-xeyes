@@ -13,10 +13,24 @@ so it still names the programs and modules by their old names. The dated design,
 ## Images that came incomplete (2026-12-24, branch `broken-images`)
 
 **A camera back end can say that an image came incomplete, and that its camera gives no time** (XY-095; `Broken`, `kCameraTimeUnknown` and
-`knows_time` in `include/xgaze/camera.hpp`). Nothing is found on such an image, its pulse is a row without that eye's image, and it is counted
+`knows_time` in `xcore/include/xcore/camera.hpp`). Nothing is found on such an image, its pulse is a row without that eye's image, and it is counted
 apart (`images_incomplete`). `Next` has a fifth answer: visit it with `Answers`. Simulated cameras break images when asked (`Faults::broken_every`);
 no real back end does yet (XY-002). The files cannot tell it from a lost image before version 2 (XY-138). Merged 2026-12-24.
-**Next for the cameras:** wl-xspectator cuts out the shared layer `xcore`, reviewed here; then the way in for back ends from outside this repository.
+**Next for the cameras:** the way in for back ends from outside this repository, below.
+
+## The way in for cameras from elsewhere (2026-12-24, branch `camera-way-in`, cut from `xcore-1`, not merged)
+
+**A camera back end that lives outside this repository can be built in by name** (`WL_CAMERA_BACKENDS`, `xcore/include/xcore/backends.hpp`; how, and what is
+promised: `docs/xcore.md`), and `xgaze-track --left NAME:SERIAL` takes its camera. None is built in by default; a name that is not there refuses to start.
+**Only a `CameraError` leaves a back end**, whatever it throws, so the other eye goes on after a restart; each one's commit is found at every build. Tried with
+dummies only (`tests/backends/`, `tests/test_backends.py`; the tests that build it are `long`). **No release may have one:** `xcore/cmake/no_back_ends.cmake` checks.
+**Next:** the first real back end, outside this repository.
+
+## The shared layer (2026-12-24, branch `xcore-1`)
+
+**What wl-xspectator needs too is in `xcore/`**, a CMake project and a namespace of its own: cameras, clocks, the drive's room, the restarter, the console's
+link (`docs/xcore.md`). Moved, not changed, in dc8ec4c: `tools/xcore_moved.py` shows it; changed since where the way in needed it. The old paths lead there. A change to it is made and reviewed here.
+The PI, 2026-12-24: "Merge now", before XY-076, which stays open with welfare item 1's review.
 
 ## Where the build is (2026-12-23)
 
@@ -53,7 +67,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   `xgaze-find` runs the C++ on a file of pictures; `fitbound.py` is the best any fit can do. Nothing runs it on a camera
   yet. Every setting was set on simulated eyes and is re-set on the bench (XY-008). Its time on a development machine:
   `docs/measurements/dev-mac/`.
-- **Task 4 is built: the cameras.** One interface, `include/xgaze/camera.hpp`, with three back ends that need
+- **Task 4 is built: the cameras.** One interface, `xcore/include/xcore/camera.hpp`, with three back ends that need
   no hardware: simulated with faults on request, played from a file, and pushed image by image through a
   socket. `docs/contracts/raw-video.md` is the record they share, read and written in Python by
   `wl_xgaze/rawvideo.py`. A camera's numbers come from its toml file, and none has a default.
@@ -66,7 +80,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   session's `xeyes/` folder, and a storage root for video and patches that a person must name. Golden sessions at 1000/s and
   500/s, and one killed and started again: `tests/golden/files-v1/`. **Each recording has a folder of its own**, `xeyes/1/`, `xeyes/2/`, always. **The format is version 1, frozen on 2026-12-21** (XY-087): a change to its bytes is
   version 2. No real session may name `xeyes` in a DONE until wl-xpreproc's reader (its branch `feat/xeyes-reader`) is merged. (`DONE` is now wl-xpreproc's DoneMarker: Task 12c.)
-- **Task 7 is built: the rig's time on every sample, and its error.** `include/xgaze/clock.hpp`; the rules, and when a time is a
+- **Task 7 is built: the rig's time on every sample, and its error.** `xcore/include/xcore/clock.hpp`; the rules, and when a time is a
   promise, are `docs/contracts/time-messages.md`. `xgaze-track --time HOST:PORT` asks the rig; `python -m wl_xgaze.timepeer` stands in for it. Two
   things must be there before a sample says "trusted": the rig's answers, and the camera's `image_delay_ms` in its file, which only
   a bench can give (XY-024). Tried on simulated clocks. The three cable tools have run on loopback only; how to run them
@@ -76,7 +90,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
   storage: packed without loss (`src/packed.hpp`, `wl_xgaze/packed.py`), read back from there, compared with the sum taken while recording, and only
   then removed here. **The lab's storage needs its mark first, once: `xgaze-copy --mark FOLDER`, while it is mounted.** The order of the steps is the head of
   `src/copy.cpp`; `tests/test_copy.py` kills it, damages the copy, swaps the storage and begins a session at every one of them. The recorder says how many hours fit and keeps less as the drive
-  fills (`include/xgaze/space.hpp`). Written at full rate for a minute on a development machine only; the 8 hours wait for a PC (XY-028).
+  fills (`xcore/include/xcore/space.hpp`). Written at full rate for a minute on a development machine only; the 8 hours wait for a PC (XY-028).
   The console sees it all in `state`: the hours left, what was given up and why, and how many files wait to be copied; `check` says before a start
   whether the planned hours fit. `src/storage_watch.hpp` looks at the drive on a thread of its own, so one that stands still keeps no answer.
 - **Task 9 is built: how fine and coarse gaze join, and the fast saccade rule**, for wl-xcon to build.
@@ -91,7 +105,7 @@ P1 was; a patch of full pixels that is no one spot counts as a spot, and there i
 - **Task 11 is built: what happens when something fails.** `xgaze-run [options] -- WHAT XGAZE-TRACK TAKES` starts the tracker, watches its samples, and starts it
   again when it stopped or stands still: 3 times in 10 minutes, then it stays down until a person says `restart`. The next tracker has the settings, the session (in
   the next numbered recording) and the lamp's level that the one before had, or 0 if that is not known. `docs/contracts/faults.md` has every fault, what is sent
-  meanwhile and what is true after; `tests/test_faults.py` makes each happen to the running programs. The rules are `src/restarter.hpp`, tried on a
+  meanwhile and what is true after; `tests/test_faults.py` makes each happen to the running programs. The rules are `xcore/include/xcore/restarter.hpp`, tried on a
   stepped clock; what outlives a tracker is `src/kept.hpp`. **Welfare item 1, not yet reviewed: the PI reviews this and wl-xcon's pause, as built, before any animal.**
   No camera has been unplugged: all of it is on simulated ones.
 - **Task 12 is built: reading a recording again, and the report against OpenIris.** `xgaze-retrack SESSION STORAGE [--settings FILE]` takes one recording's two
@@ -201,7 +215,7 @@ Every new module in `wl_xgaze/` gets a line in `tools/mutation_gate.py` (`RETURN
    the review of the items as built is still to come. New in it since Task 11: after a
    restart the program itself asks the lamp for the level a person had set, or for 0; and since the whole-build review, a session open but not
    recorded since a restart holds the lamp's level, the speed and the slides as a recorded one does (`src/control.cpp`; `lamp.cpp` and `motors.cpp` unchanged).
-6. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`src/restarter.*`, `src/xgaze_run.cpp`,
+6. **Welfare item 1, the pause and the restart**: the PI reviews both halves, as built, before any animal. Ours is built (`xcore/include/xcore/restarter.hpp`, `xcore/src/restarter.cpp`, `src/xgaze_run.cpp`,
    `docs/contracts/faults.md`); wl-xcon's is asked for (`docs/asks/wl-xcon.md`, part 5), with one question in it: does a session that has waited for long end by itself?
 7. **How strict four points of the comparison are**, before any result is seen (`docs/contracts/comparing.md`): what counts as a usable sample of OpenIris's;
    "no more noise" read as at most 1.00 times to two decimals; the 1 arcmin at each dot taken after a difference in scale is removed; and "inside a blink"

@@ -74,6 +74,8 @@ jobs:
           - { cxx: clang++, python: "3.13", sanitize: "OFF" }
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # tests/test_xcore.py compares xcore/ with the commit it was cut from
       - uses: actions/checkout@v7
         with:
           repository: westerberg-lab-be/wl-xcon
@@ -91,6 +93,7 @@ jobs:
         env:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
+          WLXE_REQUIRE_HISTORY: "1"
 
   long:
     # Part of the full check, never of a push: the whole statistical runs, once. They took 33 minutes

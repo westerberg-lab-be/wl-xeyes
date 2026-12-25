@@ -9,9 +9,9 @@
 #include <limits>
 #include <utility>
 
-#include "xgaze/camera.hpp"
+#include "xcore/camera.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 /// As many of `size` bytes as the file still has; -1 if it cannot be read.
@@ -108,4 +108,4 @@ Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
   return image;
 }
 
-}  // namespace xgaze
+}  // namespace xcore
