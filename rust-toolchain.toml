@@ -1,0 +1,5 @@
+# The eye box's firmware (firmware/) is built and tested with this Rust and no other. rustup reads this file and fetches it when it is missing.
+# The board's own target, thumbv8m.main-none-eabihf, joins with the first crate that is built for it (the plan's Task 25).
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

@@ -79,6 +79,12 @@ third_party:
     why: >-
       The sums in a session's DONE, written by xgaze-copy. Fetched by hash; its
       reference C implementation built from three of its sources, under CC0 1.0.
+  - name: rust
+    constraint: "==1.100.0"
+    why: >-
+      The eye box's firmware and its tests, in firmware/. One version, in
+      rust-toolchain.toml, so that every machine builds the same firmware.
+      rustup fetches it. Never on the tracker's path.
   - name: python
     constraint: ">=3.13"
     why: >-
