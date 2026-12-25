@@ -2,7 +2,7 @@
 
 **Status: agreed with wl-xpreproc as a whole, 2026-12-23 (59f438a), with §4.6's rule and the wait at 1000 a second.** Since then one more case was simulated, inputs that delay rises and falls differently (§4.6). The rule held and did not change. §12 lists what its reviews changed. Nothing here is built.
 
-**Extended 2026-12-25, PROPOSED and not yet reviewed by wl-xsavefile** (wl-xpreproc's name now): Part 2, sections 13 to 25, takes in the approved storage design, the eye box's needs, and images that came incomplete. In sections 1 to 12 only the notes marked **[new 2026-12-25]** are new. So a reviewer needs to read those and Part 2.
+**Extended 2026-12-25, and reviewed by wl-xsavefile** (wl-xpreproc's name now) the same day: yes to all five questions, with changes that §26 lists. Part 2, sections 13 to 26, takes in the approved storage design, the eye box's needs, and images that came incomplete. In sections 1 to 12 only the notes marked **[new 2026-12-25]** are new.
 
 What it changes: [the files, version 1](../../contracts/xeyes-files.md), called "the contract page" below. What is not named here stays as that page has it.
 
@@ -584,7 +584,7 @@ None. Whether a restart waits until the eyes are lined up was our call: it waits
 
 # Part 2: new since the agreement (2026-12-25)
 
-**Status: PROPOSED to wl-xsavefile, not yet reviewed there. Nothing of it is built, and nothing in it was measured.** Sections 1 to 12 are as agreed on 2026-12-23, but for the notes marked **[new 2026-12-25]**. The lab's owner approved the storage design that this follows, and told us to go ahead with the tracker's share ([decisions](../../decisions.md#recording)). "The storage design" below is wl-xsavefile's, of 2026-12-25; its decisions are cited as D3, D11 and so on.
+**Status: reviewed by wl-xsavefile 2026-12-25 (at 96abb7c), its changes taken in (§26). Nothing of it is built, and nothing in it was measured.** The plan: [the files, version 2](../plans/2026-12-25-files-v2.md). Sections 1 to 12 are as agreed on 2026-12-23, but for the notes marked **[new 2026-12-25]**. The lab's owner approved the storage design that this follows, and told us to go ahead with the tracker's share ([decisions](../../decisions.md#recording)). "The storage design" below is wl-xsavefile's, of 2026-12-25; its decisions are cited as D3, D11 and so on.
 
 More labels: ASSUMED = a number nobody has measured. TARGET = what we want of a speed. All sizes are CALCULATED for images of 1200 x 478 pixels at 8 bits with their 72-byte header (573,672 bytes), 1000 a second, two eyes. 1 GB is 10^9 bytes.
 
@@ -607,6 +607,16 @@ More labels: ASSUMED = a number nobody has measured. TARGET = what we want of a 
 
 The storage design counts the 4th images apart from "originals". So does this page.
 
+**What an old reader refuses on.** `version` 2 in `live.json`, beside the new `format`. Either alone is enough. Checked 2026-12-25 on a copy of a version 1 golden recording: with `version` 2 alone, with the new `format` alone, and with both, our version 1 reader (`files.open`, `recordings`, `whole`) refuses the recording. What the tests show of this today:
+
+| Program | Refuses another version? | Shown by |
+|---|---|---|
+| `wl_xgaze/files.py` | Yes | `test_what_is_not_such_a_session_is_refused`, with version 7 and with another format. Not with 2 |
+| `xgaze-retrack` | Yes, in `src/record_again.cpp` | **No test** |
+| `xgaze-copy` | **No. It never looks at the format or the version** | – |
+
+So the first test to write is one that gives a version 2 recording to all three as they are now. An old `xgaze-copy` must not handle a version 2 session: it would write a `DONE` by version 1's rules.
+
 ## 14. Every 4th image, during the session
 
 **The rule (PROPOSED).** The image of an eye is a 4th image if it has a row and that row's `pulse` divided by 4 leaves 0. Both eyes follow the same rule, so the two images of a row are kept together. The 4 is `video.every_nth` in `live.json`, and a reader takes it from there. At 500 a second the 4th images are 125 a second, not 250.
@@ -622,7 +632,7 @@ The storage design counts the 4th images apart from "originals". So does this pa
 
 **Files.** 4th images: `video/left-fourth-0001.ximg` and its `.json`, a minute each, a new file where a count starts over, as version 1's files. Originals: `video/left-0001.ximg`, as in version 1, **without the 4th images**. So no image is held twice. Version 1's file for one image every 100 ms (`left-every-0001.ximg`, `condensed_every_ms`) goes away: the 4th images hold more than it did.
 
-**One call for a reader**, in `wl_xgaze/files.py`: `images(eye, fourth=True)` hands out every 4th image in the order of the rows, wherever it lies: the 4th files, their packed form, or the small copy. With each comes its row and `exact`, true for the camera's own pixels and false for a decoded lossy frame. `exact=True` as an argument refuses the lossy ones. `images(eye)` hands out all that is kept, originals and 4th images woven together by `restarts` and `pulse`. Nobody else needs to know which file holds what.
+**One call for a reader**, in `wl_xgaze/files.py`: `images(eye, fourth=True)` hands out every 4th image in the order of the rows, wherever it lies: the 4th files, their packed form, or the small copy. With each comes its row and `exact`, true for the camera's own pixels and false for a decoded lossy frame. `exact=True` as an argument refuses the lossy ones. `images(eye)` hands out all that is kept, originals and 4th images woven together by `restarts` and `pulse`. Nobody else needs to know which file holds what. wl-xsavefile accepts AV1 on the condition that this one call decodes it.
 
 | | |
 |---|---|
@@ -716,11 +726,35 @@ The limits stand in µm in the description, with each file's largest and median 
 
 **How many images may miss the limits? None, at first (PROPOSED).** D11 gives limits and no share. One blurred image at a blink's edge may then fail a good file. That costs only space, since the 4th images then stay. The one-time test will show how often it happens, and only then can a share be chosen.
 
-**The very small video** gets points 1 and 2 with its own images, and no finder: at half size D11's limits mean nothing. Instead, on the same images, the mean difference in gray levels between the frame and the shrunken original is written down. Its limit comes from the one-time test.
+**The very small video** gets points 1 and 2 with its own images, and no finder: at half size D11's limits mean nothing. Instead, on the same images, the mean difference in gray levels between the frame and the shrunken original is written down. Its limit comes from the one-time test, by a rule of its own (below).
 
 **On failure** the 4th file stays and is sent, packed without loss. The failed copy is kept too and marked `"passed": false`. The session is listed in `video.json` (§17), on the console and by `xgaze-copy`, which ends with 1.
 
-**Until the one-time test has passed, every 4th image and every original of every session is kept and sent**, whatever the checks and the setting say. The rig knows that it has passed only from a file that a person puts there, `small_copy_test.json`: which report, and for which encoder version, encoder settings, image size and µm per pixel. A file that is missing, damaged or about anything else means "not passed". So a new encoder version or another lens needs the test again.
+**Until the one-time test has passed, every 4th image and every original of every session is kept and sent**, whatever the checks and the setting say.
+
+### What the one-time test leaves behind
+
+A file that a person puts on the rig, `copy_test.json`: which report it rests on, and two parts, **`small`** and **`tiny`**, that pass or fail apart. Each names what it holds for:
+
+| Named | A session's copy is covered if |
+|---|---|
+| Encoder version, all its settings, image size in pixels | They are exactly the same |
+| `um_per_px`, a **range**: `from` and `to` | The recording's µm per pixel lies in it, both ends included |
+| `small`: D11's limits, and the share of images that may miss them (0 until the test gives a reason) | – |
+| `tiny`: `gray_limit`, the largest mean difference in gray levels | – |
+
+A file, a part or a value that is missing, damaged or about something else means "not passed". **Outside the range, or with another encoder, the 4th images are kept and sent.**
+
+**How the range follows from the test (PROPOSED).** The test looks at each distance on its own, that is at each µm per pixel at which real eyes were recorded.
+
+1. Order the distances by µm per pixel. The range runs over neighboring distances that all passed. One that failed ends it.
+2. At the upper end, the coarsest pixels, it may reach further by as much as the worst case there left free: with a largest difference of 0.8 of the limit, to 1 / 0.8 times that µm per pixel, **but never by more than 5 %**. The reason: the same error in pixels is a larger one in µm.
+3. At the lower end it may reach 5 % further. The error in µm gets smaller there, but nobody has looked.
+4. One distance alone so gives at most ±5 %, which covers small changes of focus. A new lens or place needs its own test, whose distances then join the range.
+
+The 5 % is ours, not a measurement. The test may replace it.
+
+**The very small video has its own pass.** At `minimal` it is all that stays beside the whole images, so passing for the small copy alone is not enough. Its test: a person looks at the very small videos of the test's sessions beside the 4th images and says which are good enough to tell an open eye, a blink, the lid and the direction of gaze. `gray_limit` is the largest mean difference among those called good. **Without a passed `tiny` part no 4th file goes at `minimal`.** At `small` and `original` the small copy stays, and the very small video could be made again from it, so there the `small` part is enough.
 
 ## 17. Two markers
 
@@ -728,7 +762,7 @@ The limits stand in µm in the description, with each file's largest and median 
 |---|---|---|
 | Where, on the lab's storage | The session's folder, `<session>/xgaze/` | `video/<session>/xgaze/`, outside it |
 | Holds | `live.json`, `live.bin`, `events.jsonl`, `settings.jsonl`, `exchanges.bin`, **`patches.bin`, `outline.bin`, `pulses.bin`** | `<n>/storage.json`, `<n>/video/…` |
-| Its list | `recordings.json` | `video.json`: every recording, every 4th file and what became of it, each check's result, the setting |
+| Its list | `recordings.json` | `video.json`: every recording and **whether it is `full`, `condensed` or `none`**, every 4th file and what became of it, each check's result, the setting |
 | Its marker, written last and once | `DONE` | **`VIDEO_DONE`** |
 
 `VIDEO_DONE` has exactly `DONE`'s form, wl-xsavefile's DoneMarker version 1: every file of its folder but itself, with size and BLAKE3, and `system: xgaze`. So one piece of code writes both, and one reads both.
@@ -744,7 +778,11 @@ The limits stand in µm in the description, with each file's largest and median 
 | yes | yes | All there is. What is missing now is explained by `video.json`, or it is lost |
 | no | yes | Cannot come about in this order. Refuse the video, and raise an alert |
 
-A session without any video still gets a `VIDEO_DONE`, with a `video.json` that says why. So "none" is never mistaken for "not yet".
+`video.json` says for each recording what kind of video it has, so that nobody has to open `live.json` for it: `full` if any stretch of it was recorded so, `none` if there is none. A session without any video still gets a `VIDEO_DONE`, with a `video.json` that says why. So "none" is never mistaken for "not yet".
+
+**Nothing is ever added under `DONE` or `VIDEO_DONE`,** nor changed. Each lists every file of its folder, so a file that came later would make the folder fail its check.
+
+**Measurements read again later** (`xgaze-improved`, by `xgaze-retrack`) therefore get a folder of their own on the lab's storage: `improved/<session>/xgaze/<n>/<k>/`, with `n` the recording and `k` which re-read it is. It holds `improved.json`, `rows.bin` and, written last and once, **`IMPROVED_DONE`**, again in `DONE`'s form. Each re-read is a set by itself, and the next one takes the next `k`. A folder without the marker is no result. What was made on the rig is sent there by `xgaze-copy` (XY-034). Where `improved/` lies is wl-xsavefile's to say; beside `video/` is our proposal.
 
 **The order, and what a stop or a power loss leaves.** Every file is written under another name, synced, and then given its name. Every step can be done again.
 
@@ -762,7 +800,8 @@ A session without any video still gets a `VIDEO_DONE`, with a `video.json` that 
 
 - `VIDEO_DONE` is on the lab's storage, was read back, and its `video.json` says "replaced by its small copy" for this file (at `minimal`: by its very small video).
 - That copy passed §16, and it and the whole images made from this file are on the lab's storage, read back.
-- The one-time test has passed for this encoder and this image.
+- `copy_test.json` covers this recording (§16): its `small` part, or **at `minimal` its `tiny` part**.
+- The recording is not `full` (§20).
 - The setting was given and understood.
 
 If one is missing or cannot be read, nothing is deleted. `video.json` is the record of the deletion that the storage design asks for: a file it calls "replaced" is "not kept by choice", although the rig removes it a moment later.
@@ -811,13 +850,13 @@ wl-xcon sends two fields with `open`, from its own record of the session:
 | `eye_video` | During the session | After it, once the one-time test has passed |
 |---|---|---|
 | `original`, `small` | 4th images and originals | Small copy and very small video. Originals are sent. How long the lab keeps them is wl-xsavefile's to decide |
-| `minimal` | 4th images only | Very small video, whole images. No small copy, no originals |
+| `minimal` | 4th images only, once the test's `tiny` part has passed | Very small video, whole images. No small copy, no originals |
 | Missing, or anything else | As `original` | As `original`, and the rig deletes only what is on the lab's storage |
 
 - **Missing or not understood is never refused.** It is recorded as `original`, with `eye_video_from` "not given" and what was sent, if anything, in `eye_video_sent` (cut at 64 bytes). It is a warning on the console and in `state`, for as long as the session is open, and the event `eye_video_not_given`. This is an exception to the control page's rule that an unknown value refuses the whole command.
-- **Before the one-time test has passed, `minimal` records and sends originals as `small` does.** The storage design says that every original of every session is kept until then. The answer to `open` and `state` say so.
+- **Before the one-time test has passed, `minimal` records and sends originals as `small` does.** The storage design says that every original of every session is kept until then, and wl-xsavefile confirms this reading. **That is until `copy_test.json` has a passed `tiny` part that covers the camera's image**, which can be known when the session opens. The answer to `open` and `state` say so.
 - **It cannot change during a session.** After a restart `xgaze-run` hands it on. If the recordings of one session differ, the one that keeps the most counts for all.
-- **`video`, `full` or `condensed`, stays a separate choice**, for short bursts. A recording made with `full` keeps every image as an original, also at `minimal`: a person asked for them.
+- **`video`, `full` or `condensed`, stays a separate choice**, for short bursts. A recording made with `full` keeps every image as an original, also at `minimal`: a person asked for them. **It is held until a person releases it, whatever the setting.** So the rig sends its 4th images too, and never calls them "replaced", though it makes the lossy copies all the same. Holding and releasing it on the lab's storage is wl-xsavefile's.
 
 **"Not kept by choice", or "lost"?** For an image that is in no file, a reader asks in this order:
 
@@ -887,16 +926,45 @@ An incomplete image's own number cannot be trusted, so the line names the stretc
 - A record can come up to 1 s late, and a row is held for only about 0.3 s. That is why the record is not in the row. A gap is said and never guessed.
 - **Missing:** `live.json`'s `eye_box` is null, and there was none. **After a kill** it ends up to about 1 s before `live.bin`. Those pulses count as `have` 0.
 
-**What `pulse` means with the box:** the box's own number, counted on over its runs. `live.json` says `pulse_from`: `box` or `camera`. This was put to wl-xsavefile already and is not agreed.
+**What `pulse` means with the box:** the box's own number, counted on over its runs. `live.json` says `pulse_from`: `box` or `camera`. wl-xsavefile agrees (2026-12-25).
 
 **A pulse number in doubt (XY-146).** Two of the row's four reserved bytes:
 
 | Name | Offset | Type | Meaning |
 |---|---|---|---|
-| `left_in_doubt` | 84 | u8 | By how many periods the image's pulse might have been wrong when the row was sent. 0: proved. 1 to 253. 254: that or more, or no bound known. 255: nobody checks it, or no image came |
+| `left_in_doubt` | 84 | u8 | By how many periods the image's pulse might be wrong. 0: proved. 1 to 252: so many. 253: that or more, or no bound known. **254: no image of this eye came. 255: nobody checks it** |
 | `right_in_doubt` | 85 | u8 | The same for the right eye |
 
-Whether it was proved later cannot stand in the row, which is written by then. The event **`pulses_judged`** says it: `eye`, `restarts`, `first`, `last` (pulses), `state` (`right`, `wrong` or `not known`), `off` (by how many periods, null unless `wrong`) and `why`. Of several lines for one row, the last holds. **Rows in doubt that no line covers were never proved.** Rows are not renumbered. With `wrong`, a reader moves that eye by `off`, as it does with `apart`.
+- **0 means both:** the number was known when the sample was sent, and the box's record had proved it when the row was written, about 0.3 s later. Anything else is marked, also a number that was sent as known and whose record had not come.
+- **255 is right only where `live.json` says `pulse_from: camera`.** With `box`, a reader takes 255 in a row that has an image as unproved, with no bound. The two meanings have two values, since the byte had room: "no image" is never mistaken for "not checked".
+
+Whether it was proved later cannot stand in the row, which is written by then. The event **`pulses_judged`** says it: `eye`, `restarts`, `first`, `last` (pulses), `state` (`right`, `wrong` or `not known`), `off` (whole periods, null unless `wrong`, never 0) and `why`. Of several lines for one row, the last holds. **Rows in doubt that no line covers were never proved.** Rows are not renumbered.
+
+**The sign of `off`: true pulse = the row's `pulse` + `off`.** With `off` 1, the image in row 1000 is of pulse 1001. It is above 0 if triggers were missed and not noticed, and below 0 if there was an exposure too many.
+
+**The time of a moved eye's image** is the time of the row that holds its true pulse, in the same count. If there is no such row, it has none. One thing to watch (ours): that row's own time must be of its own pulse. It is not if `time_of` there names an eye whose number is wrong in that row; then too there is no time. To make this rare, the tracker takes a row's time from the eye that is proved if only one is (PROPOSED, an addition to §4.4).
+
+**How `off` and `eyes_compared` fit.** Both count the same way: an eye that is behind by k has an image of a trigger k later than its row says (§2). So where the numbers of both eyes are judged, **`triggers` = the `off` of the eye behind less the `off` of the other**, with `off` 0 for an eye that is right.
+
+*Example, with the eye box, at 1000 a second.* The right camera misses trigger 1000. The capture card's times are spread just then, so the tracker places the next images one row too early and marks them as in doubt by 1. The box's record settles it after row 1009.
+
+| `pulse` | Left | Right | `right_in_doubt` | Right's true pulse | Its time is that of row |
+|---|---|---|---|---|---|
+| 999 | L 999 | R 999 | 0 | 999 | 999 |
+| 1000 | L 1000 | R 1001 | 1 | 1000 + 1 | 1001 |
+| 1009 | L 1009 | R 1010 | 1 | 1009 + 1 | 1010 |
+| 1010 | L 1010 | none | 254 | – | – |
+| 1011 | L 1011 | R 1011 | 0 | 1011 | 1011 |
+
+```json
+{"event":"pulses_judged","eye":"right","restarts":0,"first":1000,"last":1009,"state":"wrong","off":1}
+{"event":"eyes_compared","restarts":0,"first":1000,"state":"apart","behind":"right","triggers":1,"by":"box"}
+{"event":"eyes_compared","restarts":0,"first":1011,"state":"together","behind":null,"triggers":0,"by":"box"}
+```
+
+Both ways of pairing give the same. By `off`: the right eye's image in row 1000 is of pulse 1001, and so belongs with the left eye's in row 1001. By §2: with the right eye behind by 1, trigger 1001 is in row 1000 + 1 of the left eye and in row 1000 of the right. Row 1010 lies in the `apart` stretch and has no right image, so nothing is paired there. **A reader uses one of the two, never both on top of each other.** `eyes_compared` is enough to pair the eyes. `pulses_judged` also says which of the two moved, and so gives each its time.
+
+This fits the eye box plan's Task 21: its mark is `in_doubt`, its "whether it was proved later" is `pulses_judged`. One word differs. The task's test says that every row *sent* unproved is marked and no other; here a row whose record had not come when it was written is marked as well, as that plan's Call 14 asks.
 
 `eyes_compared` stays what it was, about the two eyes against each other. With these cameras it has `by: box`: `together` from the first row at which both eyes are proved.
 
@@ -920,11 +988,11 @@ An 8 TB drive for each eye, instead of 4 (the storage design's section 11). CALC
 | 21 % (ASSUMED, as the console has it) | 42.7 % | 0.88 TB | 7.06 TB | 9.0 |
 | 35 % | 52.9 % | 1.09 TB | **8.74 TB: does not fit** | 7.3 |
 
-How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in each 60 of the rest, 23.6 % in all. The 4th images are a quarter of what remains. The storage design has 7.3 TB for the day, by a slightly different sum. The start's 2 minutes and the end's 30 s add under 0.1 TB. The drive's file system takes some too, not counted here.
+How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in each 60 of the rest, 23.6 % in all. The 4th images are a quarter of what remains. The storage design had 7.3 TB for the day, by a slightly different sum. It takes ours, 7.06. The start's 2 minutes and the end's 30 s add under 0.1 TB. The drive's file system takes some too, not counted here.
 
 - **Hours left on the console.** `condensed` in `hours_left` is reckoned by this rule: the losses' share as assumed, later as seen in the session, plus a quarter of the rest. At `minimal`, a quarter of everything.
-- **Two long days in a row.** After one 8-hour day about 0.9 TB an eye is free: one more hour. So the first day must be off the drive before the second begins. Before the one-time test has passed that means sending everything, 14.1 TB for both eyes before packing: 13 hours at the 0.3 GB a second that the 2026-12-12 design asks of the lab's storage. After it, 7.8 TB of originals, 7.2 hours, besides making the copies. **At that rate the first weeks cannot have two 8-hour days in a row unless packing helps**, and how much it helps on real images is unknown.
-- `check` with `what: storage` and `hours` already answers "does it fit" before a session. The console asks it when a session is opened.
+- **Two long days in a row are a limit on scheduling until the one-time test has passed.** After one 8-hour day about 0.9 TB an eye is free: one more hour. So the first day must be off the drive before the second begins. Before the one-time test has passed that means sending everything, 14.1 TB for both eyes before packing: 13 hours at the 0.3 GB a second that the 2026-12-12 design asks of the lab's storage. After it, 7.8 TB of originals, 7.2 hours, besides making the copies. **At that rate the first weeks cannot have two 8-hour days in a row unless packing helps**, and how much it helps on real images is unknown.
+- `check` with `what: storage` and `hours` already answers "does it fit" before a session. The console asks it when a session is opened. **It must name this limit where it shows the hours left**: `hours_left` counts only room that is free now, and beside it stand the hours that would be left once the files in `waiting_for_nas` are gone (`hours_left.once_sent`), with the sentence: "Yesterday's video is still on this drive: about X hours fit now, Y once it is sent."
 - **As the drive fills,** the recorder gives up in version 1's order, with one step more: "full", then originals, then the 4th images, then patches and the outline. Rows last.
 
 ## 24. What part 2 adds to refusals, sizes, golden files
@@ -938,7 +1006,10 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | A table whose number of records is not the number of frames, whose rows do not rise, or that does not match `live.bin` | Refuse that file |
 | A copy with `"passed": false` | Do **not** refuse. Use the 4th images, which are there |
 | An `outline.bin` record whose `row` does not exist | Refuse the file |
-| `left_in_doubt` other than 0 or 255 | Do **not** refuse. The position is good, its time may be off by that many periods. Mark it |
+| `left_in_doubt` or `right_in_doubt` from 1 to 253, or 255 with `pulse_from: box` and an image in the row | Do **not** refuse. The position is good, its time may be off by that many periods, or by an unknown number. Mark it |
+| 254 where the eye's `came` is 1 | Take that eye as unproved |
+| `pulses_judged` that is `wrong` with `off` null or 0, or another `state` with an `off` | Refuse the count |
+| A file in a marked folder that its marker does not list | Refuse that folder |
 | `pulses_judged` with an unknown `state` or `eye` | Refuse the count |
 | An `eye_video` it does not know | Treat it as `original`. **Delete nothing** |
 
@@ -954,20 +1025,18 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | `markers` | The same session at each of §17's states, and stopped at each of its steps |
 | `eye-video` | `small`, `minimal`, missing, and a value nobody knows. One image for each answer of §20's last table |
 | `outline` | A round pupil, one cut by a lid, one not found |
-| `box` | One missed trigger, one hidden edge, one lost batch; rows in doubt that are proved later, that prove wrong, and that nobody judges |
+| `box` | One missed trigger, one hidden edge, one lost batch; rows in doubt that are proved later, that prove **`wrong` with `off` 1 (§22's example, row for row)**, that prove `wrong` with `off` −1 (an exposure too many), and that nobody judges |
+| `improved` | A re-read in its own folder with `IMPROVED_DONE`; one without the marker |
+| `full` | A `full` recording at `minimal`: every image sent, `video.json` says `full` |
 | `incomplete` | Incomplete images beside ones that never came |
 
 **The order of building (PROPOSED):** the names and sections 4 to 7; then `DONE`, the setting, the outline and the box's records, which a first real session needs; then the 4th images and the memory; then the copies, their check and `VIDEO_DONE`. Until the last step, the 4th images are simply sent.
 
 ## 25. Open points of part 2
 
-**For wl-xsavefile:**
+**For wl-xsavefile:** none of ours. It answered yes to all five questions (2026-12-25): `patches.bin` and `outline.bin` in the session's folder; `VIDEO_DONE` in `DONE`'s form; the outline as it stands; `pulse`, `in_doubt` and `pulses_judged`; and `minimal` before the test.
 
-1. May `patches.bin` and `outline.bin` lie in the session's folder, about 9.5 GB an hour? Version 1 kept patches outside, as too large for what archives that folder. If not, they go under `video/<session>/`, and landing has to wait for part of it.
-2. Is `VIDEO_DONE` in `DONE`'s form right, in a folder `xgaze/` of its own under `video/<session>/`?
-3. Is `outline.bin` as §18 has it what you want to read, with its starting point and the used directions?
-4. `pulse` as the box's number, `in_doubt` and `pulses_judged`: is this enough to leave out or to mark such rows?
-5. Does `minimal` before the one-time test keep originals, as we read your section 4?
+**Open on its side: its reader for version 2 still needs the owner's yes on how two eyes are lined up.** Until then it cannot read a real version 2 session. That holds up nothing that is built here, only the first real session.
 
 **For the lab's owner:** nothing that stops the work. A share of images that may miss §16's limits, and whether GPL software or a video card is wanted if SVT-AV1 is too slow, are questions only once there are measurements.
 
@@ -986,4 +1055,17 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | Making copies during a session | It would compete with tracking for the processor |
 | A way to raise a closed session at the rig | wl-xsavefile has it, for what it holds |
 
-**What wl-xsavefile's review of part 2 changed:** nothing yet. It has not been asked.
+## 26. What wl-xsavefile's review of part 2 changed (2026-12-25)
+
+| It asked for | Taken in | Where |
+|---|---|---|
+| A. The sign of `off` | Yes, with an example that uses `eyes_compared` too. Added by us: that row's time must be of its own pulse | §22 |
+| B. 255 in `in_doubt` meant two things | Yes: 254 is "no image came", 255 "nobody checks", 253 "that or more" | §22 |
+| C. The one-time test covers a range of µm per pixel | Yes, with a rule for how the range follows. Outside it: kept | §16 |
+| D. The very small video needs a limit of its own before a 4th file goes at `minimal` | Yes: `copy_test.json` has two parts | §16, §17 |
+| E. A later re-read adds nothing under a marker | Yes: a folder of its own with `IMPROVED_DONE` | §17 |
+| F. `full` recordings are held until a person releases them; the kind of video in `video.json` | Yes. Their 4th images are sent too | §17, §20 |
+| G. What an old reader refuses on | `version` 2. Checked. `xgaze-retrack`'s refusal has no test, and `xgaze-copy` does not look | §13 |
+| AV1 | Accepted, if the one call decodes it | §14 |
+| Two long days in a row before the test | Named where the console shows the hours left | §23 |
+| 7.06 TB for a long day | Its number becomes ours | §23 |

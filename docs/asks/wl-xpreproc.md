@@ -299,7 +299,11 @@ meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by eac
 within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
 two events has its run's first image's `lab_ns` and its count's `run`.
 
-## Version 2, Part 2: to review (written 2026-12-25, not yet sent; nothing of it is agreed)
+## Version 2, Part 2: reviewed (2026-12-25, at 96abb7c)
+
+**You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Three things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); how the range of µm per pixel follows from the one-time test (§16); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
+
+What was asked:
 
 [The design's sections 13 to 25](../superpowers/specs/2026-12-23-files-v2-design.md#part-2-new-since-the-agreement-2026-12-25), and the notes marked **[new 2026-12-25]** in sections 1 to 12. The rest is as you agreed on 2026-12-23. It follows your storage design of 2026-12-25.
 

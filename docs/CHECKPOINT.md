@@ -12,10 +12,10 @@ so it still names the programs and modules by their old names. The dated design,
 
 ## Version 2 of the files (2026-12-25, branch `files-v2`)
 
-**Designed, not built** (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. Sections 1 to 12 are agreed with wl-xsavefile. **Part 2 is new and
-not yet reviewed there**: every 4th image, small lossy copies made after the session, measurements first under `DONE` and video later under `VIDEO_DONE`,
-30 s held in memory, the pupil's outline, the setting `eye_video`, the eye box's record of every pulse. **Next:** send wl-xsavefile Part 2 with the five questions of its §25
-(they are in `docs/asks/wl-xpreproc.md` too). Then plan the building, in §24's order. No real session with the planned cameras before it.
+**Designed, reviewed and planned, not built** (XY-120): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
+2026-12-23 and reviewed Part 2 on 2026-12-25; §26 lists what that changed. It holds every 4th image, small lossy copies made after the session, measurements first under
+`DONE` and video later under `VIDEO_DONE`, 30 s held in memory, the pupil's outline, the setting `eye_video`, and the eye box's record of every pulse.
+**Open elsewhere:** wl-xsavefile's own reader needs the PI's yes on how two eyes are lined up. No real session with the planned cameras before version 2.
 
 ## Images that came incomplete (2026-12-24, branch `broken-images`)
 
