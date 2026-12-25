@@ -275,6 +275,7 @@ class Copying {
       if (try_lock(one->here.get(), LOCK_EX)) continue;
       throw CopyError(options.from + (one->name.empty() ? "" : "/" + one->name) + ": somebody has it: another copy is running, or it is being recorded");
     }
+    known_version();
     if (identity(folder_.get()).drive == identity(lab_.folder()).drive) {
       say("NOTE: the lab's storage is on the same drive as the recording. A copy there is lost with the drive");
     }
@@ -319,6 +320,38 @@ class Copying {
     const fs::path out = fs::canonical(from, error);
     if (error) throw CopyError(from + ": " + error.message());
     return out;
+  }
+
+  /// **Another version of the files has rules of its own for what may be removed and when `DONE` is written.** So one file of the session that
+  /// says another, or does not say which, stops it all, before anything is written, there or here. One that is not there says nothing: that
+  /// recording was not begun.
+  void known_version() const {
+    const auto numbered = [](int in, const char* file, const std::string& format) {
+      for (const std::string& name : names(in)) {
+        if (!number(name)) continue;
+        if (const Descriptor folder(folder_in(in, name)); folder) known_version(folder.get(), name + "/" + file, file, format);
+      }
+    };
+    if (recordings_.front()->name.empty()) {  // one recording's own folder was given: the others of its session lie beside it
+      known_version(folder_.get(), from_.filename().string() + "/storage.json", "storage.json", "xeyes-storage");
+      const Descriptor beside(number(from_.filename().string()) ? ::open(from_.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1);
+      if (beside) numbered(beside.get(), "storage.json", "xeyes-storage");
+    } else {
+      numbered(folder_.get(), "storage.json", "xeyes-storage");
+    }
+    if (options_.session.empty()) return;
+    // One that cannot be opened is said where DONE is not written.
+    if (const Descriptor session(::open(options_.session.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)); session) numbered(session.get(), "live.json", "xeyes-files");
+  }
+  static void known_version(int folder, const std::string& called, const std::string& file, const std::string& format) {
+    const auto said = json_in(folder, file);
+    if (!said) return;
+    const std::string knows = ", and this program knows " + format + " version 1 only. Nothing of this session is copied or removed";
+    if (said->is_null()) throw CopyError(called + " cannot be read, so nothing says of which version it is" + knows);
+    const auto version = said->find("version");
+    const std::string is = text_of(*said, "format");
+    if (is == format && version != said->end() && *version == 1) return;
+    throw CopyError(called + " is " + (is.empty() ? "of no format" : is) + " version " + (version == said->end() ? "unknown" : version->dump()) + knows);
   }
 
   void stopped(const std::string& why) {

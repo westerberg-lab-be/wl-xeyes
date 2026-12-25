@@ -862,6 +862,82 @@ def test_done_lists_each_number_and_says_why_one_holds_nothing(over):
     assert files.check_done(session_of(over), over.lab) == []
 
 
+# A session of another version of the files ------------------------------------------------------------------------
+
+
+def everything(bench: Bench) -> dict[str, tuple | None]:
+    """Every file and folder there is, here, in the session and on the lab's storage, with its bytes and when it was last written."""
+    return {str(p.relative_to(bench.at)): (p.stat().st_mtime_ns, p.stat().st_ino, p.read_bytes()) if p.is_file() else None for p in sorted(bench.at.rglob("*"))}
+
+
+def left_alone(bench: Bench, says: str, *more, **how) -> None:
+    was = everything(bench)
+    run = bench.copy(*more, **how)
+    assert run.returncode == 1 and "nothing was copied and nothing removed" in run.stderr and says in run.stderr, run.stdout + run.stderr
+    assert everything(bench) == was and not list(bench.at.rglob("DONE"))
+
+
+#: What the reason says it found, for each of the three ways.
+FOUND = {"version": "{old} version 2", "format": "{new} version 1", "both": "{new} version 2"}
+
+
+def found(how: str, file: str) -> str:
+    kind = {"live.json": "files", "storage.json": "storage"}[file]
+    return f"{file} is {FOUND[how].format(old=f'xeyes-{kind}', new=f'xgaze-{kind}')}, and this program knows xeyes-{kind} version 1 only"
+
+
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+@pytest.mark.parametrize("file", ["live.json", "storage.json"])
+def test_copy_leaves_another_versions_session_alone(tmp_path, file, how):
+    """A golden recording. Version 2 has rules of its own for what may go and for `DONE`, and this program knows version 1's only."""
+    golden, bench = pictures.ROOT / "tests" / "golden" / "files-v1", Bench(tmp_path)
+    shutil.copytree(golden / "1000" / "xeyes", session_of(bench))
+    shutil.copytree(golden / "storage" / "1000", bench.pc)
+    marked(bench.lab)
+    path = {"live.json": session_of(bench), "storage.json": bench.pc}[file] / "1" / file
+    was = path.read_bytes()
+    sessions.of_another_version(path, how)
+    left_alone(bench, f"1/{found(how, file)}", "--session", session_of(bench))
+    path.write_bytes(was)
+    before = bench.here()
+    bench.copy("--session", session_of(bench))  # it was the version, and nothing else
+    all_there(bench, before)
+
+
+@pytest.mark.parametrize("file", ["live.json", "storage.json"])
+def test_one_recording_of_another_version_stops_the_session(over, file):
+    """The first is good, the second is not: the first is not copied either, not even when it is asked for by its own folder."""
+    folder = {"live.json": session_of(over), "storage.json": over.pc}[file]
+    sessions.of_another_version(folder / "2" / file, "both")
+    left_alone(over, f"2/{found('both', file)}", "--session", session_of(over))
+    left_alone(over, f"2/{found('both', file)}", "--session", session_of(over), from_=over.pc / "1", to=over.to / "1")
+    if file == "storage.json":  # which is looked at without --session too
+        left_alone(over, f"2/{found('both', file)}")
+        (over.pc / "2").rename(over.pc / "second")  # and in a folder with no number
+        left_alone(over, f"second/{found('both', file)}", from_=over.pc / "second")
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", "{}", '{"format": "xeyes-files", "version": "1"}', '{"format": "xeyes-storage", "version": null}'])
+@pytest.mark.parametrize("file", ["live.json", "storage.json"])
+def test_a_file_that_does_not_say_its_version_stops_the_session(over, file, text):
+    """Damaged, or without a version: nobody knows by which rules it may go."""
+    folder = {"live.json": session_of(over), "storage.json": over.pc}[file]
+    (folder / "2" / file).write_text(text)
+    left_alone(over, f"2/{file} ", "--session", session_of(over))
+
+
+@pytest.mark.parametrize("file", ["live.json", "storage.json"])
+def test_a_missing_one_is_a_recording_not_begun_as_before(over, file):
+    """Its program ended before the recording began. The other recording goes, and only it."""
+    folder = {"live.json": session_of(over), "storage.json": over.pc}[file]
+    (folder / "2" / file).unlink()
+    run = over.copy("--session", session_of(over))
+    assert "checked" in run.stdout and "version" not in run.stdout + run.stderr, run.stdout + run.stderr
+    assert not [name for name in over.here() if name.startswith("1/")]
+    if file == "storage.json":
+        assert [name for name in over.here() if name.startswith("2/")] and "2: no recording was begun in it" in run.stdout
+
+
 # Real small drives ---------------------------------------------------------------------------------------------------
 
 
