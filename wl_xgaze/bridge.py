@@ -4,9 +4,9 @@ wl-xcon asks OpenIris for its newest data and reads a JSON answer. Until it read
 (`docs/asks/wl-xcon.md`), this stands between: it takes our messages and answers that question. It exists so
 that whole simulated sessions can be tried, and no session with an animal runs through it.
 
-**What it says was read in wl-xcon's `eye.py` alone** (CLEANROOM.md), in both its forms: today's, which loses the
-whole sample when one eye is lost, and the calibration block's, which reads each eye's `"Validity"` and loses
-that eye alone."""
+**What it says was read in wl-xcon's `eye.py` alone** (CLEANROOM.md), in both its forms: today's, which reads each
+eye's `"Validity"` and loses that eye alone, and the one before its calibration block, which lost the whole sample
+when one eye was lost."""
 
 from __future__ import annotations
 

@@ -47,11 +47,22 @@ def seen(sim):
         yield eye, mapping
 
 
+def by_eye() -> bool:
+    """Whether this wl-xcon judges each eye by itself, as it does since its calibration block."""
+    return hasattr(importlib.import_module("wl_xcon.eye"), "lost")
+
+
 def look(eye, x: float, y: float) -> None:
     """Look there. A rest of a second goes by in which no picture comes, and so no signal: a loss of 10 ms or more. The first value after it waits
-    for the next to agree (weakness A8; the PI, 2026-12-23), wherever the eye looks. That one picture, and no other, gives wl-xcon no sample."""
+    for the next to agree (weakness A8; the PI, 2026-12-23), wherever the eye looks. That one picture, and no other, gives wl-xcon
+    a sample with both eyes lost, by our word; before its calibration block, no sample."""
     eye.look_at(x, y)
-    assert eye.poll(0.0) is None
+    sample = eye.poll(0.0)
+    if by_eye():
+        for side in (sample.left, sample.right):
+            assert (side.valid, side.why, side.said_by) == (False, REASON[Mark.NOT_BELIEVABLE], "tracker")
+    else:
+        assert sample is None
     for side in (eye.newest.left, eye.newest.right):
         assert side.fine_mark is side.coarse_mark is Mark.NOT_BELIEVABLE
 
@@ -93,7 +104,7 @@ def test_calibrating_leaves_the_animal_as_it_was(sim, simeye, seen):
     ({"p4_snr": 0.0}, Mark.P4_LOST),
 ])
 def test_one_eye_lost(xcon, seen, out, mark):
-    """Today's wl-xcon then has no sample; the one with its calibration block keeps the other eye."""
+    """wl-xcon keeps the other eye; before its calibration block it had no sample then."""
     eye, mapping = seen
     look(eye, 5.0, 3.0)
     for lost, other in (("left", "right"), ("right", "left")):
@@ -106,7 +117,7 @@ def test_one_eye_lost(xcon, seen, out, mark):
         # Lost for 20 ms, the eye that is back waits one image too (weakness A8), and the other eye does not.
         eye.poll(0.0)
         assert getattr(eye.newest, lost).fine_mark is Mark.NOT_BELIEVABLE and getattr(eye.newest, other).fine_mark is Mark.GOOD
-        if not hasattr(importlib.import_module("wl_xcon.eye"), "lost"):
+        if not by_eye():
             assert samples == [None] * 5
             continue
         for sample in samples:
