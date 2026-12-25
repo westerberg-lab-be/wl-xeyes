@@ -1,4 +1,4 @@
-#include "xeyes/suggest.hpp"
+#include "xgaze/suggest.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 
 #include "setting_names.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::size_t kEnough = 20;      // images with an eye, to say anything
@@ -33,7 +33,7 @@ Looked look(std::span<const std::vector<std::uint8_t>> images, const CameraFacts
   Judge judge(with.judge, per_second);
   Looked out;
   for (std::size_t k = 0; k < images.size(); ++k) {
-    out.found.push_back(finder.find(images[k]));
+    out.found.push_back(finder.find(images[k], judge.p1_held(k)));
     const Found& f = out.found.back();
     const live::EyeSample said = judge.judge(f, camera.um_per_px, k);
     // Not open, or a lid at rest over part of the pupil (validity.hpp): no settings would bring coarse back.
@@ -238,4 +238,4 @@ Suggestion suggest(std::span<const std::vector<std::uint8_t>> images, const Came
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

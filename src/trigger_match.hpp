@@ -7,6 +7,8 @@
 #include <limits>
 #include <optional>
 
+#include "xgaze/camera.hpp"
+
 /// **Which trigger an image belongs to, by its camera's own clock** (the PI, 2026-12-21). A camera back end counts the images it
 /// gives, so a trigger that one camera did not see would leave that camera's count one behind the other's for the rest of the
 /// count, and every later row would pair two exposures one trigger apart. Here each image's place is the last image's place
@@ -16,8 +18,14 @@
 /// or more sooner after its exposure than this camera's recent quickest was stamped by a clock that was set. Where nothing can
 /// say, the count is taken and that is said: never a guess. `docs/contracts/xeyes-files.md` ("Which pulse an image is") has the
 /// rules. One thread, the camera's receiving one; nothing allocates, every call is a few sums.
-namespace xeyes {
+namespace xgaze {
 
+// g++ 16 warns that `last_` may hold nothing where it is read. It cannot: each read is behind `if (last_ ...)`, `came_after` and
+// `arrival_periods` with it. The pragma changes no instruction.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 class TriggerMatch {
  public:
   /// Within this much of a whole number of periods, a step between two exposures' starts is that many triggers. Ours.
@@ -26,8 +34,8 @@ class TriggerMatch {
   /// camera's clock may have drifted half of `kWithin` from the trigger's: past it, the clock alone picks no single trigger.
   static constexpr double kFastest = 500e-6;
   static constexpr double kMostPeriods = 250;
-  /// A time this large either way is no time (`kNoClock` of `clock.hpp`).
-  static constexpr std::int64_t kNoTime = std::int64_t{1} << 61;
+  /// A time this large either way is no time (`knows_time` of `camera.hpp`).
+  static constexpr std::int64_t kNoTime = kNoCameraTimeFrom;
 
   enum class Said : std::uint8_t {
     first,      ///< the first image of a count: it takes the back end's count
@@ -173,7 +181,7 @@ class TriggerMatch {
     /// that is off.
     bool placed = true;
   };
-  static bool no_time(std::int64_t camera_ns) noexcept { return camera_ns <= -kNoTime || camera_ns >= kNoTime; }
+  static bool no_time(std::int64_t camera_ns) noexcept { return !knows_time(camera_ns); }
   void lag(std::int64_t camera_ns, std::int64_t arrived_ns) noexcept {
     if (arrived_ns != 0) floor_.add(arrived_ns - camera_ns);
   }
@@ -207,5 +215,8 @@ class TriggerMatch {
   Floor floor_;
   std::optional<Watch> watch_;  // the first image after a silence that the arrivals placed, until its lateness can be told
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
-}  // namespace xeyes
+}  // namespace xgaze

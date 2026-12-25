@@ -1,4 +1,4 @@
-# Working conventions — wl-xeyes
+# Working conventions — wl-xgaze
 
 These conventions bind every session (human- or AI-driven) working in this repository. They are
 wl-xcon's (its `CLAUDE.md`), as they apply to an eye tracker, plus the clean-room rule.
@@ -164,11 +164,12 @@ of its own. A change to one after its review goes back to the PI.
 ## CI, kept small
 A push runs one job. The full check (both compilers, the sanitizers, the neighbors' checkouts) is
 started by hand, once per branch, just before its merge is asked for. No mutation job on pushes.
+Its mutation job breaks only what the branch changed; run on `main` it breaks everything (the PI, 2026-12-24).
 
 ## When you change what this package needs, or where it runs
 `wl.yaml` is this package's own declaration to wl-orchestrator. Update it, then run:
 
-    pip install "wl-manifest @ git+https://github.com/westerberg-lab-be/wl-manifest.git@fe624111bbba385c418ece46aecb7aa726f7f8a4" && wl-check .
+    pip install "wl-manifest @ git+https://github.com/westerberg-lab-be/wl-manifest.git@eadd902bf49ef52f049e8a3267316bd510d87120" && wl-check .
 
 | You changed | Update |
 |---|---|

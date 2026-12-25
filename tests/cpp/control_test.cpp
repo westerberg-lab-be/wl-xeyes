@@ -12,11 +12,11 @@
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "watch.hpp"
-#include "xeyes/finder.hpp"
-#include "xeyes/setup.hpp"
-#include "xeyes/validity.hpp"
+#include "xgaze/finder.hpp"
+#include "xgaze/setup.hpp"
+#include "xgaze/validity.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
@@ -40,8 +40,8 @@ TEST(Shape, one_whole_value_and_nothing_more) {
 }
 
 TEST(Shape, lists_in_lists_go_only_so_deep) {
-  Bytes deep(kDeepest, 0x91);
-  deep.push_back(0xC0);
+  Bytes deep(kDeepest + 1, 0x91);
+  deep.back() = 0xC0;
   EXPECT_TRUE(one_msgpack_value(deep));
   deep.insert(deep.begin(), 0x91);
   EXPECT_FALSE(one_msgpack_value(deep));
@@ -93,8 +93,8 @@ TEST(SettingFacts, every_setting_is_there_and_both_ends_can_be_used) {
 /// the defaults and others; "just below" is the next number down.
 TEST(LampDim, begins_below_the_threshold_and_ends_only_past_its_band) {
   const auto below = [](double x) { return std::nextafter(x, -1.0); };
-  for (const double dim : {xeyes::Setup{}.lamp_dim_part, 0.5, 0.9}) {
-    for (const double band : {xeyes::Setup{}.lamp_dim_band, 0.01, 0.1}) {
+  for (const double dim : {xgaze::Setup{}.lamp_dim_part, 0.5, 0.9}) {
+    for (const double band : {xgaze::Setup{}.lamp_dim_band, 0.01, 0.1}) {
       const double end = dim + band;  // as the rule adds them
       // Not said yet: it begins where it always did, whatever the band.
       EXPECT_FALSE(lamp_looks_dim(dim, dim, band, false)) << dim << " " << band << ": at the threshold, not yet";
@@ -115,7 +115,7 @@ TEST(LampDim, begins_below_the_threshold_and_ends_only_past_its_band) {
 
 /// A band of 0 is the rule before XY-072, for every reading and whether it was said or not.
 TEST(LampDim, a_band_of_0_is_the_rule_without_one) {
-  const double dim = xeyes::Setup{}.lamp_dim_part;
+  const double dim = xgaze::Setup{}.lamp_dim_part;
   for (const double part : {0.0, 0.5, std::nextafter(dim, -1.0), dim, std::nextafter(dim, 2.0), 0.75, 1.0, 1.5, std::numeric_limits<double>::quiet_NaN()}) {
     for (const bool said : {false, true}) EXPECT_EQ(lamp_looks_dim(part, dim, 0, said), part < dim) << part << " " << said;
   }
@@ -124,9 +124,9 @@ TEST(LampDim, a_band_of_0_is_the_rule_without_one) {
 TEST(LampDim, the_console_can_set_the_default_and_both_ends) {
   const SettingFact& fact = kLampDimBandFact;
   EXPECT_TRUE(fact.low == 0 && fact.low < fact.high && fact.step > 0 && !fact.whole && !fact.label.empty() && fact.means.ends_with("."));
-  const double usual = xeyes::Setup{}.lamp_dim_band;
+  const double usual = xgaze::Setup{}.lamp_dim_band;
   EXPECT_TRUE(usual > fact.low && usual < fact.high) << "a small band, inside what the console allows";
-  for (const double band : {fact.low, usual, fact.high}) EXPECT_EQ(lamp_dim_band_refused(band, xeyes::Setup{}.lamp_dim_part), "") << band;
+  for (const double band : {fact.low, usual, fact.high}) EXPECT_EQ(lamp_dim_band_refused(band, xgaze::Setup{}.lamp_dim_part), "") << band;
   EXPECT_NE(lamp_dim_band_refused(-0.01, 0.7), "");
   EXPECT_NE(lamp_dim_band_refused(std::numeric_limits<double>::quiet_NaN(), 0.7), "");
   EXPECT_NE(lamp_dim_band_refused(0.2, 0.9), "") << "it could not end with P1 as bright as usual";
@@ -148,11 +148,22 @@ TEST(Watch, says_that_p1_fills_the_range_no_longer) {
   EXPECT_NE(dim_words(1000, 604)->find("in 60% of the images"), std::string::npos);
 }
 
-TEST(Watch, says_that_p1_was_guessed_however_seldom) {
-  EXPECT_FALSE(guessed_words(1000, 0));
-  EXPECT_FALSE(guessed_words(0, 0));
-  EXPECT_NE(guessed_words(1000, 1)->find("less than 1% of its images"), std::string::npos);
-  EXPECT_NE(guessed_words(1000, 400)->find("in 40% of its images"), std::string::npos);
+TEST(Watch, says_that_two_spots_are_alike_however_seldom_and_what_to_do) {
+  EXPECT_FALSE(two_words(1000, 0));
+  EXPECT_FALSE(two_words(0, 0));
+  EXPECT_NE(two_words(1000, 1)->find("less than 1% of its images"), std::string::npos);
+  EXPECT_NE(two_words(1000, 400)->find("in 40% of its images. Those images give no signal"), std::string::npos);
+  EXPECT_NE(two_words(1000, 400)->find("Take the other away"), std::string::npos);
+}
+
+TEST(Watch, says_that_p1_is_held_too_dim_and_when_to_restart) {
+  EXPECT_FALSE(too_dim_words(0, 0));
+  EXPECT_FALSE(too_dim_words(1000, 99));
+  ASSERT_TRUE(too_dim_words(1000, 100));
+  const std::string words = *too_dim_words(1000, 1000);
+  EXPECT_NE(words.find("in 100% of its images"), std::string::npos);
+  EXPECT_LT(words.find("do not restart"), words.find("press restart, between two trials"));
+  EXPECT_LT(words.find("If you are not sure which it is, do not restart. "), words.find("press restart, between two trials"));
 }
 
 TEST(Watch, says_that_the_image_is_getting_softer_half_way_to_the_limit) {
@@ -177,4 +188,4 @@ TEST(Watch, says_how_far_and_which_way_the_eye_has_moved_in_the_image) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

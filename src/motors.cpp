@@ -1,6 +1,6 @@
-#include "xeyes/motors.hpp"
+#include "xgaze/motors.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 std::string ask_to_move(Motors& motors, const Move& move, bool recording, bool person_at_rig) {
   if (recording) return "nothing moves while a session is being recorded";
@@ -11,4 +11,4 @@ std::string ask_to_move(Motors& motors, const Move& move, bool recording, bool p
   return motors.move(move);
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

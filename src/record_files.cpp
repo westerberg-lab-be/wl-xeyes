@@ -10,7 +10,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -554,4 +554,4 @@ void Video::cut_front(File& file, std::int64_t from) noexcept {
   if (error != 0) failed(error);
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

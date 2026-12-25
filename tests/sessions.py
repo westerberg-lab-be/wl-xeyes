@@ -13,9 +13,9 @@ from pathlib import Path
 import numpy as np
 from pictures import ROOT, camera, program
 
-from wl_xeyes import live, rawvideo, simeyes, simmotion
-from wl_xeyes.live import Barcode
-from wl_xeyes.rawvideo import Eye, Record
+from wl_xgaze import live, rawvideo, simeyes, simmotion
+from wl_xgaze.live import Barcode
+from wl_xgaze.rawvideo import Eye, Record
 
 WIDE, HIGH = 420, 420  #: high enough to see the open upper lid
 CAMERA = camera(WIDE, HIGH)
@@ -108,7 +108,7 @@ def draw(path: Path, eye: Eye, images: int, *, az: float = 0.0, blink_at: float 
     `line` is the barcode line's level at a time in ms (2: unknown). `starts_ms`: how long after the others' first image this one's is.
 
     A late image's exposure begins on time and only its arrival is late, as a real camera's would, whether the file is played as
-    its records say (`xeyes_record_tool path`) or paced by the arrivals it records (pitfall P58); `trigger_of(k)`, the trigger of
+    its records say (`xgaze_record_tool path`) or paced by the arrivals it records (pitfall P58); `trigger_of(k)`, the trigger of
     image k, which sets its exposure's start (k if left out); `count_of(k)`, the camera back end's count, `pulse` in the record
     (`first_pulse + k` if left out); `clock_of(k)`, ns added to the camera's clock from image k on (a clock that was set)."""
     camera_model = camera(*size)
@@ -141,11 +141,11 @@ def two_eyes(folder: Path, images: int) -> None:
 
 def record(folder: Path, name: str, *more, left=None, right=None, settings=None, clock="stepped", video: str | None = "full",
            says: int = 0) -> tuple[list[live.Message], str]:
-    """Runs `xeyes-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
+    """Runs `xgaze-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
     (folder / "storage").mkdir(exist_ok=True)
     with Listener() as listens:
         run = subprocess.run([
-            program("xeyes-track"), "--left", f"file:{left or folder / 'left.ximg'}",
+            program("xgaze-track"), "--left", f"file:{left or folder / 'left.ximg'}",
             "--right", f"file:{right or folder / 'right.ximg'}", "--settings", settings or folder / "settings.toml",
             "--to", "127.0.0.1:{}".format(listens.address[1]), "--clock", clock,
             "--record", folder / name / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", name,

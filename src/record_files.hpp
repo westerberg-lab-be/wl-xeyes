@@ -15,11 +15,11 @@
 #include <thread>
 #include <vector>
 
-#include "xeyes/camera.hpp"
-#include "xeyes/record.hpp"
+#include "xgaze/camera.hpp"
+#include "xgaze/record.hpp"
 
 /// What the recorder's threads write with. Only they wait for a disk.
-namespace xeyes {
+namespace xgaze {
 
 using Json = nlohmann::ordered_json;
 
@@ -270,4 +270,4 @@ class Video {
   std::thread thread_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

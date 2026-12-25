@@ -1,19 +1,19 @@
-#include "xeyes/validity.hpp"
+#include "xgaze/validity.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using live::Mark;
 
 /// The eye's usual opening is the middle one of this long, blinks left out.
 constexpr double kUsualMs = 1000.0;
-constexpr double kGapMs = 10.0;  // a signal not good for this long has a gap (wl_xeyes/validity.py)
-constexpr double kSplitNoise = 12.5;  // how long noise makes a round P4 (wl_xeyes/validity.py)
+constexpr double kGapMs = 10.0;  // a signal not good for this long has a gap (wl_xgaze/validity.py)
+constexpr double kSplitNoise = 12.5;  // how long noise makes a round P4 (wl_xgaze/validity.py)
 
 /// The part of the pupil's edge, 0 to 1, that the upper lid hides; 0 if that lid is not seen.
 double hidden_part(const Found& f, double mm) {
@@ -73,7 +73,7 @@ void Judge::forget() noexcept {
   for (Ring* ring : {&openings_, &uppers_, &recent_}) ring->first = ring->count = 0;
   blinking_ = false;
   began_ = held_ = unclear_ = 0, fell_ = 0;
-  fine_ = coarse_ = {}, p4_ = {};
+  fine_ = coarse_ = {}, p4_ = {}, good_ = false;
 }
 
 double Judge::middle(const Ring& ring) noexcept {
@@ -89,7 +89,13 @@ double Judge::middle(const Ring& ring) noexcept {
 live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t pulse) noexcept {
   if (started_ && pulse <= pulse_) forget();
   started_ = true, pulse_ = pulse;
-  const double mm = um_per_px / 1000;
+  const live::EyeSample out = judged(found, um_per_px / 1000, pulse);
+  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
+  good_ = out.fine_mark == Mark::good || out.coarse_mark == Mark::good;
+  return out;
+}
+
+live::EyeSample Judge::judged(const Found& found, double mm, std::uint64_t pulse) noexcept {
   const bool has_pupil = std::isfinite(found.pupil[0]);
   const bool has_p1 = std::isfinite(found.p1[0]) && width_at_rest(found.p1_sigma_px, found.p1_smear_px) * mm <= limits_.p1_widest_mm &&
                       found.p1_misfit <= limits_.p1_worst_misfit;
@@ -101,7 +107,6 @@ live::EyeSample Judge::judge(const Found& found, double um_per_px, std::uint64_t
   out.lid_lower_mm = static_cast<float>(found.lid_lower_mm);
   const auto floats = [](double x, double y) { return std::array{static_cast<float>(x), static_cast<float>(y)}; };
   const bool holds = blink(found, has_pupil, hidden, pulse), has_p4 = p4_holds(found, has_pupil, mm);
-  if (std::isfinite(found.p4[0])) p4_ = {true, pulse, found.p4};
   if (holds) {
     out.fine_mark = out.coarse_mark = Mark::blink;
     if (!clear_of_the_lid(found, mm)) unclear_ = pulse;
@@ -185,7 +190,7 @@ bool Judge::clear_of_the_lid(const Found& found, double mm) const noexcept {
   return found.lid_upper_mm > 0 && found.lid_upper_mm - (found.pupil[1] - found.p4[1]) * mm - fell_ >= limits_.p4_edge_mm;
 }
 
-/// Whether P4 is too long to be one spot, and did not move so far since the last picture that this is why (wl_xeyes/validity.py).
+/// Whether P4 is too long to be one spot, and did not move so far since the last picture that this is why (wl_xgaze/validity.py).
 bool Judge::split(const Found& found, double mm) const noexcept {
   const double noise = kSplitNoise * found.p4_sigma_px * found.noise_dn / found.p4_height, long_px = limits_.p4_longest_mm / mm;
   if (!(found.p4_stretch_px * found.p4_stretch_px > long_px * long_px + noise) || !p4_.known) return false;
@@ -202,7 +207,8 @@ bool Judge::p4_holds(const Found& found, bool has_pupil, double mm) const noexce
 }
 
 /// Good if no farther from where it was last good than an eye can have moved since. After a gap that is almost anywhere, so there one value
-/// alone is not believed: the next must agree with it. Nor does the very first of all bind the next (wl_xeyes/validity.py, `_believed`).
+/// alone is not believed: the next must agree with it, less than `kGapMs` later. So images that keep coming farther apart than that give no
+/// signal (the PI, 2026-12-24). Nor does the very first of all bind the next (wl_xgaze/validity.py, `_believed`).
 Mark Judge::believed(const std::array<double, 2>& now, Trail& trail, double mm, std::uint64_t pulse) const noexcept {
   const auto reached = [&](const Last& at) {
     return std::hypot(now[0] - at.at[0], now[1] - at.at[1]) * mm <= limits_.speed_mm_per_ms * ms_since(at.pulse, pulse);
@@ -240,4 +246,4 @@ std::vector<std::uint8_t> pad(std::span<const Mark> marks, double rate_hz, doubl
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,4 +1,4 @@
-#include "xeyes/control.hpp"
+#include "xgaze/control.hpp"
 
 #include <nlohmann/json.hpp>
 #include <poll.h>
@@ -27,12 +27,12 @@
 #include "setting_facts.hpp"
 #include "setting_names.hpp"
 #include "storage_watch.hpp"
-#include "xeyes/copy.hpp"
-#include "xeyes/preview.hpp"
-#include "xeyes/suggest.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/copy.hpp"
+#include "xgaze/preview.hpp"
+#include "xgaze/suggest.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -214,10 +214,10 @@ struct Control::Work {
          short_(setup.lamp_dim_band) + " holds");
   }
   /// Said on the console, in every recording's first lines while it stands, and in the log if somebody takes it: **a reader that has
-  /// stopped reading must not stop this program**, which may not have asked the lamp for its level yet. As `xeyes-run`'s `say`.
+  /// stopped reading must not stop this program**, which may not have asked the lamp for its level yet. As `xgaze-run`'s `say`.
   void note(const std::string& words) {
     not_taken_up.push_back(words);
-    const std::string line = "xeyes-track: " + words + "\n";
+    const std::string line = "xgaze-track: " + words + "\n";
     pollfd out{STDERR_FILENO, POLLOUT, 0};
     if (::poll(&out, 1, 0) != 1 || !(out.revents & POLLOUT)) return;
     [[maybe_unused]] const ssize_t wrote = ::write(STDERR_FILENO, line.data(), std::min<std::size_t>(line.size(), 1000));
@@ -421,7 +421,9 @@ struct Control::Work {
       const Tracker::EyeCounts &from = then.eyes[k], &to = now.eyes[k];
       if (const auto words = dim_words(static_cast<double>(to.p1_seen - from.p1_seen), static_cast<double>(to.p1_dim - from.p1_dim)))
         out.push_back({"", side, eye + "'s " + *words});
-      if (const auto words = guessed_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_guessed - from.p1_guessed)))
+      if (const auto words = two_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_two - from.p1_two)))
+        out.push_back({"", side, eye + "'s " + *words});
+      if (const auto words = too_dim_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_too_dim - from.p1_too_dim)))
         out.push_back({"", side, eye + "'s " + *words});
       const Watched looks = watched_between(from, to);
       const CameraFacts& camera = setup.eyes[k].camera;
@@ -470,9 +472,9 @@ struct Control::Work {
     wrong = now;  // only this look's: what `already` halves the dropped images' threshold by is as it was
   }
 
-  /// The console's thread is back at its socket. A silence of one stretch past the time after which `xeyes-run` would answer `state`
+  /// The console's thread is back at its socket. A silence of one stretch past the time after which `xgaze-run` would answer `state`
   /// in its place ("the tracker has not answered for 5 s") is recorded, with how long it was and the newest pulse when it began:
-  /// every warning shown is recorded (PI, 2026-12-13). Whether a request came meanwhile, or an `xeyes-run` answered it, is not known
+  /// every warning shown is recorded (PI, 2026-12-13). Whether a request came meanwhile, or an `xgaze-run` answered it, is not known
   /// here, and a wait split across turns of this loop is not recorded (XY-076). This thread is never the path's, and nothing here
   /// asks for memory.
   void heard() {
@@ -1334,7 +1336,7 @@ struct Control::Work {
   Json do_restart(Asked& asked) {
     asked.who();
     asked.nothing_else();
-    throw No("this program was started by itself, and nothing is there to start it again: xeyes-run does that");
+    throw No("this program was started by itself, and nothing is there to start it again: xgaze-run does that");
   }
 
   Json do_state(Asked& asked) {
@@ -1389,7 +1391,8 @@ struct Control::Work {
           {"dropped_percent", rounded(dropped, 2)},
           {"p1_percent", rounded(100 * p1_part(then, now, k), 1)},
           {"lost", by},
-          {"images_late", c.late - since.eyes[k].late}};
+          {"images_late", c.late - since.eyes[k].late},
+          {"images_incomplete", c.incomplete - since.eyes[k].incomplete}};
     }
     out["pulses_without_sample"] = now.without_sample - since.without_sample;
     out["settings"] = said_settings();
@@ -1595,4 +1598,4 @@ bool Control::end() {
 
 std::string Control::address() const { return work_->console ? work_->console->address() : ""; }
 
-}  // namespace xeyes
+}  // namespace xgaze

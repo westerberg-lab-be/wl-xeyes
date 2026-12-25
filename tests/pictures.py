@@ -1,7 +1,7 @@
 """What the finder's tests share: small pictures of the example camera, and both finders run alike.
 
 A statistical test comes in two sizes (`sizes`): every day on fewer pictures, and `long`, with the plan's
-numbers, in the full check. The C++ side runs as `xeyes-find`: build it first (README).
+numbers, in the full check. The C++ side runs as `xgaze-find`: build it first (README).
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xeyes import cameras, finder, simeyes, validity
-from wl_xeyes.finder import Found, Settings
-from wl_xeyes.live import Mark
+from wl_xgaze import cameras, finder, simeyes, validity
+from wl_xgaze.finder import Found, Settings
+from wl_xgaze.live import Mark
 
 ROOT = Path(__file__).resolve().parent.parent
 CAMERA = cameras.load(ROOT / "cameras" / "example.toml")
@@ -47,7 +47,7 @@ def count(engine: str, full: bool, whole: int, cpp: int, numpy: int) -> int:
 
 
 def program(name: str) -> Path:
-    path = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / name
+    path = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / name
     assert path.is_file(), f"{name} is not built: cmake -S . -B build -G Ninja && cmake --build build"
     return path
 
@@ -66,7 +66,7 @@ class Judged:
 
 
 def settings_text(*parts) -> str:
-    """Settings and limits as the file `xeyes-find --settings` reads."""
+    """Settings and limits as the file `xgaze-find --settings` reads."""
     lines = []
     for part in parts:
         for f in fields(part):
@@ -89,7 +89,7 @@ def look(
     for pulse, picture in enumerate(pictures):
         if alone:
             judge = validity.Judge(limits, rate_hz)
-        before = finder.find(picture, um, settings, None if alone else before)
+        before = finder.find(picture, um, settings, None if alone else before, judge.p1_held(pulse))
         e = judge.judge(before, um, pulse)
         found.append(before)
         judged.append(Judged(e.fine_mark, e.coarse_mark, e.fine, e.coarse, e.fine_confidence, e.coarse_confidence,
@@ -98,7 +98,7 @@ def look(
 
 
 def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
-    command = [program("xeyes-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz)] + ["--alone"] * alone
+    command = [program("xgaze-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz)] + ["--alone"] * alone
     if (settings, limits) != (Settings(), validity.Limits()):
         file = tmp / "settings.toml"
         file.write_text(settings_text(settings, limits), encoding="utf-8")
@@ -128,13 +128,39 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             p1_sigma_px=v["p1_sigma_px"], p1_misfit=v["p1_misfit"], p4=(v["p4_x"], v["p4_y"]),
             p4_height=v["p4_height"], p4_sigma_px=v["p4_sigma_px"], p4_misfit=v["p4_misfit"], noise_dn=v["noise_dn"],
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
-            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p4_stretch_px=v["p4_stretch_px"], p1_dim=v["p1_dim"] == 1, p1_guessed=v["p1_guessed"] == 1,
+            p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p4_stretch_px=v["p4_stretch_px"], p1_dim=v["p1_dim"] == 1, p1_two=v["p1_two"] == 1,
+            p1_too_dim=v["p1_too_dim"] == 1,
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),
             (v["coarse_x"], v["coarse_y"]), v["fine_confidence"], v["coarse_confidence"], v["pupil_mm"],
         ))
     return found, judged
+
+
+def judge(found, engine="numpy", um: float = UM, rate_hz: float = 1000.0, pulses=None) -> list:
+    """Judge findings that no picture need have given, in order, at these pulses."""
+    pulses = list(pulses or range(len(found)))
+    if engine == "numpy":
+        one = validity.Judge(validity.Limits(), rate_hz)
+        return [one.judge(f, um, k) for f, k in zip(found, pulses, strict=True)]
+    lines = [
+        ",".join(repr(float(v)) for v in (
+            k, *f.pupil, *f.axes_px, f.angle_rad, f.rays_used, *f.p1, f.p1_height, f.p1_sigma_px, f.p1_misfit, *f.p4, f.p4_height, f.p4_sigma_px,
+            f.p4_misfit, f.noise_dn, f.lid_upper_mm, f.lid_lower_mm, f.p1_smear_px, f.p4_smear_px, f.p4_stretch_px, f.p1_dim, f.p1_two))
+        for f, k in zip(found, pulses, strict=True)
+    ]
+    command = [program("xgaze-find"), "--judge", "--um-per-px", repr(um), "--rate-hz", repr(float(rate_hz))]
+    run = subprocess.run(command, input="\n".join(lines) + "\n", capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    rows = list(csv.DictReader(io.StringIO(run.stdout)))
+    assert len(rows) == len(found)
+    return [
+        Judged(Mark(int(r["fine_mark"])), Mark(int(r["coarse_mark"])), *(
+            (float(r[f"{what}_x"]), float(r[f"{what}_y"])) for what in ("fine", "coarse")),
+            float(r["fine_confidence"]), float(r["coarse_confidence"]), float(r["pupil_mm"]))
+        for r in rows
+    ]
 
 
 def smeared(cam, eye, state, over_deg, parts=25):
@@ -146,11 +172,14 @@ def smeared(cam, eye, state, over_deg, parts=25):
     return out / parts
 
 
-def two_p1s(cam, eye, state, apart_mm: float):
-    """The light of an eye with a second spot just like P1, this far to its left."""
-    light, truth = simeyes.light(cam, eye, state), simeyes.truth(cam, eye, state)
-    (rows, columns), spot = simeyes.spot(light.shape, truth.p1[0] - apart_mm * 1000 / cam.um_per_px, truth.p1[1], eye.p1_sigma_um / cam.um_per_px)
-    light[rows, columns] += eye.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, eye) * spot
+def two_p1s(cam, eye, state, apart_mm: float, turn: float = math.pi, part: float = 1.0, both: bool = True):
+    """The light of an eye with a second spot just like P1, or this part as bright, this far from it: to its left, or this way (radians).
+    Not `both`: P1 itself is hidden."""
+    light, truth = simeyes.light(cam, eye if both else replace(eye, p1_over_p4=0.0), state), simeyes.truth(cam, eye, state)
+    px = apart_mm * 1000 / cam.um_per_px
+    at = truth.p1[0] + px * math.cos(turn), truth.p1[1] + px * math.sin(turn)
+    (rows, columns), spot = simeyes.spot(light.shape, *at, eye.p1_sigma_um / cam.um_per_px)
+    light[rows, columns] += part * eye.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, eye) * spot
     return light
 
 
@@ -164,7 +193,7 @@ def p1_at_peak(cam, eye, state, peak_dn: float):
 
 
 def cpp_defaults() -> dict:
-    run = subprocess.run([program("xeyes-find"), "--print-settings"], check=True, capture_output=True, text=True)
+    run = subprocess.run([program("xgaze-find"), "--print-settings"], check=True, capture_output=True, text=True)
     return tomllib.loads(run.stdout)
 
 

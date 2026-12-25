@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from wl_xeyes.fitbound import bound
+from wl_xgaze.fitbound import bound
 
 
 def test_the_bound_is_the_known_one():

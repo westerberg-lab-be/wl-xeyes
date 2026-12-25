@@ -3,13 +3,13 @@
 //  1. What was recorded is opened for reading, and nothing else ever is. Nobody may be recording it or taking it away meanwhile.
 //  2. `improved/<n>.part/` is made, n being the first number never used here. Everything is written in there.
 //  3. Each eye, on a thread of its own, goes through its rows in order. An image that the video has is found and judged as
-//     `xeyes-track` does it: the same `Finder`, the same `Judge`, every image in order. Where the video has none, the pixels kept
+//     `xgaze-track` does it: the same `Finder`, the same `Judge`, every image in order. Where the video has none, the pixels kept
 //     around P1 and P4 are put where they were in a drawn picture of the eye, and the same finder reads that (`StandIn`).
 //     What neither can say is marked `kNotReadAgain`.
 //  4. Every file is compared with the sum taken while it was recorded, as it is read. One that differs ends it without a result.
 //  5. The rows and their description are brought to the drive, and only then does the folder get its name, at once. So whatever has the
 //     name is whole, and whoever is killed leaves an `<n>.part`, whose number is not used again.
-#include "xeyes/record_again.hpp"
+#include "xgaze/record_again.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -38,12 +38,12 @@
 #include "record_files.hpp"
 #include "record_row.hpp"
 #include "setting_names.hpp"
-#include "xeyes/finder.hpp"
-#include "xeyes/setup.hpp"
-#include "xeyes/validity.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/finder.hpp"
+#include "xgaze/setup.hpp"
+#include "xgaze/validity.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -175,7 +175,7 @@ class In {
 /// The columns of one eye that reading again needs.
 struct LiveEye {
   explicit LiveEye(const Table& t, const std::string& eye)
-      : camera_ns(t, eye + "_camera_ns"), came(t, eye + "_came"), rays(t, eye + "_found_rays"), p1_x(t, eye + "_found_p1_x"), p1_y(t, eye + "_found_p1_y"),
+      : camera_ns(t, eye + "_camera_ns"), arrived_ns(t, eye + "_arrived_ns"), came(t, eye + "_came"), rays(t, eye + "_found_rays"), p1_x(t, eye + "_found_p1_x"), p1_y(t, eye + "_found_p1_y"),
         p4_x(t, eye + "_found_p4_x"), p4_y(t, eye + "_found_p4_y"), pupil_x(t, eye + "_found_pupil_x"), pupil_y(t, eye + "_found_pupil_y"),
         wide(t, eye + "_found_long_px"), narrow(t, eye + "_found_short_px"), angle(t, eye + "_found_angle_rad"), noise(t, eye + "_found_noise_dn"),
         upper(t, eye + "_found_lid_upper_mm"), lower(t, eye + "_found_lid_lower_mm") {}
@@ -187,7 +187,7 @@ struct LiveEye {
     f.lid_upper_mm = upper(row), f.lid_lower_mm = lower(row);
     return f;
   }
-  In<std::int64_t> camera_ns;
+  In<std::int64_t> camera_ns, arrived_ns;
   In<std::uint8_t> came;
   In<std::uint16_t> rays;
   In<float> p1_x, p1_y, p4_x, p4_y, pupil_x, pupil_y, wide, narrow, angle, noise, upper, lower;
@@ -275,12 +275,12 @@ class StandIn {
   StandIn(int width, int height, double um_per_px) : wide_(width), high_(height), um_(um_per_px), image_(static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {}
 
   /// `live` with P1 and P4 as `finder` finds them in these patches; NaN where they do not say.
-  Found read(Finder& finder, const Settings& settings, Found live, const Patches& patches) {
+  Found read(Finder& finder, bool held, const Settings& settings, Found live, const Patches& patches) {
     const Found was = live;
     clear(live);
     if (!(was.noise_dn > 0) || patches.p1.at[0] < 0 || !paint(settings, was, patches)) return live;
     // The drawn pupil has no noise but rounding, so the reflections are judged by the noise the image had.
-    const Found found = finder.find(image_, was.noise_dn);
+    const Found found = finder.find(image_, held, was.noise_dn);
     if (!kept(found.p1, settings.p1_patch_mm, patches.p1)) return live;
     live.p1 = found.p1, live.p1_height = found.p1_height, live.p1_sigma_px = found.p1_sigma_px, live.p1_misfit = found.p1_misfit;
     live.p1_smear_px = found.p1_smear_px;
@@ -532,12 +532,13 @@ class EyeReader {
     }
     up_to(*row);
     settings_for(*row);
-    const Found found = finder_.find(pixels);
+    const Found found = finder_.find(pixels, judge_.p1_held(header.pulse));
     ++counts.video;
     judged(found, judge_.judge(found, camera_.um_per_px, header.pulse), Source::video);
   }
 
-  /// The row of an image, from the next one on: that of its pulse, in which an image came at that time of the camera's.
+  /// The row of an image, from the next one on: that of its pulse, in which an image came at that time of the camera's; where the camera
+  /// gave no time, at that time of this PC's.
   std::optional<std::size_t> row_of(const ImageHeader& header, std::optional<std::uint32_t> restarts) const {
     for (std::size_t n = 0; n + 1 < r_.counts.size(); ++n) {
       const std::size_t first = std::max(r_.counts[n], next_), end = r_.counts[n + 1];
@@ -548,7 +549,10 @@ class EyeReader {
         if (r_.pulse(middle) < header.pulse) low = middle + 1;
         else high = middle;
       }
-      if (low < end && r_.pulse(low) == header.pulse && live_.came(low) && live_.camera_ns(low) == header.camera_ns) return low;
+      if (low < end && r_.pulse(low) == header.pulse && live_.came(low) && live_.camera_ns(low) == header.camera_ns &&
+          (knows_time(header.camera_ns) || live_.arrived_ns(low) == header.arrived_ns)) {
+        return low;
+      }
     }
     return std::nullopt;
   }
@@ -572,7 +576,7 @@ class EyeReader {
         continue;
       }
       ++counts.patches;
-      const Found found = stand_in_.read(finder_, find_, live_(at), (*patches_)(record));
+      const Found found = stand_in_.read(finder_, judge_.p1_held(r_.pulse(at)), find_, live_(at), (*patches_)(record));
       judged(found, judge_.judge(found, camera_.um_per_px, r_.pulse(at)), Source::patches);
     }
   }
@@ -848,12 +852,12 @@ Descriptor held_to_read(const fs::path& storage, const Json& stored) {
   Descriptor folder(::open(storage.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (!folder) no(storage.string(), errno);
   if (stored.contains("copied")) {
-    if (!stored.at("copied").value("whole", false)) no("the copying to this storage has not come to its end. Run xeyes-copy again");
+    if (!stored.at("copied").value("whole", false)) no("the copying to this storage has not come to its end. Run xgaze-copy again");
     return Descriptor(folder.release());
   }
   const Held held = holder_of(folder.get());
-  if (held == Held::recorder) no("this recording is being made, or read again by another xeyes-retrack, right now");
-  if (held == Held::copier || !try_lock(folder.get(), LOCK_SH)) no("xeyes-copy is at this recording right now");
+  if (held == Held::recorder) no("this recording is being made, or read again by another xgaze-retrack, right now");
+  if (held == Held::copier || !try_lock(folder.get(), LOCK_SH)) no("xgaze-copy is at this recording right now");
   return Descriptor(folder.release());
 }
 
@@ -883,7 +887,7 @@ std::pair<std::vector<VideoFile>, Json> videos_of(const fs::path& storage, const
     if (ending == ".json") {
       if (about->value("kept", "") != "for now" && !fs::exists(beside(".ximg")) && !fs::exists(beside(".ximz"))) missing.push_back("video/" + stem);
     } else if (ending == ".ximg" || ending == ".ximz") {
-      if (ending == ".ximz" && !about) no("video/" + stem + ".ximz: a copy without its description: the copying was stopped. Run xeyes-copy again");
+      if (ending == ".ximz" && !about) no("video/" + stem + ".ximz: a copy without its description: the copying was stopped. Run xgaze-copy again");
       VideoFile file{path, std::nullopt, std::nullopt};
       if (about && about->contains("restarts")) file.restarts = about->at("restarts").get<std::uint32_t>();
       if (about) file.said = sum_in(*about);
@@ -1075,4 +1079,4 @@ RetrackCounts read_again(const RetrackOptions& options) {
   }
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

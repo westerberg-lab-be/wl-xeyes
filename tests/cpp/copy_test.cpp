@@ -1,6 +1,6 @@
 // What goes to the lab's storage, in pieces: packing without loss, the lock by which nobody copies a recording that is still made,
 // and what is given up as a drive fills. The copying itself is tests/test_copy.py's.
-#include "xeyes/copy.hpp"
+#include "xgaze/copy.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -26,7 +26,7 @@
 #include "folder.hpp"
 #include "roomy.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -285,7 +285,7 @@ TEST(Space, the_hours_left_are_what_fits_before_video_stops) {
 /// Condensed keeps one image in so many and a stretch each minute besides what it keeps near losses (PI 2026-12-13), and the hours
 /// left say so: 1000 images a second, one every 100 ms and 2 s a minute, are 1/100 + 1/30 of full video more.
 TEST(Space, condensed_counts_what_it_keeps_whatever_the_eye_does) {
-  xeyes::Setup setup = plain_setup(1000, 32, 32);
+  xgaze::Setup setup = plain_setup(1000, 32, 32);
   const Space::Needs needs = needs_of(setup, {});
   EXPECT_NEAR(needs.condensed_more, 0.01 + 2.0 / 60, 1e-12);
   Space space{.needs = needs, .limits = {}, .storage_bytes = 1e13, .session_bytes = 1e13};
@@ -320,7 +320,7 @@ TEST(Space, a_drive_that_stands_still_does_not_keep_the_owner) {
     for (bool counted = false; stands; std::this_thread::sleep_for(1ms)) kept += !std::exchange(counted, true);
     return std::uint64_t{1} << 50;
   };
-  xeyes::Setup setup = plain_setup(100, 32, 32);
+  xgaze::Setup setup = plain_setup(100, 32, 32);
   setup.space.look_s = 0.001;
   SteppedClock clock(1'000'000'000);
   Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
@@ -346,7 +346,7 @@ TEST(Space, what_waits_to_be_written_counts_as_taken) {
     while (stands) std::this_thread::sleep_for(1ms);
     return false;
   };
-  xeyes::Setup setup = plain_setup(1000, 32, 32);
+  xgaze::Setup setup = plain_setup(1000, 32, 32);
   setup.space.look_s = 0.001;
   SteppedClock clock(1'000'000'000);
   Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
@@ -383,7 +383,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   std::atomic<std::uint64_t> free{std::uint64_t{1} << 50};
   RecordLimits limits;
   limits.free_bytes = [&](const std::string&) { return free.load(); };
-  xeyes::Setup setup = plain_setup(1000, 32, 32);  // 2.1 MB/s of video
+  xgaze::Setup setup = plain_setup(1000, 32, 32);  // 2.1 MB/s of video
   setup.space.look_s = 0.001;
   SteppedClock clock(1'000'000'000);
   Recorder recorder(folder.places(), setup, Keep::full, limits, clock);
@@ -432,4 +432,4 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

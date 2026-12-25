@@ -1,4 +1,4 @@
-#include "xeyes/live.hpp"
+#include "xgaze/live.hpp"
 
 #include <gtest/gtest.h>
 
@@ -21,7 +21,7 @@
 
 namespace {
 
-using namespace xeyes::live;
+using namespace xgaze::live;
 using Bytes = std::vector<std::byte>;
 
 constexpr float kInf = std::numeric_limits<float>::infinity();

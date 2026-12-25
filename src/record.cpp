@@ -1,4 +1,4 @@
-#include "xeyes/record.hpp"
+#include "xgaze/record.hpp"
 
 #include <sys/stat.h>
 
@@ -21,9 +21,9 @@
 #include "record_files.hpp"
 #include "record_row.hpp"
 #include "setting_names.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -920,7 +920,7 @@ struct Recorder::Work final : RowsTell {
   void describe(const Places& places, const Setup& setup, Keep keep) {
     const LabTime now = lab(clock.now());
     const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
-    const Json program = program_of(xeyes::program());
+    const Json program = program_of(xgaze::program());
     about = {
         {"format", "xeyes-files"},
         {"version", 1},
@@ -1611,4 +1611,4 @@ bool Recorder::behind() const noexcept {
   return w.words.size() > kWords / 2 || w.left.crowded() || w.right.crowded() || w.live_bin.crowded() || w.patches.crowded();
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

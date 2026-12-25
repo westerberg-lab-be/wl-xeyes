@@ -11,9 +11,9 @@
 #include "lamp_dim.hpp"
 #include "setting_names.hpp"
 #include "toml_file.hpp"
-#include "xeyes/setup.hpp"
+#include "xgaze/setup.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 [[noreturn]] void fail(const std::string& path, const std::string& why) { throw CameraError(path + ": " + why); }
@@ -169,4 +169,4 @@ Setup load_setup(const std::string& path) {
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

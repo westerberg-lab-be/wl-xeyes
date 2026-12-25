@@ -12,9 +12,9 @@
 
 #include "plain_eye.hpp"
 #include "socket_pair.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -317,7 +317,9 @@ TEST(TrackerTime, a_first_trigger_one_camera_missed_puts_the_eyes_apart) {
     for (const Got& one : got) {
       const bool in_step = one.sample.flags & live::kInStep;
       alone += !in_step;
-      if (one.pulse >= 40) EXPECT_EQ(in_step, missed == 0) << missed << " missed, at " << one.pulse;
+      if (one.pulse >= 40) {
+        EXPECT_EQ(in_step, missed == 0) << missed << " missed, at " << one.pulse;
+      }
     }
     EXPECT_EQ(counts.apart > 0, missed > 0) << missed;
     EXPECT_GE(alone, missed > 0 ? got.size() - 40 : 0U) << missed;
@@ -335,4 +337,4 @@ TEST(TrackerTime, a_camera_slower_than_the_other_is_apart_only_by_a_whole_period
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

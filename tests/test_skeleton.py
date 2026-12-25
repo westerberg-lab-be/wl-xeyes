@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-import wl_xeyes
+import wl_xgaze
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -41,8 +41,8 @@ def _matches(pattern: re.Pattern) -> list[tuple[str, str]]:
 
 
 def test_the_python_and_cpp_versions_are_one():
-    declared = re.search(r"^project\(wl_xeyes VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text(), re.M)
-    assert declared and declared[1] == wl_xeyes.__version__
+    declared = re.search(r"^project\(wl_xgaze VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text(), re.M)
+    assert declared and declared[1] == wl_xgaze.__version__
 
 
 def test_the_license_is_wl_xcons(xcon):
@@ -51,7 +51,7 @@ def test_the_license_is_wl_xcons(xcon):
 
 def test_the_manifest_names_this_package():
     manifest = yaml.safe_load((ROOT / "wl.yaml").read_text())
-    assert (manifest["slug"], manifest["visibility"]) == ("wl-xeyes", "public")
+    assert (manifest["slug"], manifest["visibility"]) == ("wl-xgaze", "public")
 
 
 def test_the_file_list_is_not_empty():

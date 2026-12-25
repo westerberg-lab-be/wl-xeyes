@@ -1,6 +1,7 @@
 // CLAUDE.md's hot path: from image to sent sample, and to the recorder's memory, nothing asks for more.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -12,9 +13,9 @@
 #include "plain_eye.hpp"
 #include "roomy.hpp"
 #include "socket_pair.hpp"
-#include "xeyes/track.hpp"
+#include "xgaze/track.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using namespace std::chrono_literals;
@@ -22,12 +23,14 @@ using namespace std::chrono_literals;
 /// Both eyes' images from the simulated camera, through every thread to a socket. In step, so all 10,000 of
 /// each are found; some hold no eye, some an eye elsewhere, one in 50 never comes and one in 70 comes late. `stepped`: from
 /// image 700 the left camera's clock is 0.6 of a period early, which its clock cannot place (`trigger_unsure`), and the right's
-/// 3 periods, back (`camera_clock_set`).
-void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false) {
+/// 3 periods, back (`camera_clock_set`). `broken_every`: one image in so many comes incomplete.
+void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0) {
   const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
   const std::vector<Picture> pictures{eye(), eye(), eye(203, 168), eye(), Picture(kWide * kHigh, 20), eye(), eye(260, 120)};
+  std::array<std::uint64_t, 2> broken{};
   const auto camera = [&](std::uint64_t seed) {
-    Faults faults{.drop_every = 50, .late_every = 70, .late_ms = 0.7, .die_at = images, .rng_seed = seed};
+    Faults faults{.drop_every = 50, .late_every = 70, .late_ms = 0.7, .die_at = images, .broken_every = broken_every, .rng_seed = seed};
+    for (std::uint64_t k = 0; k < images; ++k) broken[seed - 1] += faults.breaks(k) && !faults.drops(k);
     if (stepped) faults.clock_step_at = 700, faults.clock_step_ns = seed == 1 ? -600'000 : -3'000'000;
     return std::make_unique<SimCamera>(facts, pictures, 1000, faults, clock);
   };
@@ -46,16 +49,27 @@ void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock
   EXPECT_EQ(at_last, at_first.load());
 
   const auto counts = tracker.counts();
-  EXPECT_EQ(counts.eyes[0].images, images - images / 50);
-  EXPECT_EQ(counts.eyes[1].images, images - images / 50);
+  for (std::size_t k = 0; k < 2; ++k) {
+    EXPECT_EQ(counts.eyes[k].images, images - images / 50 - broken[k]);
+    EXPECT_EQ(counts.eyes[k].incomplete, broken[k]);
+    EXPECT_EQ(broken[k] > 0, broken_every > 0);
+  }
   EXPECT_GT(counts.eyes[0].late, 0U);
   EXPECT_EQ(counts.send.refused, 0U);
-  EXPECT_GT(counts.send.sent, images - images / 50);  // all but the pulses neither eye had
+  if (broken_every == 0) {
+    EXPECT_GT(counts.send.sent, images - images / 50);  // all but the pulses neither eye had
+  }
 }
 
 TEST(NoAlloc, TenThousandImagesFromTheFirstOn) {
   SteppedClock clock(1'000'000'000);
   through_every_thread(10'000, nullptr, clock);
+}
+
+/// An image that came incomplete asks for no more than a whole one.
+TEST(NoAlloc, NorForAnIncompleteImage) {
+  SteppedClock clock(1'000'000'000);
+  through_every_thread(2'000, nullptr, clock, false, 7);
 }
 
 Setup small_setup() {
@@ -160,4 +174,4 @@ TEST(NoAlloc, WithTheRigsClockWhileRecording) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

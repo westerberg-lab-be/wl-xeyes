@@ -1,4 +1,4 @@
-#include "xeyes/clock.hpp"
+#include "xgaze/clock.hpp"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -15,7 +15,7 @@
 #include "bytes.hpp"
 #include "udp.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'E'}, std::byte{'T'}, std::byte{'M'}};
@@ -270,7 +270,7 @@ TimeAsker::Counts RigClock::counts() const noexcept {
 // A camera's clock -----------------------------------------------------------------------------------
 
 CameraClock::Forgot CameraClock::image(std::int64_t camera_ns, std::uint32_t exposure_ns, std::int64_t arrived_ns) noexcept {
-  if (!delay_ || !is_time(arrived_ns) || camera_ns <= -kNoClock || camera_ns >= kNoClock) return Forgot::nothing;
+  if (!delay_ || !is_time(arrived_ns) || !knows_time(camera_ns)) return Forgot::nothing;
   forgot_ = Forgot::nothing;
   const std::int64_t after = arrived_ns - camera_ns - exposure_ns;
   // Backward, or nothing for so long that the rate is anyone's guess.
@@ -368,7 +368,7 @@ CameraClock::Middle CameraClock::offset(std::int64_t camera_ns) const noexcept {
 }
 
 std::optional<CameraClock::Middle> CameraClock::middle(std::int64_t camera_ns, std::uint32_t exposure_ns) const noexcept {
-  if (!known_ || camera_ns <= -kNoClock || camera_ns >= kNoClock) return std::nullopt;
+  if (!known_ || !knows_time(camera_ns)) return std::nullopt;
   const Middle there = offset(camera_ns);
   return Middle{middle_of(camera_ns, exposure_ns) + apart_ + there.ns, there.error_ns};
 }
@@ -400,4 +400,4 @@ Onward::Given Onward::next(std::int64_t ours, std::int64_t wanted, std::int64_t 
   return {given_, given_ - wanted, false};
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

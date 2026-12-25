@@ -1,9 +1,9 @@
-#include "xeyes/pair.hpp"
+#include "xgaze/pair.hpp"
 
 #include <algorithm>
 #include <utility>
 
-namespace xeyes {
+namespace xgaze {
 
 void Pair::arrived(Eye eye, std::uint64_t pulse) noexcept { came_[index(eye)][pulse % kRemembered] = pulse; }
 
@@ -84,4 +84,4 @@ std::optional<std::int64_t> Pair::due() const noexcept {
   return alone() ? held_->since : held_->since + wait_;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

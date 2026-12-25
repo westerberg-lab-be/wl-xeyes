@@ -12,9 +12,9 @@
 #include <optional>
 #include <span>
 
-#include "xeyes/live.hpp"
+#include "xgaze/live.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// The reading end of a datagram socket: each message as it came, or nothing.
 class ReadingEnd {
@@ -43,7 +43,8 @@ class ReadingEnd {
   int fd_;
 };
 
-/// Two ends, one to give a `Sender` and one to read what it sent. Nothing is lost between them.
+/// Two ends, one to give a `Sender` and one to read what it sent. **It holds few messages** (7 of a tracker's on a Mac), and a `Sender` never
+/// waits: it drops what finds no room. So a test reads as it gives, or it loses samples whenever it is slower than the tracker.
 class SocketPair : public ReadingEnd {
  public:
   SocketPair() {
@@ -77,4 +78,4 @@ class UdpEnd : public ReadingEnd {
   std::optional<live::Message> take() { return ReadingEnd::take(10); }
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

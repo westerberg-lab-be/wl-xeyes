@@ -5,7 +5,7 @@
 
 /// What the console may set, and in what words it says so. The finder and the judge have limits of their own, which
 /// hold for a settings file too; these are narrower: what makes sense at an eye.
-namespace xeyes {
+namespace xgaze {
 
 struct SettingFact {
   std::string_view name;   ///< as in `setting_names.hpp`
@@ -57,4 +57,4 @@ constexpr const SettingFact* fact_of(std::string_view name) noexcept {
   return nullptr;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

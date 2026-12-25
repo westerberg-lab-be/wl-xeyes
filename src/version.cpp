@@ -1,4 +1,4 @@
-#include "xeyes/version.hpp"
+#include "xgaze/version.hpp"
 
 #include <sys/utsname.h>
 #include <zmq.h>
@@ -8,9 +8,9 @@
 #include <toml++/toml.hpp>
 #include <zmq.hpp>
 
-#include "commit.inc"  // XEYES_COMMIT, XEYES_DIRTY: cmake/commit.cmake, at every build
+#include "commit.inc"  // XGAZE_COMMIT, XGAZE_DIRTY: cmake/commit.cmake, at every build
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 std::string dotted(int major, int minor, int patch) {
@@ -19,12 +19,12 @@ std::string dotted(int major, int minor, int patch) {
 
 }  // namespace
 
-std::string_view version() noexcept { return XEYES_VERSION; }
+std::string_view version() noexcept { return XGAZE_VERSION; }
 
 Program program() {
-  Program out{.name = "wl-xeyes", .version = XEYES_VERSION, .build_type = XEYES_BUILD_TYPE, .compiler = XEYES_COMPILER,
-              .sanitizers = XEYES_SANITIZERS};
-  const std::string commit = XEYES_COMMIT, dirty = XEYES_DIRTY;
+  Program out{.name = "wl-xeyes", .version = XGAZE_VERSION, .build_type = XGAZE_BUILD_TYPE, .compiler = XGAZE_COMPILER,
+              .sanitizers = XGAZE_SANITIZERS};
+  const std::string commit = XGAZE_COMMIT, dirty = XGAZE_DIRTY;
   if (!commit.empty()) out.commit = commit;
   if (!dirty.empty()) out.dirty = dirty == "yes";
   int major = 0, minor = 0, patch = 0;
@@ -39,4 +39,4 @@ Program program() {
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

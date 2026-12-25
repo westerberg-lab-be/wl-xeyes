@@ -1,9 +1,9 @@
 # Commands and answers (format version 1), and the small pictures
 
-How a console runs `xeyes-track`, by itself or behind `xeyes-run`: it asks, and is answered; and it can watch a few pictures a second of each eye. For wl-xcon, and for
+How a console runs `xgaze-track`, by itself or behind `xgaze-run`: it asks, and is answered; and it can watch a few pictures a second of each eye. For wl-xcon, and for
 whoever writes another console.
 
-- Written and read by `Control` (`include/xeyes/control.hpp`) and `Preview` (`include/xeyes/preview.hpp`).
+- Written and read by `Control` (`include/xgaze/control.hpp`) and `Preview` (`include/xgaze/preview.hpp`).
 - Examples: `tests/golden/control-v1/`, a request and its answer for every command, and for what is refused, as bytes and, in
   `pairs.json`, for people. `tests/test_control.py` holds today's program to them, and the table of commands below to the program.
 - Ours, from the design's §3.2 to §3.4, §4.5, §5 and §6.
@@ -13,8 +13,8 @@ nothing: the tracker goes on as it is.
 
 ## The way there
 
-`xeyes-track --control HOST:PORT` opens a ZeroMQ `ROUTER` socket; connect with `DEALER` or `REQ`. It binds to the address it is given
-and to no other. **Behind `xeyes-run`, that listens there in its place** and hands on what is asked, so a console does not lose its
+`xgaze-track --control HOST:PORT` opens a ZeroMQ `ROUTER` socket; connect with `DEALER` or `REQ`. It binds to the address it is given
+and to no other. **Behind `xgaze-run`, that listens there in its place** and hands on what is asked, so a console does not lose its
 connection when the tracker is started again ([what happens then](faults.md)). `127.0.0.1` is this machine alone, and on a rig it is the PC's end of the cable to the console. **There is no password:**
 whoever can reach the port can give commands. A port of 0 takes one that is free, and stderr says which.
 
@@ -29,7 +29,7 @@ A request is one msgpack map, and so is its answer:
 - **Every request has one answer**, in the order they came. `id` is a whole number of the asker's own, and comes back; 0 where none could
   be read.
 - **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty. One exception, from
-  `xeyes-run` alone: a tracker that stopped, or stood still, before it answered may have done it; `why` says so, and `state` knows.
+  `xgaze-run` alone: a tracker that stopped, or stood still, before it answered may have done it; `why` says so, and `state` knows.
 - **Refused whole, with the reason:** what is not one whole msgpack value (also one more than 8 lists or maps deep, or with an extension
   type), another `v`, an unknown command, an unknown name of a value, a missing value, one of the wrong kind or outside its limits. A whole
   number is sent as one: 40.0 is not 40. A null is a value left out. Longer than 65,536 bytes is refused; longer than 1 MiB ends the
@@ -44,7 +44,7 @@ A request is one msgpack map, and so is its answer:
 | `state` | | How it goes now (below). Ask as often as once a second | |
 | `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
 | `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
-| `restart` | `who` | | By an `xeyes-track` that runs by itself. [What it does](faults.md#restart) |
+| `restart` | `who` | | By an `xgaze-track` that runs by itself. [What it does](faults.md#restart) |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
 | `video` | `who`, `video` | `video` | From condensed back to full; once video was stopped; no session |
@@ -66,7 +66,7 @@ where they were.
 
 `folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
 there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
-under the storage root (`xeyes-track --storage`), the session's id if left out. `video` is "full" or "condensed"; **condensed if left out**: real sessions record condensed video, and full video is for short bursts in testing
+under the storage root (`xgaze-track --storage`), the session's id if left out. `video` is "full" or "condensed"; **condensed if left out**: real sessions record condensed video, and full video is for short bursts in testing
 and development, chosen on the console (PI, 2026-12-13).
 `viewing` is "both", "left" or "right": the eyes that see the screen, where a filter put by hand covers the other. It goes into the files
 (`live.json`'s `viewing`), and is null there if left out; a restarted program keeps it.
@@ -84,7 +84,7 @@ the copy tool may write the session's `DONE` once every recording is whole on th
 take the word, the session's folder does**, `session_over.json`: when the session is not recorded since a restart, when no tracker runs
 (`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere is refused with the reason;
 the session is then still open where it was not recorded, and closed where it was, and either way `close` with `over` may be asked again. Left out or false, another
-`open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xeyes-copy --session` of it copies what it can, says
+`open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
@@ -101,7 +101,7 @@ that wl-xcon has not said the session is over, and ends with 1. Its files are al
   **Before a session it is judged by condensed video**, which a session opened now keeps, and so is its warning, which says beside how much
   full video fits, for bursts. During a session, by what is kept then.
 - `waiting_for_nas`: files still to be copied to the lab's storage, of every session but the one being recorded. **The tracker finds this out
-  itself**, and a console asks nobody else: `xeyes-copy` takes a file from the drive only once its copy has been checked, so it counts what is
+  itself**, and a console asks nobody else: `xgaze-copy` takes a file from the drive only once its copy has been checked, so it counts what is
   there, every ten seconds and when a session ends. What `--keep` left there with a checked copy does not count.
 
 **What the recorder gave up by itself** is in `recording`'s `given_up`: those lines of `events.jsonl`, word for word, in order, with `who`
@@ -153,7 +153,7 @@ simulated eyes and measured on no real one (XY-031).
   for and the times of the first and last, so that a slider's every step neither lengthens what a restart keeps nor writes a file. It is
   recorded in the recording the session goes on in, after `restarted`, with those in `why`. Closed before that, or where that recording has
   no room for it, it is written beside the recordings, as `session_over.json` is: `lamp_dim_band.<lab_ns>.json`. If that cannot be written
-  either, `warnings` says so. A `close` that `xeyes-run` answers while no tracker runs
+  either, `warnings` says so. A `close` that `xgaze-run` answers while no tracker runs
   does not write them yet (XY-078).
 - Between sessions: nowhere, and the band in force at a recording's start is not written yet (XY-077).
 
@@ -191,10 +191,10 @@ asked to look `again`.
 | Name | What it is |
 |---|---|
 | `running` | "running"; "restarting", until the first sample after a restart; "stopped", until a person says `restart`. [Who says which, and what else is there then](faults.md#state-in-the-three-cases) |
-| `reason`, `restarts` | Why it was last started again, empty if never; and how often since `xeyes-run` was started |
+| `reason`, `restarts` | Why it was last started again, empty if never; and how often since `xgaze-run` was started |
 | `run`, `rate_hz`, `newest_pulse`, `newest_age_ms` | The newest sample's, its age since it was sent. Null before the first |
 | `clock` | `trusted`; `error_us`, null if unknown; `arrival_time`: times are this PC's, at arrival; `cameras_apart`: samples whose two cameras disagreed |
-| `eyes.left`, `eyes.right` | `camera`: "running", or why it stopped; `signal`: "precise" where at least half of the last 10 s were, else "coarse" or "none"; `precise_lost_percent`, `coarse_lost_percent`, `dropped_percent` of the last 10 s; `p1_percent`: how bright P1 is, of what it was in the first 10 s at this level of the lamp, null until those are over; `lost`: samples by reason, of the session, or since the start without one; `images`, all that came, and `images_late` |
+| `eyes.left`, `eyes.right` | `camera`: "running", or why it stopped; `signal`: "precise" where at least half of the last 10 s were, else "coarse" or "none"; `precise_lost_percent`, `coarse_lost_percent`, `dropped_percent` of the last 10 s; `p1_percent`: how bright P1 is, of what it was in the first 10 s at this level of the lamp, null until those are over; `lost`: samples by reason, of the session, or since the start without one; `images`, all that came whole since the start; `images_late` and `images_incomplete`, of the session, or since the start without one: those that were in no sample, and those that came and were not whole, which are in neither of the other two counts, and at whose pulse that eye has "no image" |
 | `pulses_without_sample` | Pulses for which neither eye had anything |
 | `settings` | Their `number`, and each eye's values |
 | `waiting`, `last_changes`, `automatic` | Above |

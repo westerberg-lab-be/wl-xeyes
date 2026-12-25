@@ -1,6 +1,6 @@
 // One time for two PCs, on a simulated clock and a simulated cable. The stated error is a promise, so nearly every
 // test here asks one thing: while a time is trusted, is the truth inside its error?
-#include "xeyes/clock.hpp"
+#include "xgaze/clock.hpp"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +18,7 @@
 
 #include "allocations.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr std::int64_t kUs = 1'000, kMs = 1'000'000, kSecond = 1'000'000'000;
@@ -695,4 +695,4 @@ TEST(Onward, middles_after_arrivals_are_counted_by_the_arrivals) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

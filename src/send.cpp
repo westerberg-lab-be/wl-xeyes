@@ -1,4 +1,4 @@
-#include "xeyes/send.hpp"
+#include "xgaze/send.hpp"
 
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -9,7 +9,7 @@
 
 #include "udp.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 Sender::Sender(const std::string& address, const live::Message& header, int repeat)
     : Sender(connected_udp(address), header, repeat) {}
@@ -56,4 +56,4 @@ void Sender::new_settings(std::uint32_t number) noexcept {
   message_.count = 0;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

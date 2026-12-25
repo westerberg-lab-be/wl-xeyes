@@ -2,10 +2,10 @@
 
 #include <utility>
 
-#include "xeyes/copy.hpp"
-#include "xeyes/space.hpp"
+#include "xgaze/copy.hpp"
+#include "xgaze/space.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 using namespace std::chrono_literals;
 
@@ -93,4 +93,4 @@ void StorageWatch::count() {
   counted_ = change, looks_since_ = 0;  // if a recording began or ended meanwhile, it is counted again at once
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

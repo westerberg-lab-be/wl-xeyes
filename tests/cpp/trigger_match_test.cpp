@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Said = TriggerMatch::Said;
@@ -269,13 +269,17 @@ TEST(TriggerMatch, a_miss_after_a_run_of_late_images_is_no_clock_set) {
 
 /// An image with no time of its camera's takes the count.
 TEST(TriggerMatch, no_time_takes_the_count) {
-  TriggerMatch match(500);
-  EXPECT_EQ(match.take(10, TriggerMatch::kNoTime, kHere).said, Said::no_clock);
-  const auto out = match.take(12, TriggerMatch::kNoTime, kHere);
-  EXPECT_EQ(out.said, Said::no_clock);
-  EXPECT_EQ(out.pulse, 12U);
-  EXPECT_EQ(image(match, 13, 0).pulse, 13U) << "a time again: the count, and the clock from there";
-  EXPECT_EQ(image(match, 14, 1).said, Said::matched);
+  for (const std::int64_t none : {TriggerMatch::kNoTime, -TriggerMatch::kNoTime, kCameraTimeUnknown}) {
+    TriggerMatch match(500);
+    EXPECT_EQ(match.take(10, none, kHere).said, Said::no_clock);
+    const auto out = match.take(12, none, kHere);
+    EXPECT_EQ(out.said, Said::no_clock);
+    EXPECT_EQ(out.pulse, 12U);
+    EXPECT_EQ(match.wrapped(65'535, 0, none), 0U) << "no clock says that a counter went round";
+    EXPECT_EQ(image(match, 13, 0).pulse, 13U) << "a time again: the count, and the clock from there";
+    EXPECT_EQ(image(match, 14, 1).said, Said::matched);
+    EXPECT_EQ(match.take(16, none, kHere).pulse, 16U) << "and none again";
+  }
 }
 
 /// A counter of 16 or 32 bits that goes round by as many images as the clock says is no new count (M4, XY-050).
@@ -302,4 +306,4 @@ TEST(TriggerMatch, a_count_that_starts_over_begins_again_at_its_count) {
 }
 
 }  // namespace
-}  // namespace xeyes
+}  // namespace xgaze

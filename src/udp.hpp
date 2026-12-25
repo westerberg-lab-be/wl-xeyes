@@ -7,9 +7,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 
 /// A UDP socket that sends to `address`, "HOST:PORT", and hears nobody else. Throws `std::invalid_argument`.
 inline int connected_udp(const std::string& address) {
@@ -28,4 +28,4 @@ inline int connected_udp(const std::string& address) {
   return out.release();
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

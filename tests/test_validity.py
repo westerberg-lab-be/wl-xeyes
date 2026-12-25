@@ -11,13 +11,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from pictures import UM, both, camera, count, look, sizes
+from pictures import UM, both, camera, count, judge, look, sizes
 
-from wl_xeyes import simeyes, simmotion
-from wl_xeyes.finder import Found
-from wl_xeyes.live import EyeSample, Mark, SaidBy
-from wl_xeyes.simeyes import Eye, State
-from wl_xeyes.validity import Judge, Limits, pad
+from wl_xgaze import simeyes, simmotion
+from wl_xgaze.finder import Found
+from wl_xgaze.live import EyeSample, Mark, SaidBy
+from wl_xgaze.simeyes import Eye, State
+from wl_xgaze.validity import Judge, Limits, pad
 
 rates = pytest.mark.parametrize("rate", [500, 1000])
 
@@ -87,6 +87,22 @@ def test_each_reason_has_its_case(engine):
     jumped = shown(OPEN, replace(OPEN, az_deg=8.0))
     assert _marks([jumped]) == [(Mark.NOT_BELIEVABLE, Mark.NOT_BELIEVABLE)]
     assert gone(jumped.fine, jumped.fine_confidence) and gone(jumped.coarse, jumped.coarse_confidence)
+
+
+def test_p1_s_place_is_good_for_the_very_next_image_only():
+    """`finder.find`'s `held`. One missed image, and where P1 was says nothing. `finder_test.cpp` asks the same of the C++."""
+    judge, lost = Judge(Limits(), 500), replace(WELL, p1=NONE)
+    assert not judge.p1_held(0) and not judge.p1_held(1)
+    judge.judge(WELL, UM, 7)
+    assert [pulse for pulse in range(1, 2000) if judge.p1_held(pulse)] == [8]
+    judge.judge(lost, UM, 8)
+    assert not any(judge.p1_held(pulse) for pulse in range(12))
+    judge.judge(WELL, UM, 9)
+    assert judge.p1_held(10)
+    judge.judge(replace(WELL, p1=(100.0, 100.0)), UM, 10)  # found, and not believed
+    assert not judge.p1_held(11)
+    judge.judge(WELL, UM, 3)  # the count starts over
+    assert [pulse for pulse in range(20) if judge.p1_held(pulse)] == [4]
 
 
 def test_a_lost_pupil_leaves_fine_alone():
@@ -176,28 +192,41 @@ def test_a_jump_is_not_believed_until_there_was_time_for_it(rate):
         assert pair == ((Mark.GOOD,) * 2 if believed else (Mark.NOT_BELIEVABLE,) * 2), k
 
 
+@both
 @pytest.mark.parametrize("rate", [250, 500, 1000])
-def test_one_wrong_value_after_a_gap_binds_nothing(rate):
+def test_one_wrong_value_after_a_gap_binds_nothing(engine, rate):
     """Weakness A8: after 0.2 s without P1 one value 1 mm off was called good, and the true ones after it refused for 8 ms."""
     lost, wrong = replace(WELL, p1=NONE), replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))
     before = [WELL] * 20 + [lost] * (rate // 5)
     good, no = (Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2
-    assert _marks(_judge_all([*before, wrong, WELL, WELL, WELL], rate))[-4:] == [no, no, good, good]
+    assert _marks(judge([*before, wrong, WELL, WELL, WELL], engine, rate_hz=rate))[-4:] == [no, no, good, good]
     # A true one costs that one image; and the next must come soon, or it says as little.
-    assert _marks(_judge_all([*before, WELL, WELL, WELL], rate))[-3:] == [no, good, good]
-    assert _marks(_judge_all([*before, WELL, *[lost] * (rate // 50), WELL, WELL], rate))[-2:] == [no, good]
+    assert _marks(judge([*before, WELL, WELL, WELL], engine, rate_hz=rate))[-3:] == [no, good, good]
+    assert _marks(judge([*before, WELL, *[lost] * (rate // 50), WELL, WELL], engine, rate_hz=rate))[-2:] == [no, good]
 
 
-def test_a_gap_is_10_ms_and_more_than_one_image():
-    marks = lambda rate, gap: _marks(_judge_all([WELL] * 3, rate, pulses=[0, 1, 1 + gap]))[-1][0]  # noqa: E731
+@both
+def test_a_gap_is_10_ms_and_more_than_one_image(engine):
+    marks = lambda rate, gap: _marks(judge([WELL] * 3, engine, rate_hz=rate, pulses=[0, 1, 1 + gap]))[-1][0]  # noqa: E731
     assert [marks(1000, gap) for gap in (1, 9, 10)] == [Mark.GOOD, Mark.GOOD, Mark.NOT_BELIEVABLE]
     assert [marks(500, gap) for gap in (4, 5)] == [Mark.GOOD, Mark.NOT_BELIEVABLE]
     assert [marks(50, gap) for gap in (1, 2)] == [Mark.GOOD, Mark.NOT_BELIEVABLE], "at 50 a second every image is 20 ms after the last"
 
 
-def test_a_wrong_first_value_of_all_is_soon_left():
+@both
+@pytest.mark.parametrize(("apart_ms", "mark"), [(9, Mark.GOOD), (10, Mark.NOT_BELIEVABLE), (50, Mark.NOT_BELIEVABLE)])
+def test_while_images_keep_coming_10_ms_apart_there_is_no_signal(engine, apart_ms, mark):
+    """"Give no eye position" (the PI, 2026-12-24; docs/decisions.md): each value waits, and the next comes too late to agree with it."""
+    late = [apart_ms * k for k in range(201)]
+    again = [late[-1] + 20 + k for k in range(20)]  # they come in time again: one image, and then good
+    marks = _marks(judge([WELL] * 221, engine, rate_hz=1000, pulses=late + again))
+    assert marks == [(Mark.GOOD,) * 2] + [(mark,) * 2] * 200 + [(Mark.NOT_BELIEVABLE,) * 2] + [(Mark.GOOD,) * 2] * 19
+
+
+@both
+def test_a_wrong_first_value_of_all_is_soon_left(engine):
     wrong = replace(WELL, p1=(WELL.p1[0] + 1 / 0.03, WELL.p1[1]))
-    assert _marks(_judge_all([wrong, WELL, WELL, WELL])) == [(Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2, (Mark.GOOD,) * 2]
+    assert _marks(judge([wrong, WELL, WELL, WELL], engine)) == [(Mark.GOOD,) * 2, (Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2, (Mark.GOOD,) * 2]
 
 
 def test_fine_and_coarse_are_believed_each_by_itself():

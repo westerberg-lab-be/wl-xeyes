@@ -15,11 +15,11 @@
 #include <string>
 #include <vector>
 
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
 /// What the threads of the path hand each other. Nothing here allocates once built, takes a lock, or makes
 /// the thread that gives wait for the one that takes.
-namespace xeyes {
+namespace xgaze {
 
 /// Wakes one thread that waits. A pipe, so that a wait can have an end, and so that a signal's handler may
 /// wake too. A call before the wait is not lost.
@@ -121,4 +121,4 @@ class Newest {
   std::atomic<std::uint8_t> between_{2};
 };
 
-}  // namespace xeyes
+}  // namespace xgaze

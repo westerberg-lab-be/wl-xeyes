@@ -13,9 +13,9 @@
 #include <utility>
 
 #include "bytes.hpp"
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 bool prepare(int fd) noexcept {
@@ -125,4 +125,4 @@ void PushCamera::do_stop() noexcept {
   listener_.reset();
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

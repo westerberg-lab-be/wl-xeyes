@@ -5,7 +5,7 @@ the real ones.
     cmake --build build && python tools/make_mockups.py
 
 **The eyes are the simulated ones**: drawn by `simeyes`, measured by `finder`, believed or not by `validity`, and the suggested settings
-are what `xeyes-find --suggest` said of them, in its own words. What those do not give (a day's counts, a disk) is made up and says so
+are what `xgaze-find --suggest` said of them, in its own words. What those do not give (a day's counts, a disk) is made up and says so
 on every page. Nothing on a page works: there is no script. `docs/mockups/console.css` is written by hand, after wl-xcon's `web.py`.
 """
 
@@ -24,9 +24,9 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import cameras, finder, simeyes, validity
-from wl_xeyes.live import Mark
-from wl_xeyes.simeyes import Eye, State
+from wl_xgaze import cameras, finder, simeyes, validity
+from wl_xgaze.live import Mark
+from wl_xgaze.simeyes import Eye, State
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "mockups"
@@ -312,7 +312,7 @@ def always(left: Shot, right: Shot) -> None:
 
 @dataclass
 class Suggested:
-    """What `xeyes-find --suggest` said of one eye."""
+    """What `xgaze-find --suggest` said of one eye."""
 
     said: str
     now: int
@@ -332,7 +332,7 @@ def suggest(eye: Eye, snr: float, settings: finder.Settings) -> Suggested:
     given = OUT / "img" / "settings.toml"
     given.write_text("".join(f"{name} = {list(value) if isinstance(value, tuple) else value}\n" for name, value in was.items()), encoding="utf-8")
     try:
-        run = subprocess.run([Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes-find", "--width", str(WIDE), "--height", str(HIGH), "--um-per-px",
+        run = subprocess.run([Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / "xgaze-find", "--width", str(WIDE), "--height", str(HIGH), "--um-per-px",
                               str(CAMERA.um_per_px), "--rate-hz", "25", "--settings", given, "--suggest"],
                              input=b"".join(one.tobytes() for one in images), capture_output=True, check=True)
     finally:

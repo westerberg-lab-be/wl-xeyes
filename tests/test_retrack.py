@@ -1,7 +1,7 @@
-"""A recording read again by `xeyes-retrack`: the same finder gives the same numbers, what a re-read cannot know is marked, and
+"""A recording read again by `xgaze-retrack`: the same finder gives the same numbers, what a re-read cannot know is marked, and
 nothing that was recorded is ever touched, whatever is asked and wherever it is killed. The format is `docs/contracts/improved.md`.
 
-The recordings are those of `tests/sessions.py`, made by `xeyes-track`, and golden ones."""
+The recordings are those of `tests/sessions.py`, made by `xgaze-track`, and golden ones."""
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import sessions
-from pictures import ROOT, program
+from pictures import ROOT, p1_at_peak, program, two_p1s
 
-from wl_xeyes import files, improved, rawvideo
-from wl_xeyes.improved import NOT_READ_AGAIN, Source
-from wl_xeyes.live import Mark
-from wl_xeyes.rawvideo import Eye
+from wl_xgaze import files, improved, rawvideo, simeyes
+from wl_xgaze.improved import NOT_READ_AGAIN, Source
+from wl_xgaze.live import Mark
+from wl_xgaze.rawvideo import Eye
 
 IMAGES = 240
 CONTRACT = ROOT / "docs" / "contracts" / "improved.md"
@@ -58,7 +58,7 @@ def copied(ran, tmp_path):
 
 
 def again(folder: Path, *more, session=None, storage=None, says=0, **how) -> subprocess.CompletedProcess:
-    run = subprocess.run([program("xeyes-retrack"), session or folder / "one" / "xeyes" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
+    run = subprocess.run([program("xgaze-retrack"), session or folder / "one" / "xeyes" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
                          capture_output=True, text=True, timeout=120, **how)
     assert run.returncode == says, run.stdout + run.stderr
     return run
@@ -120,6 +120,44 @@ def test_a_re_read_with_the_same_settings_gives_the_same_numbers(copied):
         for name in ("found_p1_x", "found_p1_y", "found_p4_x", "found_p4_y"):
             assert np.abs(patches[f"{eye}_{name}"][read].astype(float) - live[f"{eye}_{name}"][read]).max() <= 0.002, name
         assert np.abs(patches[f"{eye}_found_p4_misfit"][read] / live[f"{eye}_found_p4_misfit"][read] - 1).max() < 0.01
+
+
+def test_a_p1_that_was_believed_is_followed_live_and_read_again(tmp_path):
+    """A second spot like P1 comes at image 10, with no P4 to tell them apart. Both programs must tell the finder that P1 was believed in the
+    image before, or there is no signal from then on."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(5)
+    lights = simeyes.light(sessions.CAMERA, simeyes.Eye(), state), two_p1s(sessions.CAMERA, simeyes.Eye(), state, 0.7)
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, lights[k >= 10], rng).tobytes()) for k in range(40)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    again(tmp_path)
+    for rows in (live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1").rows):
+        for eye in EYES:
+            assert len(rows) == 40 and (rows[f"{eye}_coarse_mark"] == Mark.GOOD).all()
+            assert np.ptp(rows[f"{eye}_p1_x"]) < 0.5
+
+
+def test_a_dim_p1_is_followed_in_the_patches_too(tmp_path):
+    """Without full pixels and without P4 a spot is P1 only by its place in the image before, if that was believed: the re-read of patches must tell
+    the finder so. Through one image that never came, no place is carried."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(6)
+    peaks = [7000, 4000, 2300, 1400, 850, 520, 330, *[220] * 33]
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, p1_at_peak(sessions.CAMERA, simeyes.Eye(), state, peak), rng).tobytes())
+            for k, peak in enumerate(peaks) if (eye, k) != (Eye.RIGHT, 25)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    no_video(tmp_path)
+    again(tmp_path)
+    live, rows = live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1").rows
+    for eye, there in (("left", 40), ("right", 25)):
+        assert np.isfinite(live[f"{eye}_found_p1_x"]).sum() == there
+        assert np.array_equal(np.isfinite(rows[f"{eye}_found_p1_x"]), np.isfinite(live[f"{eye}_found_p1_x"])), eye
 
 
 def test_what_patches_cannot_say_is_marked_and_not_filled_in(copied):
@@ -212,12 +250,36 @@ def test_video_and_patches_in_one_recording_are_told_apart(copied):
                                             "nothing": 0, "video_of_no_row": int(eye == "left")}
 
 
+def test_without_a_time_of_the_cameras_an_image_is_known_by_its_arrival(copied):
+    """Then an image that has a row's pulse but arrived at another time is not that row's, as with another time of the camera's."""
+    path = copied / "one" / "xeyes" / "1" / "live.bin"
+    rows = np.fromfile(path, live_of(copied).rows.dtype)
+    rows["left_camera_ns"][rows["left_came"] == 1] = rawvideo.CAMERA_TIME_UNKNOWN
+    path.write_bytes(rows.tobytes())
+    about = json.loads((path.parent / "live.json").read_text())
+    about["closed"] = None
+    (path.parent / "live.json").write_text(json.dumps(about))
+    video = copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"
+    records = [replace(r, camera_ns=rawvideo.CAMERA_TIME_UNKNOWN) for r in rawvideo.read(video)]
+    records[2] = replace(records[2], arrived_ns=records[2].arrived_ns + 1)
+    video.unlink()
+    rawvideo.write(video, records)
+    said = json.loads(video.with_suffix(".json").read_text())
+    del said["crc32"], said["bytes"]
+    video.with_suffix(".json").write_text(json.dumps(said))
+    again(copied)
+    one = improved.open(copied / "storage" / "one" / "1")
+    came = int((rows["left_came"] == 1).sum())
+    assert one.about["images"]["left"] == {"came": came, "video": came - 1, "patches": 1, "nothing": 0, "video_of_no_row": 1}
+    assert one.rows["left_source"][records[2].pulse - 100] == Source.PATCHES
+
+
 def test_packed_video_is_read_alike(copied):
     again(copied)
     lab = copied / "lab"
     lab.mkdir()
-    subprocess.run([program("xeyes-copy"), "--mark", lab], check=True, capture_output=True)
-    subprocess.run([program("xeyes-copy"), "--from", copied / "storage" / "one" / "1", "--to", lab / "one" / "1"], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--mark", lab], check=True, capture_output=True)
+    subprocess.run([program("xgaze-copy"), "--from", copied / "storage" / "one" / "1", "--to", lab / "one" / "1"], check=True, capture_output=True)
     again(copied, storage=lab / "one" / "1")
     plain, packed = improved.open(copied / "storage" / "one" / "1"), improved.open(lab / "one" / "1")
     assert plain.rows.tobytes() == packed.rows.tobytes() and (packed.rows.left_source == Source.VIDEO).sum() == IMAGES - 1
@@ -378,7 +440,7 @@ def test_each_re_read_gets_its_own_number(copied):
         assert len(wrong) == 1 and whose in wrong[0], wrong
         path.write_bytes(was)
     # Two at once, each with its own.
-    here = [subprocess.Popen([program("xeyes-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    here = [subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             for _ in range(2)]
     said = [(one.communicate(timeout=60)[1], one.returncode) for one in here]
     assert all(code == 0 or "right now" in text for text, code in said) and len(improved.numbers(storage)) in (4, 5)
@@ -393,7 +455,7 @@ def test_killed_anywhere_it_leaves_no_result(copied):
     for part in np.tile(np.linspace(0.02, 0.99, 12), 5):
         if killed >= 12:
             break
-        one = subprocess.Popen([program("xeyes-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL)
+        one = subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL)
         time.sleep(took * part)
         one.send_signal(signal.SIGKILL)
         killed += one.wait() == -signal.SIGKILL
@@ -433,7 +495,7 @@ def test_folders_of_two_recordings_are_refused(copied):
 
 def test_a_recording_that_is_being_made_or_copied_is_left_alone(copied):
     storage = copied / "storage" / "one" / "1"
-    for how, said in ((fcntl.LOCK_SH, "being made"), (fcntl.LOCK_EX, "xeyes-copy")):
+    for how, said in ((fcntl.LOCK_SH, "being made"), (fcntl.LOCK_EX, "xgaze-copy")):
         fd = os.open(storage, os.O_RDONLY)
         try:
             fcntl.flock(fd, how)

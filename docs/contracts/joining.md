@@ -1,10 +1,10 @@
 # Joining fine and coarse gaze, and the fast saccade rule (version 1)
 
 How one eye's two signals become one gaze without a jump, and the rule that says quickly that a saccade has
-started. **These rules run in wl-xcon**, which holds the maps (the design, §4.5). wl-xeyes sends both signals
+started. **These rules run in wl-xcon**, which holds the maps (the design, §4.5). wl-xgaze sends both signals
 and joins nothing. wl-xcon owns this contract once it adopts it; until then this file governs.
 
-- The reference is `wl_xeyes/join.py`: `Joiner`, `Fast`, `Crossed`. It fixes the answers, not the method.
+- The reference is `wl_xgaze/join.py`: `Joiner`, `Fast`, `Crossed`. It fixes the answers, not the method.
 - Examples: `tests/golden/join-v1/`, each trace with the reference's answers.
 - **Everything here was set and tried on simulated eyes only.** What that gave is in
   `docs/measurements/simulation/`, the `joining` record. It claims no precision and no speed for a rig.

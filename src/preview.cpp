@@ -1,4 +1,4 @@
-#include "xeyes/preview.hpp"
+#include "xgaze/preview.hpp"
 
 #include <nlohmann/json.hpp>
 #include <zmq.hpp>
@@ -13,7 +13,7 @@
 
 #include "path.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 using Json = nlohmann::ordered_json;
@@ -232,4 +232,4 @@ void Preview::collect_no_more() noexcept {
 std::string Preview::address() const { return work_->bound; }
 std::uint64_t Preview::passed_over() const noexcept { return work_->passed; }
 
-}  // namespace xeyes
+}  // namespace xgaze

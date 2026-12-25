@@ -1,15 +1,16 @@
-// The steps, their order and their arithmetic are wl_xeyes/finder.py's, where each is explained. Nothing
+// The steps, their order and their arithmetic are wl_xgaze/finder.py's, where each is explained. Nothing
 // here asks for memory after `Work` is built, and every loop ends by a count known beforehand.
-#include "xeyes/finder.hpp"
+#include "xgaze/finder.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 constexpr double kPi = std::numbers::pi;
@@ -28,28 +29,30 @@ constexpr std::array kLidHidesDeg{0.0, 30.0, 45.0, 60.0, 75.0};
 constexpr double kFlattest = 0.45;
 constexpr int kRefits = 3;
 constexpr double kLidStripMm = 0.30, kLidStretchMm = 0.24, kLidFarMm = 7.0;
+constexpr double kP1OffPatchMm = 0.05;
+constexpr int kAtOnce = 16;  // rows of the strip, sorted at once
 constexpr double kLidStep = 0.35, kLidOnPupilMm = 0.10;
 constexpr std::array kIrisMm{0.12, 0.30, 0.15};
 constexpr double kLidClearMm = 0.20, kBesideSpotMm = 0.45;
 constexpr std::size_t kSpots = 8;
-constexpr int kTies = 50;  // pictures that two spots alike are refused for (wl_xeyes/finder.py)
-// A P1 without a full patch (wl_xeyes/finder.py has why).
+constexpr double kFollowMm = 0.25, kFollowNearer = 0.5;  // of two spots, the one that is where P1 was (wl_xgaze/finder.py)
+// A P1 without a full patch (wl_xgaze/finder.py has why).
 constexpr std::size_t kDimPixels = 3;
-constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5;
-constexpr double kP4SeenNoises = 6.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20, kP4BelowLidMm = 0.10;
+constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5, kDimAlike = 2.0;
+constexpr double kP4SeenNoises = 6.0, kP4TellsNoises = 8.0, kP4TellsMisfit = 3.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20, kP4BelowLidMm = 0.10;
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
-// P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xeyes/finder.py has why).
+// P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xgaze/finder.py has why).
 constexpr int kSquareSteps = 20;
 constexpr double kSquareStart = 0.4, kSquareSharpest = 0.1, kSquareSmallest = 0.05;
 constexpr double kSquareDamp = 1e-3, kSquareHarder = 10.0, kSquareEasier = 0.3;
 constexpr double kSquareSettledPx = 1e-3, kSquareSettledPart = 1e-3;
-// P1 and P4 as streaks, where the eye moved during the exposure (wl_xeyes/finder.py has why).
+// P1 and P4 as streaks, where the eye moved during the exposure (wl_xgaze/finder.py has why).
 constexpr double kSmearTried = 1.8;
 constexpr std::array kSmearAt{-0.906179845938664 / 2, -0.5384693101056831 / 2, 0.0, 0.5384693101056831 / 2, 0.906179845938664 / 2};
 constexpr std::array kSmearPart{0.2369268850561891 / 2, 0.4786286704993665 / 2, 0.5688888888888889 / 2, 0.4786286704993665 / 2, 0.2369268850561891 / 2};
-constexpr int kSmearSteps = 25;
-constexpr double kSmearP1Mm = 0.18, kSmearP4Mm = 0.36, kSmearP4OverP1 = 2.5, kSmearAside = 0.5, kSmearLeastMm = 0.02, kSmearSureMm = 0.05;
+constexpr int kSmearSteps = 25, kStreaks = 2;
+constexpr double kSmearP1Mm = 0.18, kSmearP4Mm = 0.36, kSmearP4OverP1 = 2.5, kSmearAside = 0.5, kSmearLeastMm = 0.02, kSmearSureMm = 0.05, kSmearFromMm = 1.0;
 constexpr std::array kSmearP4Ratio{2.1, 3.5};
 
 using Point = std::array<double, 2>;
@@ -257,7 +260,7 @@ struct SquareSide {
 };
 
 /// A square's side of length `2 half_side` blurred by a bell of SD `sigma`, averaged over each of `count` pixels from `first`, per
-/// unit of its side; and how it changes as its center, its blur and its half side grow (wl_xeyes/finder.py, `_square`).
+/// unit of its side; and how it changes as its center, its blur and its half side grow (wl_xgaze/finder.py, `_square`).
 void square(double center, double half_side, double sigma, int first, int count, SquareSide& out) {
   const double side = 2 * half_side;
   double up_before = 0, up_below_before = 0, up_bell_before = 0, down_before = 0, down_below_before = 0, down_bell_before = 0;
@@ -340,7 +343,8 @@ struct Finder::Work {
   std::vector<Point> points;
 
   std::vector<double> column, along;
-  std::vector<std::uint8_t> strip;
+  std::vector<std::uint8_t> strip;  // the columns that a lid is looked for in, one after another,
+  std::size_t strip_line = 0;       // each in this many bytes
 
   std::vector<std::uint8_t> full;
   std::vector<std::int32_t> patch;
@@ -348,6 +352,8 @@ struct Finder::Work {
   std::array<bool, kSpots> spot_long{};  // longer than round
   std::array<int, kSpots> spot_top{};    // a dim one's brightest pixel
   std::size_t spot_count = 0;
+  bool more_spots = false;  // than are kept, with full pixels
+  int streaks = 0;  // fitted as one in this picture
 
   Work(const Settings& settings, int width, int height, float um_per_px)
       : s(settings), wide(width), high(height), um(um_per_px) {
@@ -376,7 +382,8 @@ struct Finder::Work {
       dy[k] = std::sin(k * (2 * kPi / s.pupil_rays));
     }
     v.resize(longest), total.resize(longest), bright.resize(longest), column.resize(longest), along.resize(longest);
-    strip.resize(static_cast<std::size_t>(wide));
+    strip_line = (static_cast<std::size_t>(high) + kAtOnce - 1) / kAtOnce * kAtOnce;
+    strip.resize(static_cast<std::size_t>(std::min<double>(px(kLidStripMm) + 2, wide)) * strip_line);  // every second column
     const auto window = static_cast<std::size_t>(std::min<double>(2 * px(s.p1_reach_mm) + 1, wide)) + 2;
     const auto tall = static_cast<std::size_t>(std::min<double>(2 * px(s.p1_reach_mm) + 1, high)) + 2;
     full.resize(window * tall), patch.resize(window * tall);
@@ -723,23 +730,25 @@ struct Finder::Work {
     const int bottom = std::min(round_half_up(pupil.y + tall), high - 1);
     if (right - left < 4 || bottom - top < 4) return {kNotFound, kNotFound};
     const int size = bottom - top + 1, across = (right - left) / 2 + 1;
+    // The strip on its side: one line for each of its columns. The lines are then sorted against each other, only as far as the middle one,
+    // `kAtOnce` rows at a time, which a compiler makes fast: this is asked twice for every spot that may be P1.
+    const auto line = [&](int c) { return strip.data() + static_cast<std::size_t>(c) * strip_line; };
     for (int k = 0; k < size; ++k) {
       const std::uint8_t* row = image + static_cast<std::size_t>(top + k) * wide + left;
-      // Sorted as it is read; only the lower half and the middle are kept, which is all the middle needs.
-      const int keep = (across - 1) / 2 + 1;
-      int have = 0;
-      for (int c = 0; c < across; ++c) {
-        const std::uint8_t value = row[2 * c];
-        int to = have < keep ? have++ : keep;
-        if (to == keep) {
-          if (value >= strip[keep - 1]) continue;
-          --to;
-        }
-        for (; to > 0 && strip[to - 1] > value; --to) strip[to] = strip[to - 1];
-        strip[to] = value;
-      }
-      column[k] = strip[keep - 1];
+      for (int c = 0; c < across; ++c) line(c)[k] = row[2 * c];
     }
+    for (int done = 0; done <= (across - 1) / 2; ++done) {
+      for (int c = across - 1; c > done; --c) {
+        std::uint8_t *low_line = line(c - 1), *high_line = line(c);
+        for (int k = 0; k < size; k += kAtOnce) {
+          std::array<std::uint8_t, kAtOnce> a, b, low, up;
+          std::memcpy(a.data(), low_line + k, kAtOnce), std::memcpy(b.data(), high_line + k, kAtOnce);
+          for (std::size_t i = 0; i < kAtOnce; ++i) low[i] = a[i] < b[i] ? a[i] : b[i], up[i] = a[i] < b[i] ? b[i] : a[i];
+          std::memcpy(low_line + k, low.data(), kAtOnce), std::memcpy(high_line + k, up.data(), kAtOnce);
+        }
+      }
+    }
+    std::copy_n(line((across - 1) / 2), size, column.begin());
     const auto [middle, half] = pupil.column(x);
     int start = std::clamp(round_half_up(middle) - top, 0, size - 1);
     if (half > 0) {
@@ -826,7 +835,7 @@ struct Finder::Work {
   void dim_spots(Point middle, const Levels& levels) { find_spots(middle, levels.bright(), true); }
 
   void find_spots(Point middle, double from_dn, bool dim) {
-    spot_count = 0;
+    spot_count = 0, more_spots = false;
     const double reach = px(s.p1_reach_mm);
     const int x0 = static_cast<int>(std::max(std::ceil(middle[0] - reach), 0.0));
     const int x1 = static_cast<int>(std::min(std::floor(middle[0] + reach), wide - 1.0));
@@ -848,7 +857,7 @@ struct Finder::Work {
         const int first = static_cast<int>(static_cast<const std::uint8_t*>(hit) - full.data());
         if (take_patch(first, w, Point{static_cast<double>(x0 - 1), static_cast<double>(y0 - 1)}, middle, reach,
                        smallest, largest, dim) &&
-            spot_count == kSpots && !dim)
+            more_spots)
           return;
         hit = std::memchr(full.data() + first, 1, static_cast<std::size_t>(y + 1) * w - first);
       }
@@ -893,21 +902,30 @@ struct Finder::Work {
       spots[to] = at_px, spot_top[to] = top;
       return true;
     }
+    if (spot_count == kSpots) return more_spots = true;
     spot_long[spot_count] = std::max(one, other) > round;  // P1 only as a streak
     spots[spot_count++] = at_px;
     return true;
   }
 
-  /// Whether a spot without P1's full pixels is P1 all the same, and not P4 with P1 hidden (wl_xeyes/finder.py, `_dim_is_p1`).
-  bool dim_is_p1(const Spot& p1, const std::optional<Spot>& p4, Point middle, const Levels& levels) const {
-    if (p4 && kP4SeenNoises * levels.noise <= p4->height && p4->height < p1.height && p4->sigma >= px(kDimNarrowestMm)) return true;
-    if (!std::isfinite(last.p1[0]) || !std::isfinite(last.pupil[0])) return false;
-    const double x = middle[0] + last.p1[0] - last.pupil[0], y = middle[1] + last.p1[1] - last.pupil[1];
-    const double was = std::min(last.p1_height, s.full_dn - levels.inside);
-    return std::hypot(p1.x - x, p1.y - y) <= px(kDimNearMm) && p1.height >= kDimKeeps * was;
+  /// Whether a P4 is one to tell P1 by, and no chance bump in the noise.
+  bool tells(double height, double misfit, double sigma, double noise) const {
+    return height >= kP4TellsNoises * noise && misfit <= kP4TellsMisfit && sigma >= px(kDimNarrowestMm);  // not with a NaN
+  }
+  bool p4_tells(const std::optional<Spot>& p4, double noise) const { return p4 && tells(p4->height, p4->misfit, p4->sigma, noise); }
+
+  /// Whether a spot without P1's full pixels is P1 all the same, and not P4 with P1 hidden (wl_xgaze/finder.py, `_dim_is_p1`).
+  bool dim_is_p1(const Spot& p1, const std::optional<Spot>& p4, const std::optional<Point>& place, double was, double p4_was,
+                 const Levels& levels) const {
+    const bool told = p4_tells(p4, levels.noise);
+    // Neither holds beside a NaN. A lamp turned down dims P4 as well; one whose P1 is hidden is as bright as it was.
+    if (p1.height < kDimKeeps * was && !(told && p4->height * was <= kDimAlike * p1.height * p4_was)) return false;
+    if (told && p4->height < p1.height) return true;
+    return place && std::hypot(p1.x - (*place)[0], p1.y - (*place)[1]) <= px(kDimNearMm);
   }
 
-  std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm) {
+  /// `other`: the spots with full pixels, any of which may be P1: a P4 is looked for clear of each (wl_xgaze/finder.py).
+  std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm, std::span<const Point> other) {
     double x, y;
     if (pupil) {
       const double u = (p1.x - pupil->x) * um / 1000, w = (p1.y - pupil->y) * um / 1000;
@@ -940,6 +958,10 @@ struct Finder::Work {
       for (int col = static_cast<int>(fx0); col <= fx1; ++col) {
         if ((col - x) * (col - x) + (row - y) * (row - y) > reach * reach) continue;
         if ((col - p1.x) * (col - p1.x) + (row - p1.y) * (row - p1.y) <= clear * clear) continue;
+        if (std::any_of(other.begin(), other.end(), [&](const Point& at) {
+              return (col - at[0]) * (col - at[0]) + (row - at[1]) * (row - at[1]) <= clear * clear;
+            }))
+          continue;
         if (pupil) {
           const auto [a, b] = inner.unit(col - inner.x, row - inner.y);
           if (!(a * a + b * b < 1)) continue;
@@ -955,8 +977,7 @@ struct Finder::Work {
     if (best < 0) return {};
     const Point brightest{static_cast<double>(best_x), static_cast<double>(best_y)};
     const auto found = fit(brightest, half_px, levels.noise, false);
-    double length = p1.length();
-    if (std::hypot(p1.x - last.p1[0], p1.y - last.p1[1]) < length / 2) length = 0;  // where it was: long, but not from moving
+    const double length = p1.length();
     const bool sure = length >= px(kSmearSureMm);
     if (length > 0 && (sure || !found || found->misfit > kSmearTried)) {
       // P1 is a streak in this image, so P4 is one too, along the same line, and needs a wider patch.
@@ -968,6 +989,9 @@ struct Finder::Work {
       }
       if (sure) return {};  // not moving with P1: part of a streak, or not this eye's P4
     }
+    // A fit begun beside a far brighter spot runs up its side.
+    if (found && std::any_of(other.begin(), other.end(), [&](const Point& at) { return std::hypot(found->x - at[0], found->y - at[1]) <= clear; }))
+      return {};
     return found;
   }
 
@@ -1045,7 +1069,7 @@ struct Finder::Work {
   }
 
   /// How far from round what a round bell was fitted to is, px: one more linear step from where the fit settled, with two more ways for
-  /// the bell to change, wider across and narrower down, and leaning (wl_xeyes/finder.py, `_stretch`).
+  /// the bell to change, wider across and narrower down, and leaning (wl_xgaze/finder.py, `_stretch`).
   double stretch(const Spot& spot, const std::array<double, 4>& h, const Side& a, const Side& b, int half_px, int cx, int cy) const {
     std::array<std::array<double, 9>, 9> m{};
     std::array<double, 9> change{};
@@ -1070,7 +1094,8 @@ struct Finder::Work {
   /// P1 near `start`: as a round bell, and as a blurred square from where the bell settled; the better fit of the two.
   /// Its height is always the bell's, where there is one: the lamp's warning compares it from image to image, and the square's
   /// is about 5% lower on the same round P1.
-  std::optional<Spot> fit_p1(Point start, double noise) {
+  /// Where neither fits well, a streak, if P1 moved at least half as far as it is long since the picture before, where it was at `before`.
+  std::optional<Spot> fit_p1(Point start, double noise, Point before) {
     const int half_px = half(s.p1_patch_mm);
     const auto bell = fit(start, half_px, noise, true);
     auto best = bell;
@@ -1079,8 +1104,10 @@ struct Finder::Work {
       best = square;
       if (bell) best->height = bell->height;
     }
-    if (!best || best->misfit > kSmearTried) {
-      if (const auto streak = fit_smeared<true>(start, half_px, noise, {}); streak && (!best || streak->misfit < best->misfit)) {
+    if ((!best || best->misfit > kSmearTried) && std::hypot(start[0] - before[0], start[1] - before[1]) <= px(kSmearFromMm)) {
+      if (++streaks > kStreaks) return {};  // `find` then gives no P1
+      if (const auto streak = fit_smeared<true>(start, half_px, noise, {});
+          streak && std::hypot(streak->x - before[0], streak->y - before[1]) >= streak->length() / 2 && (!best || streak->misfit < best->misfit)) {
         best = streak;
         if (bell) best->height = bell->height;
       }
@@ -1088,7 +1115,7 @@ struct Finder::Work {
     return best;
   }
 
-  /// P1 or P4 as a streak: what it is at rest, spread evenly along a straight line (wl_xeyes/finder.py, `fit_smeared`). P1 is at
+  /// P1 or P4 as a streak: what it is at rest, spread evenly along a straight line (wl_xgaze/finder.py, `fit_smeared`). P1 is at
   /// rest a blurred square, and its line starts from how its full pixels lie; P4 a round bell, its line starting from `along`.
   template <bool IsP1>
   std::optional<Spot> fit_smeared(Point start, int half_px, double noise, Point along) {
@@ -1212,7 +1239,7 @@ struct Finder::Work {
   }
 
   /// P1 as a blurred square on a tilted background, full pixels left out, by damped least squares on one patch
-  /// (wl_xeyes/finder.py, `fit_square`). Nothing allocates: two sides and fixed arrays.
+  /// (wl_xgaze/finder.py, `fit_square`). Nothing allocates: two sides and fixed arrays.
   std::optional<Spot> fit_square(Point start, int half_px, double noise) {
     const int cx = round_half_up(start[0]), cy = round_half_up(start[1]), count = 2 * half_px + 1;
     if (!(half_px <= cx && cx < wide - half_px && half_px <= cy && cy < high - half_px)) return {};
@@ -1308,10 +1335,13 @@ struct Finder::Work {
 
   // ---------------------------------------------------------------------------- all of it
 
-  Found find(double noise_dn) {
+  Found find(bool held, double noise_dn) {
+    held = held && std::isfinite(last.p1[0] + last.pupil[0]);
+    const double was = held ? last.p1_height : last.p1_was;
+    const double p4_was = held && tells(last.p4_height, last.p4_misfit, last.p4_sigma_px, last.noise_dn) ? last.p4_height : last.p4_was;
     // Near where the pupil last was, if the picture before showed it and P1; then the darkest places of the whole picture.
     // The first that gives a pupil with a full patch within P1's reach is taken; else the first that gives a pupil; else the
-    // first place, as a pupil not traced (wl_xeyes/finder.py, XY-091).
+    // first place, as a pupil not traced (wl_xgaze/finder.py, XY-091).
     int looked = 0;
     Point rough{};
     Levels levels{};
@@ -1330,12 +1360,12 @@ struct Finder::Work {
     });
     if (looked == 0) {
       Found none;
-      none.p1_ties = last.p1_ties, none.p1_kept = last.p1_kept;
+      none.p1_was = was, none.p4_was = p4_was;
       return none;
     }
     if (noise_dn > 0) levels.noise = noise_dn;  // the pupil and its edge were found by this picture's own
     Found out;
-    out.noise_dn = levels.noise;
+    out.noise_dn = levels.noise, out.p1_was = was, out.p4_was = p4_was;
     std::optional<Ellipse> edge_of;
     Point middle = rough;
     if (fitted) {
@@ -1345,56 +1375,77 @@ struct Finder::Work {
       out.pupil = middle, out.axes_px = {2 * e.wide, 2 * e.narrow}, out.angle_rad = e.angle;
       out.rays_used = fitted->second, out.lid_upper_mm = upper, out.lid_lower_mm = lower;
     }
+    // Where P1 should be, if it was believed in the image before: as far from the pupil's center as it was then.
+    std::optional<Point> place;
+    if (held && edge_of) place = Point{middle[0] + last.p1[0] - last.pupil[0], middle[1] + last.p1[1] - last.pupil[1]};
+    const Point before{last.p1[0], last.p1[1]};  // NaN where the picture before has none: then nothing is a streak
     full_spots(middle);
+    if (more_spots) {  // P1 may be one of those not kept
+      out.p1_two = true;
+      return out;
+    }
     struct Pair {
       Spot p1;
       std::optional<Spot> p4;
+      bool unsure = false;  // it may be P1, and where P1 would then be is not known: if this one is chosen, there is none
     };
     std::array<Pair, kSpots> pairs;
     std::size_t count = 0;
-    bool any_p4 = false;
+    int with_p4 = 0;
+    streaks = 0;
     const auto has_p4 = [&](const Pair& pair) { return pair.p4 && pair.p4->height >= kP4SeenNoises * levels.noise; };
     for (std::size_t k = 0; k < spot_count; ++k) {
-      const auto p1 = fit_p1(spots[k], levels.noise);
-      if (!p1 || (spot_long[k] && p1->length() == 0)) continue;
-      if ((edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-      pairs[count] = {*p1, p4(*p1, edge_of, levels, out.lid_upper_mm)};
-      any_p4 |= has_p4(pairs[count++]);
+      const auto p1 = fit_p1(spots[k], levels.noise, before);
+      if (streaks > kStreaks) {  // so many that may be P1 on its way are not told apart, and each takes long
+        out.p1_two = true;
+        return out;
+      }
+      // A patch that is no one spot may be P1 and another in one: left out, it would leave a third spot as the only one.
+      const bool shapeless = !p1 || (spot_long[k] && p1->length() == 0);
+      const Spot spot = shapeless ? Spot{spots[k][0], spots[k][1], kNotFound, kNotFound, kNotFound} : *p1;
+      const bool unsure = shapeless || std::hypot(p1->x - spots[k][0], p1->y - spots[k][1]) > px(kP1OffPatchMm);
+      if (edge_of && on_a_lid(spot, *edge_of, levels)) continue;
+      pairs[count] = {spot, p4(spot, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), unsure};
+      with_p4 += has_p4(pairs[count++]);
     }
+    bool too_dim = false;
     const bool dim = spot_count == 0;  // and only then: a full patch that is not P1 may be the lid's, over P1
     if (dim) {
       dim_spots(middle, levels);
       for (std::size_t k = 0; k < spot_count; ++k) {
         const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
         if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-        const auto its_p4 = p4(*p1, edge_of, levels, out.lid_upper_mm);
-        if (!dim_is_p1(*p1, its_p4, middle, levels)) continue;
+        const auto its_p4 = p4(*p1, edge_of, levels, out.lid_upper_mm, {});
+        if (!dim_is_p1(*p1, its_p4, place, was, p4_was, levels)) {
+          too_dim = too_dim || (p4_tells(its_p4, levels.noise) && its_p4->height < p1->height);  // then only its brightness was against it
+          continue;
+        }
         pairs[count] = {*p1, its_p4};
-        any_p4 |= has_p4(pairs[count++]);
+        with_p4 += has_p4(pairs[count++]);
       }
     }
     const Pair* chosen = nullptr;
-    // Nearest to where P1 last was, from the pupil's center, however long ago that is; else, after `kTies` pictures without an
-    // answer, nearest the center (wl_xeyes/finder.py, `_choose`).
-    const bool know = std::isfinite(last.p1_kept[0]);
-    const double x = middle[0] + (know ? last.p1_kept[0] : 0), y = middle[1] + (know ? last.p1_kept[1] : 0);
-    double nearest = 0;
-    int likely = 0;
-    for (std::size_t k = 0; k < count; ++k) {
-      if (any_p4 && !has_p4(pairs[k])) continue;
-      ++likely;
-      const Spot& p1 = pairs[k].p1;
-      const double off = (p1.x - x) * (p1.x - x) + (p1.y - y) * (p1.y - y);
-      if (!chosen || off < nearest) chosen = &pairs[k], nearest = off;
+    // The one with a good P4; if none has, the one that is clearly where P1 was in the image before; else none, with no guess between them
+    // (wl_xgaze/finder.py, `_choose`).
+    const Pair* seen = with_p4 == 1 ? &*std::find_if(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), has_p4) : nullptr;
+    if (seen && p4_tells(seen->p4, levels.noise)) {
+      chosen = seen;
+    } else if (count == 1) {
+      chosen = pairs.data();
+    } else if (count > 1 && with_p4 < 2 && place) {
+      double nearest = std::numeric_limits<double>::infinity(), next = nearest;
+      for (std::size_t k = 0; k < count; ++k) {
+        const double off = std::hypot(pairs[k].p1.x - (*place)[0], pairs[k].p1.y - (*place)[1]);
+        if (off < nearest) next = nearest, nearest = off, chosen = &pairs[k];
+        else next = std::min(next, off);
+      }
+      if (!(nearest <= px(kFollowMm) && nearest <= kFollowNearer * next)) chosen = nullptr;
     }
-    out.p1_kept = last.p1_kept;
-    if (likely == 0) out.p1_ties = last.p1_ties;
-    if (likely > 1 && !know && last.p1_ties < kTies) out.p1_ties = last.p1_ties + 1, chosen = nullptr;
+    if (chosen && chosen->unsure) chosen = nullptr;
+    out.p1_two = !chosen && count > 1;
+    out.p1_too_dim = !chosen && too_dim;
     if (!chosen) return out;
     const Spot& p1 = chosen->p1;
-    // Still a guess if the last was; and where P1 was not in the picture before, the eye may have turned since.
-    out.p1_guessed = likely > 1 && (!know || last.p1_guessed || !std::isfinite(last.p1[0]));
-    if (edge_of) out.p1_kept = {p1.x - middle[0], p1.y - middle[1]};
     out.p1 = {p1.x, p1.y}, out.p1_height = p1.height, out.p1_sigma_px = p1.sigma, out.p1_misfit = p1.misfit;
     out.p1_smear_px = p1.length(), out.p1_dim = dim;
     if (const auto& found = chosen->p4) {
@@ -1412,11 +1463,11 @@ Finder::~Finder() = default;
 Finder::Finder(Finder&&) noexcept = default;
 Finder& Finder::operator=(Finder&&) noexcept = default;
 
-Found Finder::find(std::span<const std::uint8_t> image, double noise_dn) noexcept {
+Found Finder::find(std::span<const std::uint8_t> image, bool held, double noise_dn) noexcept {
   Work& work = *work_;
   if (image.size() != static_cast<std::size_t>(work.wide) * work.high) return work.last = Found{};
   work.image = image.data();
-  work.last = work.find(noise_dn);
+  work.last = work.find(held, noise_dn);
   work.image = nullptr;
   return work.last;
 }
@@ -1450,4 +1501,4 @@ std::optional<std::array<double, 6>> learn_p4_model(std::span<const Found> found
   return out;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

@@ -1,4 +1,4 @@
-# What wl-xeyes asks of wl-sync, and what it agreed
+# What wl-xgaze asks of wl-sync, and what it agreed
 
 Asked and answered 2026-12-12. wl-sync's answers come from its design and code; nothing has been
 measured. Rev B of its board needs no change for us. **Tell wl-sync at once if the polarity, the

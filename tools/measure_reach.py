@@ -16,8 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xeyes import reach
-from wl_xeyes.simeyes import Eye
+from wl_xgaze import reach
+from wl_xgaze.simeyes import Eye
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "measurements" / "simulation"
 STEP_DEG = 0.25

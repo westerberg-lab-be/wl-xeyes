@@ -10,7 +10,7 @@
 //
 // Steps 5 to 7 follow on one another at once. A power cut loses only what was not synced, so nothing of 7 rests on it. A copy that
 // is there from an earlier run counts for nothing until this run has read it: whoever was killed cannot say how far it got.
-#include "xeyes/copy.hpp"
+#include "xgaze/copy.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -37,10 +37,10 @@
 #include "held.hpp"
 #include "packed.hpp"
 #include "record_files.hpp"
-#include "xeyes/camera.hpp"
-#include "xeyes/version.hpp"
+#include "xgaze/camera.hpp"
+#include "xgaze/version.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 namespace fs = std::filesystem;
@@ -203,7 +203,7 @@ class Lab {
     const auto found = marked(to_);
     if (!found) {
       throw CopyError(to + ": no folder that is marked as the lab's storage, there or above it. Is the storage mounted? If this is it, "
-                      "`xeyes-copy --mark` says so, once");
+                      "`xgaze-copy --mark` says so, once");
     }
     std::tie(root_, id_) = *found;
     if (root_ == to_) throw CopyError(to + ": the lab's storage itself. Say the place in it that this recording is to have");
@@ -1134,4 +1134,4 @@ void mark_lab_storage(const std::string& folder) {
   if (const int error = write_json(fs::path(folder) / kMark, mark)) throw CopyError(folder + ": " + reason(error));
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

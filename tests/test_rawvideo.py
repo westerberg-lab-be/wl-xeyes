@@ -1,7 +1,7 @@
 """The raw video format: the document, the golden file, Python and C++ all say the same.
 
 The offsets come from the table in `docs/contracts/raw-video.md`, read here. The C++ side runs as
-`xeyes_raw_echo`, which gives back as records the images its cameras gave it: build it first (README)."""
+`xgaze_raw_echo`, which gives back as records the images its cameras gave it: build it first (README)."""
 
 from __future__ import annotations
 
@@ -20,9 +20,9 @@ import pytest
 
 import numpy as np
 
-from wl_xeyes import rawvideo
-from wl_xeyes.live import Barcode
-from wl_xeyes.rawvideo import CutShort, Eye, FormatError, PixelFormat, Record
+from wl_xgaze import rawvideo
+from wl_xgaze.live import Barcode
+from wl_xgaze.rawvideo import CutShort, Eye, FormatError, PixelFormat, Record
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "raw-video.md"
@@ -73,7 +73,7 @@ def table() -> list[tuple[int, str, str]]:
 
 
 def echo(how: str, path: Path, size=(64, 48), pixels: tuple[str, int] | None = None) -> subprocess.Popen:
-    program = Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / "xeyes_raw_echo"
+    program = Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / "xgaze_raw_echo"
     assert program.is_file(), f"{program.name} is not built: cmake -S . -B build -G Ninja && cmake --build build"
     return subprocess.Popen([program, how, *map(str, size), path, *map(str, pixels or ())], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -247,6 +247,21 @@ def test_an_empty_file_is_a_video_of_no_images(tmp_path):
     assert rawvideo.write(tmp_path / "video", []) == 0
     assert list(rawvideo.read(tmp_path / "video")) == []
     assert played_by_cpp(tmp_path / "video") == ([], "end of file")
+
+
+def test_a_camera_time_that_is_not_known_has_one_name_in_both_languages(tmp_path):
+    """`camera_ns` from 2^61 on, either way, is no time; the lowest there is is what is written. Both languages hand it on as it is."""
+    header = (ROOT / "include" / "xgaze" / "camera.hpp").read_text(encoding="utf-8")
+    assert "kNoCameraTimeFrom = std::int64_t{1} << 61;" in header and rawvideo.NO_CAMERA_TIME_FROM == 2**61
+    assert "kCameraTimeUnknown = std::numeric_limits<std::int64_t>::min();" in header and rawvideo.CAMERA_TIME_UNKNOWN == -(2**63)
+    row = next(line for line in CONTRACT.read_text(encoding="utf-8").splitlines() if "| `camera_ns` |" in line)
+    assert "−2^63" in row and "2^61" in row
+    times = [0, -1, 2**61 - 1, 1 - 2**61, 2**61, -(2**61), 2**63 - 1, rawvideo.CAMERA_TIME_UNKNOWN]
+    assert [rawvideo.knows_time(t) for t in times] == rawvideo.knows_time(np.array(times)).tolist() == [True] * 4 + [False] * 4
+    records = [record(frame=k, camera_ns=t) for k, t in enumerate(times)]
+    assert rawvideo.write(tmp_path / "video", records) == len(times)
+    assert list(rawvideo.read(tmp_path / "video")) == records
+    assert played_by_cpp(tmp_path / "video") == (records, "end of file")
 
 
 def test_unpack_takes_exactly_one_record():

@@ -4,7 +4,7 @@ written.
 **Alone, each runs on loopback: both ends on this machine, one clock, no cable. Its record says so and is never quoted for
 a rig.** Between two PCs, with both built (README):
 
-    the rig's PC:       build/xeyes-measure rig --at 0.0.0.0:9200
+    the rig's PC:       build/xgaze-measure rig --at 0.0.0.0:9200
     the tracker's PC:   python tools/measure_clock.py --machine linux-pair --cable HOST:9200      and so the others
 
 Never put an address in a record: they are public.
@@ -46,7 +46,7 @@ class Run:
     before: float | None = None  # the load when measuring began
 
     def measure(self, *args: object) -> tuple[np.ndarray, str]:
-        """`xeyes-measure`'s rows, one for each measurement, and what it said was lost."""
+        """`xgaze-measure`'s rows, one for each measurement, and what it said was lost."""
         if self.before is None:
             self.before = os.getloadavg()[0]
         done = subprocess.run([_program(), *map(str, args)], capture_output=True, text=True)
@@ -74,7 +74,7 @@ class Run:
 
 Two Linux PCs joined by one network cable, with nothing else on it, and this repository built on both.
 
-1. **On the rig's PC:** `build/xeyes-measure rig --at 0.0.0.0:9200`. Stop it with Ctrl-C when all is done.
+1. **On the rig's PC:** `build/xgaze-measure rig --at 0.0.0.0:9200`. Stop it with Ctrl-C when all is done.
 2. **On the tracker's PC:** `{needs}`,
    with the rig's PC's address on that cable for `HOST`.
 
@@ -98,7 +98,7 @@ def run(what: str, about: str, argv: list[str] | None = None, **numbers: int) ->
     """The tool's arguments, and the rig's end: at `--cable`, or else started here for as long as the tool runs."""
     parser = argparse.ArgumentParser(description=about, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--machine", required=True, help="the kind of machine, never its name: dev-mac, linux-pair")
-    parser.add_argument("--cable", metavar="HOST:PORT", help="where `xeyes-measure rig` runs on the other PC; left out, loopback")
+    parser.add_argument("--cable", metavar="HOST:PORT", help="where `xgaze-measure rig` runs on the other PC; left out, loopback")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     for name, default in numbers.items():
         parser.add_argument(f"--{name}", type=int, default=default, help="(default: %(default)s)")
@@ -136,13 +136,13 @@ def _read(*command: str) -> str:
         return ""
 
 
-def _program(name: str = "xeyes-measure") -> Path:
-    return Path(os.environ.get("XEYES_BUILD", ROOT / "build")) / name
+def _program(name: str = "xgaze-measure") -> Path:
+    return Path(os.environ.get("XGAZE_BUILD", ROOT / "build")) / name
 
 
 def _build() -> str:
     lines = (_program().parent / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
     cache = dict(line.split("=", 1) for line in lines if "=" in line)
-    if "ON" in (cache.get("XEYES_SANITIZE:BOOL"), cache.get("XEYES_SANITIZE_THREADS:BOOL")):
+    if "ON" in (cache.get("XGAZE_SANITIZE:BOOL"), cache.get("XGAZE_SANITIZE_THREADS:BOOL")):
         raise SystemExit("this build has the sanitizers on: its speed means nothing")
     return cache["CMAKE_BUILD_TYPE:STRING"]

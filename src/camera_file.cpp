@@ -9,9 +9,9 @@
 #include <limits>
 #include <utility>
 
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 /// As many of `size` bytes as the file still has; -1 if it cannot be read.
@@ -81,9 +81,10 @@ Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
     if (const std::string_view why = refuses(header); !why.empty()) return Ended{why};
     waiting_ = header;
     // Its turn: by the times the file says its images arrived, where it says them; else by its camera's times. A camera's clock that
-    // was set moves its times, and not when its images came.
+    // was set moves its times, and not when its images came. A step to or from a time the camera did not give says nothing of when.
     const bool by_arrival = last_arrived_ns_ != 0 && header->arrived_ns != 0;
-    if (by_arrival ? header->arrived_ns > last_arrived_ns_ : last_camera_ns_ && header->camera_ns > *last_camera_ns_) {
+    const bool by_camera = last_camera_ns_ && knows_time(*last_camera_ns_) && knows_time(header->camera_ns);
+    if (by_arrival ? header->arrived_ns > last_arrived_ns_ : by_camera && header->camera_ns > *last_camera_ns_) {
       // As unsigned, so that no two times can overflow it; past what `due_` can hold, it waits for good.
       const auto step = by_arrival ? static_cast<std::uint64_t>(header->arrived_ns) - static_cast<std::uint64_t>(last_arrived_ns_)
                                    : static_cast<std::uint64_t>(header->camera_ns) - static_cast<std::uint64_t>(*last_camera_ns_);
@@ -107,4 +108,4 @@ Next FileCamera::do_next(std::chrono::nanoseconds wait) noexcept {
   return image;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

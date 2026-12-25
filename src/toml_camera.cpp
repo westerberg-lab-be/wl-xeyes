@@ -7,9 +7,9 @@
 #include <type_traits>
 
 #include "toml_file.hpp"
-#include "xeyes/camera.hpp"
+#include "xgaze/camera.hpp"
 
-namespace xeyes {
+namespace xgaze {
 namespace {
 
 /// One file's values, each asked for once by name.
@@ -106,4 +106,4 @@ CameraFacts load_camera(const std::string& path) {
   return facts;
 }
 
-}  // namespace xeyes
+}  // namespace xgaze

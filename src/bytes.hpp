@@ -9,7 +9,7 @@
 #include <type_traits>
 
 /// Numbers to and from little-endian bytes, on any machine. The caller has checked that they fit.
-namespace xeyes {
+namespace xgaze {
 
 class ByteWriter {
  public:
@@ -68,4 +68,4 @@ class ByteReader {
   const std::byte* at_;
 };
 
-}  // namespace xeyes
+}  // namespace xgaze
