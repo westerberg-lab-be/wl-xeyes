@@ -113,8 +113,8 @@ holds the design and the reasoning.
 Four items (the design, §7). Code that touches one names it in its commit and stays in a small file
 of its own. A change to one after its review goes back to the PI.
 1. The automatic pause and restart.
-2. The lamp: the working level (0.88 of the human limit at most), the fixed cap, the meter reading
-   before any animal, and who may open the cover. **No program can raise the lamp past the cap, and
+2. The lamp: the working level (70 W/m² at most for the eye lamp; all lamps together under about 90),
+   the fixed cap, the meter reading before any animal, and who may open the cover. **No program can raise the lamp past the cap, and
    none turns it up by itself.**
 3. The blink wait: reward comes 50 ms later, and a trial can end as "blink" with neither reward nor
    error.
