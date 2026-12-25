@@ -1,11 +1,11 @@
-#include "restarter.hpp"
+#include "xcore/restarter.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 constexpr std::int64_t kHeldUpNs = 250'000'000;  // between two looks: then this program stood still, and perhaps the whole PC
@@ -131,4 +131,4 @@ Restarter::Is Restarter::is() const noexcept {
   }
 }
 
-}  // namespace xgaze
+}  // namespace xcore

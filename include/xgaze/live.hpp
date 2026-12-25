@@ -7,6 +7,8 @@
 #include <optional>
 #include <span>
 
+#include "xcore/barcode.hpp"
+
 /// The live sample: what the tracker sends wl-xcon for every image pulse.
 /// `docs/contracts/live-sample.md` is the format, byte by byte, and what is refused;
 /// `wl_xgaze/live.py` is the same in Python. Nothing here comes from OpenIris's message.
@@ -17,7 +19,7 @@ inline constexpr std::size_t kMaxSamples = 5;
 inline constexpr std::size_t kHeaderBytes = 48;
 inline constexpr std::size_t kSampleBytes = 136;
 inline constexpr std::size_t kMaxBytes = kHeaderBytes + kMaxSamples * kSampleBytes;  // 728
-inline constexpr std::uint32_t kErrorUnknown = 0xFFFFFFFF;
+using xcore::kErrorUnknown;
 inline constexpr std::uint16_t kGapMax = 0xFFFF;
 inline constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
@@ -33,7 +35,7 @@ enum class Mark : std::uint8_t {
 };
 enum class Tracker : std::uint8_t { wl_xgaze = 1, openiris = 2 };
 enum class SaidBy : std::uint8_t { measured = 1, inferred = 2 };
-enum class Barcode : std::uint8_t { low = 0, high = 1, unknown = 2 };
+using Barcode = xcore::Barcode;
 
 /// Bits of `Sample::flags`.
 inline constexpr std::uint8_t kInStep = 1;

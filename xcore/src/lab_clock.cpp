@@ -1,4 +1,4 @@
-#include "xgaze/lab_clock.hpp"
+#include "xcore/lab_clock.hpp"
 
 #include <chrono>
 
@@ -6,7 +6,7 @@
 #include <sys/timex.h>
 #endif
 
-namespace xgaze {
+namespace xcore {
 
 LabClock lab_time(const Clock& clock) {
   const auto ahead = [&clock] {
@@ -31,4 +31,4 @@ LabClockState lab_clock_state() noexcept {
   return out;
 }
 
-}  // namespace xgaze
+}  // namespace xcore

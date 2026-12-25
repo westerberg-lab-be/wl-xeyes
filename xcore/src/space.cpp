@@ -1,9 +1,9 @@
-#include "xgaze/space.hpp"
+#include "xcore/space.hpp"
 
 #include <algorithm>
 #include <filesystem>
 
-namespace xgaze {
+namespace xcore {
 namespace {
 constexpr double kHour = 3600;
 }
@@ -44,4 +44,4 @@ SpaceState Space::calls_for(Keep keep) const noexcept {
   return hours_left(keep) < limits.warn_hours ? SpaceState::low : SpaceState::enough;
 }
 
-}  // namespace xgaze
+}  // namespace xcore

@@ -85,7 +85,7 @@ It writes `{self.date[:4]}-MM-DD-{self.what}-cable.md` in a folder named for the
 
 def conditions(load_before: float, script: str) -> str:
     """The lines of every record that say on what it was measured, and with what."""
-    changed = _read("git", "status", "--porcelain", "--", "src", "include", "CMakeLists.txt")
+    changed = _read("git", "status", "--porcelain", "--", "src", "include", "xcore", "CMakeLists.txt")
     commit = _read("git", "rev-parse", "--short", "HEAD") + (" and the changes committed with this record" if changed else "")
     chip = _read("sysctl", "-n", "machdep.cpu.brand_string") or platform.processor() or platform.machine()
     return f"""- **Machine:** {chip}, {os.cpu_count()} cores, {platform.system()} {platform.machine()}, nothing done to keep it quiet. Load over the last

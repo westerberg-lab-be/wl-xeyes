@@ -1,4 +1,4 @@
-#include "xgaze/clock.hpp"
+#include "xcore/clock.hpp"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -12,10 +12,10 @@
 #include <thread>
 #include <utility>
 
-#include "bytes.hpp"
-#include "udp.hpp"
+#include "xcore/bytes.hpp"
+#include "xcore/udp.hpp"
 
-namespace xgaze {
+namespace xcore {
 namespace {
 
 constexpr std::array kMagic{std::byte{'X'}, std::byte{'E'}, std::byte{'T'}, std::byte{'M'}};
@@ -400,4 +400,4 @@ Onward::Given Onward::next(std::int64_t ours, std::int64_t wanted, std::int64_t 
   return {given_, given_ - wanted, false};
 }
 
-}  // namespace xgaze
+}  // namespace xcore
