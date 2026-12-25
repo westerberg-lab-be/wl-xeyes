@@ -789,6 +789,56 @@ TEST(Restarted, a_level_kept_from_before_that_is_gone_from_the_list_becomes_0_an
   }
 }
 
+/// Why the lamp is off is said until a person sets a level, through any number of restarts, and not after that.
+TEST(Restarted, why_the_lamp_is_off_is_said_until_a_person_sets_a_level) {
+  const std::string words = "80 W/m2, is not one of its levels";
+  Kept kept = Kept::made();
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 40}})["ok"]);
+  }
+  Json was = Json::parse(*kept.text());
+  was["lamp_w_m2"] = 80;
+  ASSERT_TRUE(kept.keep(was.dump()));
+  for (const std::uint32_t restarts : {1U, 2U, 3U}) {
+    kept.starting({restarts, "it was killed", "", 1});
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    EXPECT_EQ(lamp.asked, std::vector{0}) << restarts;
+    EXPECT_TRUE(says(program.state(), words)) << "restart " << restarts;
+    if (restarts < 3) continue;
+    EXPECT_FALSE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 80}})["ok"]);
+    EXPECT_TRUE(says(program.state(), words)) << "a level that was refused is none";
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 2}})["ok"]);
+    EXPECT_FALSE(says(program.state(), words)) << "a person has set a level";
+  }
+  kept.starting({4, "it was killed", "", 1});
+  WatchedLamp lamp(kept);
+  Program program(&kept, &lamp);
+  EXPECT_EQ(lamp.asked, std::vector{2});
+  EXPECT_FALSE(says(program.state(), words));
+}
+
+/// A lamp that takes no level at a restart: the console says that its level is not known.
+TEST(Restarted, a_lamp_that_refuses_its_level_is_said_to_be_at_no_known_level) {
+  struct Refusing final : Lamp {
+    std::string ask(LampLevel) override { return "its driver does not answer"; }
+  };
+  Kept kept = Kept::made();
+  {
+    WatchedLamp lamp(kept);
+    Program program(&kept, &lamp);
+    ASSERT_TRUE(program.ask("lamp", {{"who", "a tester"}, {"level_w_m2", 40}})["ok"]);
+  }
+  kept.starting({1, "it was killed", "", 1});
+  Refusing lamp;
+  Program program(&kept, &lamp);
+  const Json state = program.state();
+  EXPECT_TRUE(state["lamp_w_m2"].is_null()) << state;
+  EXPECT_TRUE(says(state, "its level is not known")) << state;
+}
+
 /// What a console offers first is said, and only said: neither `facts` nor a session asks the lamp for it.
 TEST(Sessions, facts_offers_2_first_and_asks_for_nothing) {
   Kept kept = Kept::made();

@@ -695,7 +695,7 @@ look at Setup first.</p><a class="btn small" href="setup.html" style="text-decor
 <div class="top"><h2>The lamp’s light</h2>{pill("ok", "In date")}</div>
 {kv("Last measured with the light meter", num("3 December"))}
 {kv("Read at the eye, at the level 40", num("39.2", "W/m²"))}
-{kv("Highest the lamp can give, read that day", num("87.1", "W/m²"))}
+{kv("Highest the lamp can give, read that day", num("69.3", "W/m²"))}
 {kv("Remind me after", spin("30", "days", "days between measurements"))}
 <p class="sub">Only a reading with the meter says how strong the light is. No picture and no number on these pages can replace it.</p>
 <div class="row"><button class="btn small" type="button">Enter a reading</button></div>

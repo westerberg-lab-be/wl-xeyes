@@ -135,6 +135,7 @@ struct Control::Work {
       }
     }
     all["lamp_w_m2"] = lamp.level() && !lamp_asked ? Json(*lamp.level()) : Json(nullptr);
+    all["lamp_said"] = lamp_said;
     all["lamp_dim_band"] = setup.lamp_dim_band;
     all["lamp_dim_said"] = dim_said;  // a restart holds a warning that was on (XY-072)
     all["owed_warn"] = owed_warn;
@@ -228,8 +229,11 @@ struct Control::Work {
   void take_up_lamp() {
     if (!lamp.absent().empty()) return;
     const Json level = before.is_object() ? before.value("lamp_w_m2", Json()) : Json();
-    const std::string said = lamp_after_restart(lamp, level.is_number_integer() ? std::optional(level.get<std::int64_t>()) : std::nullopt);
-    if (!said.empty()) not_taken_up.push_back(said);
+    lamp_said = lamp_after_restart(lamp, level.is_number_integer() ? std::optional(level.get<std::int64_t>()) : std::nullopt);
+    // As it was left by the restart before: said until a person sets a level, however many restarts come between.
+    const Json said = before.is_object() ? before.value("lamp_said", Json()) : Json();
+    if (lamp_said.empty() && said.is_string()) lamp_said = said.get<std::string>();
+    if (!lamp_said.empty()) not_taken_up.push_back(lamp_said);
   }
   /// The session that was open goes on, in a recording of its own, from the next image.
   void take_up_session() {
@@ -1118,6 +1122,7 @@ struct Control::Work {
     const std::string why = set_lamp(lamp, level, recording.has_value() || owed.has_value());
     lamp_asked = false;
     if (!why.empty()) throw No(why);
+    if (!lamp_said.empty()) std::erase(not_taken_up, std::exchange(lamp_said, {}));  // a person has set a level: what a restart left is over
     past.clear(), changed.reset(), wrong.clear(), dim_said = {}, p1_usual = {kNotFound, kNotFound};  // as bright as it is now is what is usual from here on
     snapshot();
     return {{"level_w_m2", *lamp.level()}};
@@ -1514,6 +1519,7 @@ struct Control::Work {
   Json before;                  // what the one before kept
   std::optional<Owed> owed;     // the session that was open, until it is recorded again
   std::vector<std::string> not_taken_up;
+  std::string lamp_said;  // why the lamp is not at the level it had, of `not_taken_up`: until a person sets one
   bool came_back = false, trouble_kept = false;
   bool lamp_asked = false;
 

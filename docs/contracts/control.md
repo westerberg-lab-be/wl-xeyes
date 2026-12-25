@@ -119,7 +119,8 @@ answered, and everything else goes on; an `open` is refused within a second.
 
 **There is no command, setting or file that asks for a level off the list**, and the list is part of the program: 0, 2, 3, 4, 6, 8, 10, 12, 15, 20,
 then steps of 5 to 70 W/m² at the eye (the PI, 2026-12-24). 70 is the most because all lamps share one allowance, and the behavior cameras' take
-part of it. **`first_w_m2`, 2, is what a console offers first at setup. It is only offered:** the program never asks the lamp for it by itself. A level is never rounded
+part of it. **`first_w_m2`, 2, is what a console offers first at setup. It is only offered:** the program never asks the lamp for it by itself,
+until Task 15 of [the eye box's plan](../superpowers/plans/2026-12-25-eye-box.md) (Call 40), where opening a head-fixed session uses it when no level is known. A level is never rounded
 to the nearest. It is set between sessions and stays; nothing sets it but this command, and a restart, **which asks again for the level the
 session had, or for 0 if that is not known or not on the list any more**, and then `warnings` says so. `state`'s `lamp_w_m2` is the last level taken, null before the first. The cap itself is in the lamp's sealed current limits, not here.
 

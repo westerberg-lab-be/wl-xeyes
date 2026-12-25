@@ -4,7 +4,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -82,6 +84,22 @@ TEST(Lamp, stays_as_it_is_while_a_session_is_recorded) {
   EXPECT_NE(set_lamp(lamp, 20, true), "");
   EXPECT_EQ(lamp.level(), 40);
   EXPECT_EQ(lamp.asked, 1);
+}
+
+struct RefusingLamp final : Lamp {
+  std::string ask(LampLevel) override { return "its driver does not answer"; }
+};
+
+/// Nobody knows then what it gives: that is said, whatever level it had.
+TEST(Lamp, one_that_refuses_after_a_restart_is_said_to_be_at_no_known_level) {
+  for (const std::optional<std::int64_t> was : {std::optional<std::int64_t>(40), std::optional<std::int64_t>(80), std::optional<std::int64_t>()}) {
+    RefusingLamp lamp;
+    const std::string said = lamp_after_restart(lamp, was);
+    EXPECT_NE(said.find("its driver does not answer"), std::string::npos) << said;
+    EXPECT_NE(said.find("its level is not known"), std::string::npos) << said;
+    EXPECT_EQ(said.find("the lamp is off"), std::string::npos) << "nobody knows that: " << said;
+    EXPECT_FALSE(lamp.level());
+  }
 }
 
 TEST(Lamp, one_that_is_not_there_takes_no_level) {

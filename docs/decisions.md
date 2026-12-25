@@ -51,7 +51,7 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 |---|---|
 | "850, and move the behavior cameras": the eye lamp is 850 nm, and the behavior cameras, lamps and filters go to 940 nm | 8 |
 | One lamp, below the screen: "let's build for one light and we can try maybe adding a second later". *Replaces a second lamp above the screen (8)* | 14 |
-| The working light level may go up to ".9 the human limit". It stays a welfare item, with a meter reading before any animal. *The arithmetic gives 0.88: the design, §3.2* | 14 |
+| The working light level may go up to ".9 the human limit". It stays a welfare item, with a meter reading before any animal. *The arithmetic gives 0.88: the design, §3.2.* *Replaced by 70 W/m² at most, 2026-12-24* | 14 |
 | The red glow: "Hide them where we can", with the lamp at one level all session | 9 |
 | The "lamp looks dim" warning gets a dead band, so that it stops going on and off while the reading hovers at the line: "Yes, small dead band". Its width is a console setting (XY-072). It changes the warning only, never the lamp | 2026-12-16 |
 | **The eye lamp's ceiling is 70 W/m², as a design:** "Yes, 70 at most". All lamps share one allowance, and the behavior cameras' add up to 16. *Replaces levels up to 88 (2026-12-19)* | 2026-12-24 |

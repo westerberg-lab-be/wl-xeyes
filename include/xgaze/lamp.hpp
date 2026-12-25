@@ -19,7 +19,8 @@ inline constexpr int kHighestLampLevel = 70;
 /// changes it while the program runs. What each really gives is for the light meter to say, before any animal.
 inline constexpr std::array kLampLevels{0, 2, 3, 4, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70};
 /// What a console offers first at setup: the least light above none. **It is only offered: nothing lights by itself, and nothing here asks the
-/// lamp for it.** A person does, or the lamp stays dark.
+/// lamp for it.** A person does, or the lamp stays dark. That holds until Task 15 of the eye box's plan (its Call 40), where opening a
+/// head-fixed session, a person's act, uses it when no level is known.
 inline constexpr int kFirstLampLevel = 2;
 static_assert(std::all_of(kLampLevels.begin(), kLampLevels.end(),
                           [](int level) { return level >= 0 && level <= kHighestLampLevel; }));
