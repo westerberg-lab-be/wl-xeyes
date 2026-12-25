@@ -196,8 +196,8 @@ head. The box cannot see a head: it knows what a person told your console. Nothi
 and [its plan](../superpowers/plans/2026-12-25-eye-box.md); the new commands will be in [the commands](../contracts/control.md) when they are built (the plan's Tasks 15 to 19).
 **7.1 to 7.3 are welfare item 2 and 7.4 is welfare item 1: the PI reviews your half and ours, as built, before any animal.**
 
-You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Everything here is agreed, but for two things marked proposed:** what to do while the two figures of the count check are not
-measured (7.4, point 6), and `head` in a session without eyes (7.2b).
+You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Everything here is agreed**, also the two points that came up in writing it
+down: what to do while the two figures of the count check are not measured (7.4, point 6), and `head` in a session without eyes (7.2b).
 
 **"60 s of silence" is always the silence of our own programs towards the box:** the tracker or `xgaze-run` hangs, or the link to the box is cut. It is never yours. When wl-xcon falls silent, nothing goes
 dark (the PI, 2026-12-25; 7.3, point 8).
@@ -287,8 +287,8 @@ a head that was last said to be free.
 - **What it does:** the eye lamp is dark whatever `head` is, and the behavior lamps come on, once the PI has released them. Our files record it as a person's choice, with who made it.
 - **When you send it:** only after a settled refusal. After `not_known`, or no answer, you ask `state` first. After `session_open` you send nothing.
 - **Never a third time by itself.** If this `open` is refused too, the session goes on without lamps, and the console says so.
-- **Proposed: `head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
-  for "fixed"; `state` shows it, and the behavior lamps come back. **The eye lamp stays dark with both.**
+- **`head` in such a session.** After 60 s of silence of our own programs towards the box, a person says how the head is here too, and may truly say "fixed". We take either word, with `confirmed` true
+  for "fixed"; `state`'s `head` gives the word the person said, with `without_eyes` beside it, so that your comparison (7.2a) holds, and the behavior lamps come back. **The eye lamp stays dark with both.**
 
 ### 7.3 In a session, and at its end: **agreed**
 
@@ -316,7 +316,7 @@ a head that was last said to be free.
 Both eye cameras start on one pulse. Now and then it can be in doubt which pulse an eye's picture belongs to. Its position is as good as before; its time may be off by one or more
 pulses. The PI decided on 2026-12-25: trials go on and are scored, and marked; the eye is started again between two trials; if that fails, the session pauses and a person decides.
 
-**Agreed**, but for one thing marked proposed in point 6.
+**Agreed.**
 
 1. **A mark for each eye in the live sample, `pulse_mark`**, which you score by and write in your record. It is the first byte of the eye block's reserved four, at offset 52; the other three stay reserved.
    It is not in [the format](../contracts/live-sample.md) yet: the plan's Task 18a writes it there. Agreed on 2026-12-25 by you and by wl-xsavefile, which reads no live samples itself; wl-sync has no reader of them.
@@ -354,7 +354,8 @@ pulses. The PI decided on 2026-12-25: trials go on and are scored, and marked; t
    - **You run it only while no trial runs, and start none before its answer.**
    - **`facts` will give two figures:** the longest that a check can take, after which it counts as failed, and the length of pause from which it is worth running. **Neither is measured.** The bench gives them, with
      the real cameras (the plan's Task 31, `tools/box_check_length.py`).
-   - **Proposed:** until then both are null in `facts`. You then run the check before a session only and in no pause, and wait for its answer without a limit of your own.
+   - **Until then both are null in `facts`.** You then run the check before a session only and in no pause, and wait for its answer as long as `state` keeps coming, without a limit of your own.
+     Your console shows how long it has waited, and **a person may stop waiting: you treat that like a failed check.** Nothing starts by itself; the person chooses again, or goes on without eye tracking.
 
 ### 7.5 A session with a free head: **agreed**
 
