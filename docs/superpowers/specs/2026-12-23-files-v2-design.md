@@ -862,7 +862,7 @@ The second look does not ask `copy_test.json` again. Whoever changed it meanwhil
 
 **The session's folder stays at the rig until `VIDEO_DONE`.** The check needs `live.bin`, and so does a table. If the folder is not there, no copy passes and nothing is deleted.
 
-**No real session is recorded between the plan's Tasks 13 and 26.** In that time `DONE` is written, but no program can finish the video. There is no camera yet either.
+**No real session is recorded between the plan's Tasks 13b and 26a.** In that time `DONE` is written, but no program can finish the video. There is no camera yet either.
 
 ## 18. The pupil's outline: `outline.bin`
 
@@ -1127,7 +1127,7 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | `full` | A `full` recording at `minimal`: every image sent, `video.json` says `full` |
 | `incomplete` | Incomplete images beside ones that never came |
 
-**What is settled when.** The measurements' files and events settle with the plan's Task 15. **Everything under `video/` is marked "not settled" on the contract page until Task 29.** Until then its bytes may change without a new version.
+**What is settled when.** The measurements' files and events settle with the plan's Task 15b. **Everything under `video/` is marked "not settled" on the contract page until Task 29.** Until then its bytes may change without a new version.
 
 **The order of building (PROPOSED):** the names and sections 4 to 7; then `DONE`, the setting, the outline and the box's records, which a first real session needs; then the 4th images and the memory; then the copies, their check and `VIDEO_DONE`. Until the last step, the 4th images are simply sent.
 
@@ -1185,7 +1185,7 @@ How 42.7 % comes about: originals would be 21 % and the regular checks 2 s in ea
 | Video can arrive before the measurements | Wait, never refuse | §17 |
 | The second look before deleting asked for opinions | Physical facts only | §17 |
 | No way to hold a recording at the rig | `hold.json` | §17 |
-| What is settled at Task 15 | Only the measurements | §24 |
+| What is settled at the end of phase A | Only the measurements | §24 |
 | No join from `pulses.bin` to the rows over a new run | `box_run` | §22 |
 | Fields without tables | Tables for `video.json`, `copy_test.json`, `xgaze-small-video`, the bits of `said`; which ends are included | §15 to §17, §22 |
 | One volume or two | One, and what that costs | §23 |
