@@ -124,7 +124,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   folder opened: a link, a folder without the right to read it, a mistyped `--session` and the lab's own half copy were all passed over, and the other
   recordings went by this version's rules. *We:* only "it is not there" lets it go on. Whatever else keeps it from looking stops the whole session before the first
   byte, and it looks again just before something rests on what it read. **Another version and a damaged file have different ways out** (the newer program; a
-  folder set aside), so each refusal says its own.
+  folder set aside), so each refusal says its own. **The first repair left the same hole one folder further down** (`video/`, and the lab's folders), and called a file
+  that could not be opened "damaged": advice to set aside a whole copy. Each open now has its reason looked at, and what could not be read is to be made readable, nothing else.
 
 ## On the drives
 - **P35. A storage that is not mounted is an empty folder with the right name.** A copy into it lands on the same PC, checks out, and the

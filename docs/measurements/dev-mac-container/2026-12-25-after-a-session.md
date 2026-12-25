@@ -35,7 +35,7 @@ The TARGET is all of it within 14 hours, on the tracker PC: 14.4 million 4th ima
 - **Judge by a row with at least 5 kB an image,** the least that the design reckons with. "Too few" marks the others: real skin and iris change from image to image in ways that the
   simulated ones do not (here the whole picture sways by 30 µm and the iris turns with the eye), so a high quality number leaves out nearly everything, and its size and hours are likely too good.
 - **Together** was timed as one and is multiplied up from 6 s of recording. "One after another" is a sum, from each step's speed alone.
-- Each choice was timed 2 times: the least and the most.
+- Each choice was timed 2 times: the least and the most. **The noise is larger than the difference between the two "together" columns**: at 8, 20 the run that packs more even came out quicker, so nothing here says what packing every 4th image costs.
 
 What is packed and sent in a day, of all images. 4th images in a kept stretch are copied out of the 4th file before it is replaced, and are originals from then on:
 

@@ -25,11 +25,14 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
 #include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -126,21 +129,35 @@ std::vector<std::string> names(int folder) {
   return out;
 }
 
-/// A small file of JSON; nothing if it is not there, and null if it makes no sense.
-std::optional<Json> json_in(int folder, const std::string& name) {
+/// Why something could not be opened or looked at, for a person.
+std::string not_opened(int error) { return error == ELOOP || error == EMLINK ? "it is a link, and those are not followed" : in_words(error); }
+
+/// A small file of JSON. **What could not be read is not damaged**: a right that is missing or a network that stumbles is put right, and it is whole.
+struct Small {
+  std::optional<Json> json;  ///< nothing if it is not there, or could not be read; null if it was read and makes no sense
+  std::string unread;        ///< why it could not be read
+};
+Small small_in(int folder, const std::string& name) {
   const Descriptor file(file_in(folder, name));
-  if (!file) return errno == ENOENT ? std::nullopt : std::optional<Json>(nullptr);
+  if (!file) return errno == ENOENT ? Small{} : Small{std::nullopt, not_opened(errno)};
   struct stat is;
-  if (fstat(file.get(), &is) != 0 || !S_ISREG(is.st_mode) || is.st_size > 16 << 20) return Json(nullptr);
+  if (fstat(file.get(), &is) != 0) return {std::nullopt, in_words(errno)};
+  if (!S_ISREG(is.st_mode)) return {std::nullopt, "it is no file"};
+  if (is.st_size > 16 << 20) return {Json(nullptr), ""};
   std::vector<std::byte> bytes(static_cast<std::size_t>(is.st_size));
   try {
     const std::size_t size = read_from(file.get(), bytes);
     const auto* const text = reinterpret_cast<const char*>(bytes.data());
     Json out = Json::parse(text, text + size, nullptr, false);
-    return out.is_object() ? out : Json(nullptr);
-  } catch (const PackError&) {
-    return Json(nullptr);
+    return {out.is_object() ? out : Json(nullptr), ""};
+  } catch (const PackError& e) {
+    return {std::nullopt, std::string("it ") + e.what()};
   }
+}
+/// The same where either is as bad; null too if it could not be read.
+std::optional<Json> json_in(int folder, const std::string& name) {
+  const Small said = small_in(folder, name);
+  return said.unread.empty() ? said.json : std::optional<Json>(nullptr);
 }
 
 std::string text_of(const Json& json, const char* name) {
@@ -324,6 +341,9 @@ class Copying {
 
   // Whether this program knows the version ------------------------------------------------------------------------------
 
+  static constexpr std::string_view kAside = "-damaged";
+  static constexpr const char* kMakeReadable =
+      "It has to be a file or folder of its own, not a link, that this program may read. Make it so and run this again. Nothing is lost while it waits";
   enum class Version { known, other, unsaid };
   static Version version_of(const Json& said, const std::string& format) {
     const auto version = said.is_object() ? said.find("version") : said.end();
@@ -333,17 +353,24 @@ class Copying {
   }
   /// Why a file of that name stops the session, and what a person can do; empty if it does not. One that is not there says nothing: that
   /// recording was not begun. `set_aside`: what to do about one that is damaged.
-  static std::string not_known(const std::optional<Json>& said, const std::string& called, const std::string& format, const std::string& set_aside) {
+  static std::string not_known(const Small& file, const std::string& called, const std::string& format, const std::string& set_aside) {
+    if (!file.unread.empty()) return called + " could not be read: " + file.unread + ". " + kMakeReadable;
+    const std::optional<Json>& said = file.json;
     if (!said || version_of(*said, format) == Version::known) return "";
     if (version_of(*said, format) == Version::other) {
       return called + " is " + text_of(*said, "format") + " version " + said->at("version").dump() + ", and this program knows " + format +
              " version 1 only. Copy this session with the newer xgaze-copy, which knows that version. Nothing is lost while it waits";
     }
-    return called + " is damaged: it cannot be read, or does not say of which version it is. " + set_aside;
+    return called + " is damaged: it makes no sense, or does not say of which version it is. " + set_aside;
+  }
+  /// The same for a video's description. A damaged one stops nothing: it keeps its own file here, and nobody goes by it on the lab's storage.
+  static std::string description_not_known(const Small& file, const std::string& called) {
+    if (file.unread.empty() && file.json && version_of(*file.json, "xeyes-video") != Version::other) return "";
+    return not_known(file, called, "xeyes-video", "");
   }
   static std::string if_storage(const fs::path& folder) {
     return "Nothing is lost while " + folder.string() + " stays. To let the session's other recordings go, give that folder a name that is no number, as " +
-           folder.filename().string() + "-damaged, and keep it. DONE is then not written";
+           folder.filename().string() + std::string(kAside) + ", and keep it. DONE is then not written";
   }
   static std::string if_live(const fs::path& folder) {
     return "Nothing is lost while " + folder.string() + " stays as it is. Without --session the video can be sent all the same. DONE is then not written";
@@ -356,48 +383,88 @@ class Copying {
   }
 
   /// **Another version of the files has rules of its own for what may be removed and when `DONE` is written.** So one file of the session that
-  /// says another, or does not say which, stops it all, before anything is written, there or here. So does what cannot be looked at.
+  /// says another, or does not say which, stops it all, before anything is written, there or here. So does what cannot be looked at: **only what
+  /// is not there may be passed over** (pitfall P59).
   void known_version() const {
     const auto refuse = [](const std::string& why) {
       if (!why.empty()) throw CopyError(why);
     };
-    const auto numbered = [&](const fs::path& in, const std::string& file, const std::string& format, std::string (*set_aside)(const fs::path&)) {
+    // -1 if it is not there.
+    const auto opened = [](int in, const std::string& name, const std::string& called) {
+      const int folder = folder_in(in, name);
+      if (folder >= 0 || errno == ENOENT) return folder;
+      const int error = errno;
+      const auto is = look(in, name);  // of a link the system says only that it is no folder
+      throw CopyError(called + " cannot be looked at, so nothing says of which version it is: " + not_opened(is && S_ISLNK(is->st_mode) ? ELOOP : error) + ". " +
+                      kMakeReadable);
+    };
+    const auto descriptions = [&](int video, const std::string& called) {
+      for (const std::string& name : names(video)) {
+        if (ends(name, ".json")) refuse(description_not_known(small_in(video, name), called + name));
+      }
+    };
+    std::map<std::string, Json> stored, live;  // by the recordings' numbers
+    const auto numbered = [&](const fs::path& in, const std::string& file, const std::string& format, std::string (*set_aside)(const fs::path&),
+                              std::map<std::string, Json>& read) {
       const Descriptor folder(::open(in.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
       if (!folder) throw CopyError(in.string() + " cannot be opened, so nothing says of which version its recordings are: " + in_words(errno));
       bool any = false;
       for (const std::string& name : names(folder.get())) {
         if (!number(name)) continue;
         any = true;
-        const Descriptor one(folder_in(folder.get(), name));
-        if (!one && errno == ENOENT) continue;  // it went while it was looked at
-        if (!one) {
-          throw CopyError((in / name).string() + " cannot be looked at, so nothing says of which version it is: " + in_words(errno) +
-                          ". It has to be a folder, not a link, that this program may read");
-        }
-        refuse(not_known(json_in(one.get(), file), name + "/" + file, format, set_aside(in / name)));
+        const Descriptor one(opened(folder.get(), name, (in / name).string()));
+        if (!one) continue;  // it went while it was looked at
+        const Small said = small_in(one.get(), file);
+        refuse(not_known(said, name + "/" + file, format, set_aside(in / name)));
+        if (said.json) read[name] = *said.json;
       }
       return any;
     };
     const std::string own = from_.filename().string();
     const bool alone = recordings_.front()->name.empty();  // one recording's own folder: the others of its session lie beside it
-    if (alone) refuse(not_known(json_in(folder_.get(), "storage.json"), own + "/storage.json", "xeyes-storage", if_storage(from_)));
-    if (!alone || number(own)) numbered(alone ? from_.parent_path() : from_, "storage.json", "xeyes-storage", if_storage);
+    if (alone) {
+      const Small said = small_in(folder_.get(), "storage.json");
+      refuse(not_known(said, own + "/storage.json", "xeyes-storage", if_storage(from_)));
+      if (said.json) stored[own] = *said.json;
+    }
+    if (!alone || number(own)) numbered(alone ? from_.parent_path() : from_, "storage.json", "xeyes-storage", if_storage, stored);
     for (const auto& r : recordings_) {
-      const Descriptor video(folder_in(r->here.get(), "video"));
-      for (const std::string& name : video ? names(video.get()) : std::vector<std::string>()) {
-        if (!ends(name, ".json")) continue;
-        const auto about = json_in(video.get(), name);  // a damaged one keeps only its own file here
-        if (about && version_of(*about, "xeyes-video") == Version::other) refuse(not_known(about, r->called("video/" + name), "xeyes-video", ""));
-      }
+      if (const Descriptor video(opened(r->here.get(), "video", r->called("video"))); video) descriptions(video.get(), r->called("video/"));
+      std::vector<std::string> path = lab_.under();
+      if (!r->name.empty()) path.push_back(r->name);
       Descriptor at(fcntl(lab_.folder(), F_DUPFD_CLOEXEC, 0));
-      for (const std::string& part : lab_.under()) at.reset(at ? folder_in(at.get(), part) : -1);
-      if (at && !r->name.empty()) at.reset(folder_in(at.get(), r->name));
-      if (at) refuse(not_known(json_in(at.get(), "storage.json"), "on the lab's storage, " + r->called("storage.json"), "xeyes-storage", if_there(*r)));
+      fs::path called = lab_.root();
+      for (const std::string& part : path) {
+        if (at) at.reset(opened(at.get(), part, "on the lab's storage, " + (called /= part).string()));
+      }
+      if (!at) continue;
+      refuse(not_known(small_in(at.get(), "storage.json"), "on the lab's storage, " + r->called("storage.json"), "xeyes-storage", if_there(*r)));
+      const Descriptor video(opened(at.get(), "video", "on the lab's storage, " + (called / "video").string()));
+      if (video) descriptions(video.get(), "on the lab's storage, " + r->called("video/"));
     }
     if (options_.session.empty()) {
       say("NOTE: without --session nobody looked at the session's own files, live.json, nor is DONE written");
-    } else if (!numbered(options_.session, "live.json", "xeyes-files", if_live)) {
+      return;
+    }
+    if (!numbered(options_.session, "live.json", "xeyes-files", if_live, live)) {
       throw CopyError(options_.session + ": no recording in it, so it is not the session's folder. Say the one that holds 1, 2, ...");
+    }
+    same_session(stored, live);
+  }
+  /// **What is plainly another session's folder is refused before anything goes**: its live.json would vouch for a version it knows nothing of.
+  /// A recording without its live.json is none of that: its program ended before the recording began.
+  void same_session(const std::map<std::string, Json>& stored, const std::map<std::string, Json>& live) const {
+    const auto refuse = [&](const std::string& why) { throw CopyError(options_.session + " is another session's folder: " + why + ". Say the one this recording was made in"); };
+    std::set<std::string> recordings, sessions;
+    for (const auto& [name, said] : live) recordings.insert(text_of(said, "recording")), sessions.insert(text_of(said, "session"));
+    for (const auto& [name, said] : stored) {
+      const std::string id = text_of(said, "recording"), session = text_of(said, "session");
+      if (id.empty() || recordings.contains(id)) continue;
+      if (const auto its = live.find(name); its != live.end()) {
+        refuse("its recording " + name + " is " + text_of(its->second, "recording") + ", and the one here is " + id);
+      }
+      if (!number(name) && !live.empty()) refuse("it holds no recording " + id);
+      if (!session.empty() && !live.empty() && !sessions.contains(session)) refuse("it is not of session " + session);
     }
   }
   /// The same of what was read again, just before something rests on it.
@@ -521,9 +588,14 @@ class Copying {
 
   void copy(Recording& r) {
     log_to_ = &r;
-    const auto said = json_in(r.here.get(), "storage.json");
-    if (!said) return say((r.name.empty() ? "here" : r.name) + ": no recording was begun in it");
-    still_known(not_known(said, r.called("storage.json"), "xeyes-storage", if_storage(r.name.empty() ? from_ : from_ / r.name)));
+    const Small read = small_in(r.here.get(), "storage.json");
+    still_known(not_known(read, r.called("storage.json"), "xeyes-storage", if_storage(r.name.empty() ? from_ : from_ / r.name)));
+    const std::optional<Json>& said = read.json;
+    if (!said) {
+      const std::uint64_t some = recorded_in(r.here.get());
+      if (some == 0) return say((r.name.empty() ? "here" : r.name) + ": no recording was begun in it");
+      return stays(r, "storage.json", "it is gone, so nothing says what this recording is. Its " + std::to_string(some) + " files of video and patches are still here");
+    }
     r.id = text_of(*said, "recording");
     if (r.id.empty()) return stays(r, "storage.json", "it does not say what this recording is");
     const bool closed = said->contains("closed") && said->at("closed").is_object();
@@ -562,10 +634,27 @@ class Copying {
     }
   }
 
+  /// How many files there hold something that was recorded.
+  static std::uint64_t recorded_in(int folder) {
+    std::uint64_t count = 0;
+    const auto holds = [&](int in, const std::string& name) {
+      const auto is = look(in, name);
+      count += is && (!S_ISREG(is->st_mode) || is->st_size > 0);
+    };
+    holds(folder, "patches.bin");
+    const Descriptor video(folder_in(folder, "video"));
+    if (!video) return count + (errno != ENOENT);
+    for (const std::string& name : names(video.get())) {
+      if (ends(name, ".ximg")) holds(video.get(), name);
+    }
+    return count;
+  }
+
   /// Whether the place on the lab's storage is this recording's; if it is nobody's yet, it becomes so.
   bool its_place(Recording& r, const Json& said) {
-    const auto there = json_in(r.there.get(), "storage.json");
-    still_known(not_known(there, "on the lab's storage, " + r.called("storage.json"), "xeyes-storage", if_there(r)));
+    const Small read = small_in(r.there.get(), "storage.json");
+    const std::optional<Json>& there = read.json;
+    still_known(not_known(read, "on the lab's storage, " + r.called("storage.json"), "xeyes-storage", if_there(r)));
     if (there) {
       if (text_of(*there, "recording") != r.id || !there->contains("copied") || !there->at("copied").is_object()) {
         stays(r, "storage.json", "another recording has this place on the lab's storage");
@@ -608,12 +697,13 @@ class Copying {
       }
       if (!ends(name, ".ximg")) continue;
       File file{.name = name, .video = true, .said = std::nullopt, .about = {}};
-      if (const auto about = json_in(r.here_video.get(), file.description())) {
-        if (version_of(*about, "xeyes-video") == Version::other) still_known(not_known(about, r.called("video/" + file.description()), "xeyes-video", ""));
+      const Small read = small_in(r.here_video.get(), file.description());
+      still_known(description_not_known(read, r.called("video/" + file.description())));
+      if (const auto& about = read.json) {
         file.about = *about;
         file.said = sum_of(*about);
         if (!file.said || text_of(*about, "recording") != r.id || text_of(*about, "file") != name) {
-          stays(r, "video/" + name, "its description cannot be read, or is another file's");
+          stays(r, "video/" + name, "its description is damaged, or is another file's");
           continue;
         }
       } else {
@@ -654,6 +744,21 @@ class Copying {
   void not_done(const std::string& why) {
     counts_.not_done = why;
     say("DONE is not written: " + why);
+  }
+
+  /// A recording's folder that a person gave the name `if_storage` says, here or beside the one recording that was given; empty if there is none.
+  std::string set_aside() const {
+    const auto in = [](const fs::path& path) -> std::string {
+      const Descriptor folder(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      if (!folder) throw Over{path.string() + " cannot be opened: " + in_words(errno)};
+      for (const std::string& name : names(folder.get())) {
+        if (ends(name, kAside) && number(name.substr(0, name.size() - kAside.size()))) return (path / name).string();
+      }
+      return "";
+    };
+    const bool alone = recordings_.front()->name.empty();
+    if (!alone) return in(from_);
+    return number(from_.filename().string()) ? in(from_.parent_path()) : "";
   }
 
   /// A file's bytes as they lie, and their BLAKE3, read now.
@@ -769,6 +874,7 @@ class Copying {
       }
     }
     if (counts_.kept > 0) return not_done("not every file is on the lab's storage, checked: see KEPT above");
+    if (const std::string aside = set_aside(); !aside.empty()) return not_done(aside + " was set aside, and what is in it is not on the lab's storage");
     std::set<std::uint32_t> numbers;
     for (const std::string& name : names(session.get())) {
       if (number(name) && name.size() <= 9) numbers.insert(static_cast<std::uint32_t>(std::stoul(name)));
@@ -787,13 +893,14 @@ class Copying {
       }
       const Descriptor folder(folder_in(session.get(), name));
       if (!folder) return not_done(name + ": no folder of its own: " + in_words(errno));
-      const auto live = json_in(folder.get(), "live.json");
+      const Small read = small_in(folder.get(), "live.json");
+      still_known(not_known(read, name + "/live.json", "xeyes-files", if_live(fs::path(options_.session) / name)));
+      const std::optional<Json>& live = read.json;
       if (!live) {
         one["state"] = "empty", one["why"] = "its folder holds no live.json: its program ended before the recording began";
         recordings.push_back(std::move(one));
         continue;
       }
-      still_known(not_known(live, name + "/live.json", "xeyes-files", if_live(fs::path(options_.session) / name)));
       const std::string id = text_of(*live, "recording");
       const auto r = std::find_if(recordings_.begin(), recordings_.end(), [&](const auto& c) { return !id.empty() && c->id == id && c->there; });
       if (r == recordings_.end()) return not_done("recording " + name + " (" + id + ") is not among those copied here, from " + options_.from);
@@ -964,6 +1071,7 @@ class Copying {
       if (!file.said) about["sum_taken"] = "when it was copied";
       about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xeyes-packed-video"}, {"version", packed_version(original.get())},
                          {"checked_lab_ns", lab_now()}, {"program", program()}};
+      still_known(description_not_known(small_in(there, file.description()), "on the lab's storage, " + r.called("video/" + file.description())));
       put(there, file.description(), about);
     } else {
       r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"blake3", blake3},
