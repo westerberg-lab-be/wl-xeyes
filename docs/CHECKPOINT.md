@@ -1,20 +1,22 @@
 # CHECKPOINT — wl-xgaze
 
-Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-25, branch `eye-box-contract`, with `eye-box-build` and `main` (168e116) merged in.
+Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-25, branch `eye-box-proto`, off `eye-box-build` at f3cba6b.
 
 ## Now: the eye box, on `eye-box-build`
 
 **Built by [its plan](superpowers/plans/2026-12-25-eye-box.md)**, which names the two designs. `main` is merged in (383f8bf), so the shared code is in `xcore/`. Nothing of
 it is on `main`, and nothing is ordered.
-- **Task 1 is built and reviewed:** `firmware/`, a Rust workspace at 1.100.0 with one crate, `eyebox-proto`, still empty; the markers `kicad` and `ngspice`; the design of 2026-12-12 amended; the asks written.
+- **Task 1 is built and reviewed:** `firmware/`, a Rust workspace at 1.100.0 with one crate, `eyebox-proto`; the markers `kicad` and `ngspice`; the design of 2026-12-12 amended; the asks written.
 - **Task 11 is built and reviewed (welfare item 2); the PI approved the levels as built on 2026-12-25.** The eye lamp's levels are 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m²
   (`include/xgaze/lamp.hpp`). A console offers 2 first, and nothing asks for it by itself before Task 15. After a restart a level that is gone or not known becomes 0; why, and that a lamp
   refused, is said until a person sets a level. No real lamp is driven.
 - **Task 2 is built and was reviewed six times, the last time with nothing that holds the merge; what that look asked for is in. The PI approved the lamps' behavior as built that day; his last answer, that the behavior lamps come back after our own silence too, is built since and was in the sixth look (branch `eye-box-contract`):** [the control contract](contracts/eye-box.md), its reference `wl_xgaze/eyebox.py` and `tests/golden/box-v1/`. The PI decided on
-  2026-12-25 what a restart of the box does: "Back on by itself, with memory", but "only after a restart" of its own program, not at the third in 10 minutes, and that the behavior lamps come back alone after every restart in an open session, "at any time", and after our own programs' silence (part 6; Call 21). `traces.json` and `restarts.json` are what the firmware, `eyebox-sim` and the tracker are held to. He is being asked about the cable alone and about sessions that nobody closed. For his next review: the choices marked [dark]. New with wl-xcon: `order` (Call 42; the ask's 7.8).
+  2026-12-25 what a restart of the box does: "Back on by itself, with memory", but "only after a restart" of its own program, not at the third in 10 minutes, and that the behavior lamps come back alone after every restart in an open session, "at any time", and after our own programs' silence (part 6; Call 21). `traces.json` and `restarts.json` are what the firmware, `eyebox-sim` and the tracker are held to. He has answered on the cable alone (the same rule) and on sessions that nobody closed (no limit). For his next review: the choices marked [dark]. New with wl-xcon: `order` (Call 42; the ask's 7.8).
 - **Task 18a is built and reviewed, its review's fixes made:** `pulse_mark`, whether each eye's pulse is certain, is in the live sample (`docs/contracts/live-sample.md`), in both languages, with three golden files. The
   format is still version 1, and what the tracker sends has not changed by a byte: it writes 0, not stated, until Task 18.
-- **Next: Task 3.** Then 4 and 8; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
+- **Task 3 is built, not reviewed (branch `eye-box-proto`):** `eyebox-proto`, the wire format in Rust, `no_std`, held to `tests/golden/box-v1/` from Rust and from Python (`examples/echo.rs`). It decides nothing; what
+  it gives the later tasks is in the plan's Task 3, as built. The reference names one fault otherwise than the contract (XY-153).
+- **Next: Tasks 4 and 8**; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
 - **The neighbors** (`docs/asks/`): wl-xcon agreed to all of its part 7 in writing on 2026-12-25 (4181c49). New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader; wl-xcon can build against it. What we owe
   it is in Tasks 15 and 16. wl-sync, wl-xspectator and wl-xpreproc have not been sent their parts of that day; nor have wl-xpreproc's items 13 to 15 and wl-stack's.
@@ -36,8 +38,8 @@ it is on `main`, and nothing is ordered.
 - **Clean room:** read `CLEANROOM.md` before any web search. Builders' limits differ: read the plan's Global Constraints. Whoever built Task 5 of the first plan has read wl-xcon's `eye.py` and changes nothing of its
   Tasks 2, 3 and 12.
 - **pytest needs the C++ built first**, in `build/` or where `XGAZE_BUILD` says. **In a worktree, put it first on `PYTHONPATH`**: the venv's `wl_xgaze` is the main checkout's.
-- **`cargo test --manifest-path firmware/Cargo.toml`** needs `rustup`'s `cargo` on the `PATH`. A push runs it only when it changed the firmware; the full check always does.
-- **What a missing tool skips, a variable makes fail:** `WLXE_REQUIRE_TOOLS=1` (KiCad, ngspice; set it before a commit), `WLXE_REQUIRE_BROWSER=1` (the mock-ups), `WLXE_REQUIRE_XCON=1` (the sessions, which need a checkout
+- **`cargo test --manifest-path firmware/Cargo.toml`** needs `rustup`'s `cargo` on the `PATH`. A push runs it, and the pytest tests marked `cargo`, only when it changed the firmware; the full check always does.
+- **What a missing tool skips, a variable makes fail:** `WLXE_REQUIRE_TOOLS=1` (KiCad, ngspice, cargo; set it before a commit), `WLXE_REQUIRE_BROWSER=1` (the mock-ups), `WLXE_REQUIRE_XCON=1` (the sessions, which need a checkout
   of wl-xcon inside or beside this repository, or at `WLXE_XCON`).
 - **`pytest -q` leaves out tests marked `long`**; the full check adds them (`-m "long or not long"`).
 - **Tests that fail at times on a very busy machine and pass alone:** `test_every_command_has_a_golden_pair`, `test_the_room_on_the_drive_is_told`, `test_the_pictures_show_what_was_found` (all `test_control.py`; in the last the first
