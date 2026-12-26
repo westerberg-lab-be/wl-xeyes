@@ -210,6 +210,7 @@ publishes:
     what: >-
       How wl-xcon joins an eye's fine gaze (P1 - P4) and its coarse gaze (pupil
       - P1) without a jump, and the fast rules that say a saccade has started.
-      Version 1, with golden traces in tests/golden/join-v1/ and a reference in
-      wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns it once it
-      adopts it (docs/asks/wl-xcon.md); provisional until then.
+      While fine still swings after a saccade, which wl-xcon tells, coarse is
+      given. Version 1, with golden traces in tests/golden/join-v1/ and a
+      reference in wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns
+      it once it adopts it (docs/asks/wl-xcon.md); provisional until then.

@@ -62,22 +62,32 @@ class Joiner(_Timed):
     - **Given the pupil's size too**, it learns how fine − coarse goes with it while both are good, for this eye, and while coarse is in
       use moves it by that for every mm that the pupil has changed since fine went (weakness A6). `slope`, degrees a mm, is what is in
       use; None until enough was seen. Without sizes, and until then, every answer is as it would be without them.
+    - **Told when fine is settling**, its lens still swinging after a saccade, it gives coarse meanwhile, however good fine's mark. Fine is
+      in use again at the later of the end of settling and `back_s` of good fine, which may run inside settling. What was compared while
+      settling, or in the `settle_wait_s` before it was told, is in neither `shift` nor `slope`. A step not told has the last one's word.
+      Never told, every answer is as it would be without all this.
     """
 
-    def __init__(self, keep_s: float = 0.5, back_s: float = 0.050) -> None:
+    def __init__(self, keep_s: float = 0.5, back_s: float = 0.050, settle_wait_s: float = 0.020) -> None:
         if not 0 < keep_s < math.inf:
             raise ValueError(f"keep_s {keep_s}: not above 0")
         if not 0 <= back_s < math.inf:
             raise ValueError(f"back_s {back_s}: not 0 or more")
-        self.keep_s, self.back_s = keep_s, back_s
+        if not 0 <= settle_wait_s < math.inf:
+            raise ValueError(f"settle_wait_s {settle_wait_s}: not 0 or more")
+        self.keep_s, self.back_s, self.settle_wait_s = keep_s, back_s, settle_wait_s
         super().__init__()
 
     def _start_over(self) -> None:
         self.shift: tuple[float, float] | None = None
         self._on_fine = True
         self._fine_at: float | None = None  # the last fine sample given
-        self._good_since: float | None = None  # while fine waits: its first good sample
+        self._good_since: float | None = None  # the first of the good fine samples in a row
+        self._unsure_since: float | None = None  # the first sample compared of a P4 that has not yet been good for `back_s`
+        self._settling: bool | None = None  # the last word told
         self._apart: deque[tuple[float, float, float, float]] = deque()  # (time, fine − coarse, the pupil's size or NaN)
+        # Compared, but not yet `settle_wait_s` old: the same, and whether to learn from it. At most that time's samples.
+        self._waiting: deque[tuple[tuple[float, float, float, float], bool]] = deque()
         self.slope: tuple[float, float] | None = None
         self._size: float | None = None  # the pupil's newest size, and its mean over what `shift` is the mean of
         self._size_then: float | None = None
@@ -89,11 +99,19 @@ class Joiner(_Timed):
 
     def step(
         self, t: float, fine: tuple[float, float] | None, coarse: tuple[float, float] | None,
-        pupil_mm: float | None = None,
+        pupil_mm: float | None = None, settling: bool | None = None,
     ) -> tuple[float, float, str | None]:
         """Gaze at `t`, and the signal it came from: "fine", "coarse", or None beside two NaN."""
         if not self._takes(t):
             return _NOWHERE
+        if settling is not None:
+            self._settling = bool(settling)
+        if self._settling:
+            self._drop_what_waits(t)
+            if self._on_fine:
+                self._leave_fine()
+        else:
+            self._count_what_waited(t)
         fine, coarse = _measured(fine), _measured(coarse)
         size = pupil_mm if coarse is not None and pupil_mm is not None and math.isfinite(pupil_mm) and pupil_mm > 0 else None
         self._size = size or self._size
@@ -106,12 +124,12 @@ class Joiner(_Timed):
             return self._moved(coarse)
         if self._on_fine and self._fine_at is not None and t - self._fine_at > self.back_s + _ROUNDING_S:
             self._leave_fine()
-        if not self._on_fine:
-            if self._good_since is None:
-                self._good_since = t
-            if t - self._good_since >= self.back_s - _ROUNDING_S:
-                self._on_fine, self._good_since = True, None
-        if coarse is not None:
+            self._good_since = None
+        if self._good_since is None:
+            self._good_since = t
+        if not self._on_fine and t - self._good_since >= self.back_s - _ROUNDING_S:
+            self._on_fine, self._unsure_since = not self._settling, None
+        if coarse is not None and not self._settling:
             self._compare(t, fine, coarse, size)
         if self._on_fine:
             self._fine_at = t
@@ -119,11 +137,27 @@ class Joiner(_Timed):
         return _NOWHERE if coarse is None else self._moved(coarse)
 
     def _compare(self, t: float, fine: tuple[float, float], coarse: tuple[float, float], size: float | None) -> None:
-        self._apart.append((t, fine[0] - coarse[0], fine[1] - coarse[1], math.nan if size is None else size))
-        if self._on_fine and size is not None:  # not from a P4 that is still waited for
-            self._learn(t, size, fine[0] - coarse[0], fine[1] - coarse[1])
-        while t - self._apart[0][0] >= self.keep_s - _ROUNDING_S:
-            self._apart.popleft()
+        if not self._on_fine and self._unsure_since is None:
+            self._unsure_since = t
+        apart = t, fine[0] - coarse[0], fine[1] - coarse[1], math.nan if size is None else size
+        self._waiting.append((apart, self._on_fine and size is not None))  # nothing is learned from a P4 that is still waited for
+        self._count_what_waited(t)
+
+    def _count_what_waited(self, t: float, longer_by: float = -_ROUNDING_S) -> None:
+        """What is old enough by `t` counts. Never told of settling, nothing waits."""
+        wait = 0.0 if self._settling is None else self.settle_wait_s
+        while self._waiting and t - self._waiting[0][0][0] >= wait + longer_by:
+            apart, learn = self._waiting.popleft()
+            self._apart.append(apart)
+            if learn:
+                self._learn(apart[0], apart[3], apart[1], apart[2])
+            while apart[0] - self._apart[0][0] >= self.keep_s - _ROUNDING_S:
+                self._apart.popleft()
+
+    def _drop_what_waits(self, t: float) -> None:
+        """Settling is told at `t`: only what was compared more than `settle_wait_s` before counts."""
+        self._count_what_waited(t, longer_by=_ROUNDING_S)
+        self._waiting.clear()
 
     def _learn(self, t: float, *of: float) -> None:
         """Least squares of fine − coarse on the pupil's size, a sample at a time (Welford 1962)."""
@@ -144,11 +178,14 @@ class Joiner(_Timed):
         return (across, up) if math.hypot(across, up) <= STEEPEST else None
 
     def _stop_waiting(self) -> None:
-        """Forget what was compared while fine waited: a P4 that did not last may have been a false one."""
-        if self._good_since is not None:
-            while self._apart and self._apart[-1][0] >= self._good_since:
+        """A step without fine: the run is over. Forget what was compared of a P4 that did not last: it may have been a false one."""
+        self._good_since = None
+        if self._unsure_since is not None:
+            while self._waiting and self._waiting[-1][0][0] >= self._unsure_since:
+                self._waiting.pop()
+            while self._apart and self._apart[-1][0] >= self._unsure_since:
                 self._apart.pop()
-            self._good_since = None
+            self._unsure_since = None
 
     def _leave_fine(self) -> None:
         self._on_fine = False
