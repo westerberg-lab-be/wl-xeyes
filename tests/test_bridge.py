@@ -196,7 +196,7 @@ def test_the_bridge_is_a_test_tool():
         text = file.read_text(encoding="utf-8").lower()
         # The recorder writes its files as JSON, what copies them reads them, and the console's messages are packed by the same library.
         # The optical setup's id is the CRC of a JSON text, and the program names the JSON library's version.
-        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xgaze_measure", "xgaze_run", "hardware", "version"))
+        uses_it = file.name.startswith(("record", "copy", "control", "preview", "xgaze_copy", "xgaze_measure", "xgaze_run", "hardware", "version"))
         words = ("bridge", REQUEST.decode().lower()) + (() if uses_it else ("json",))
         for word in words:
             assert word not in text, f"{file} names {word}"
