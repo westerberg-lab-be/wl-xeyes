@@ -42,6 +42,16 @@ inline constexpr std::uint8_t kInStep = 1;
 inline constexpr std::uint8_t kClockTrusted = 2;
 inline constexpr std::uint8_t kArrivalTime = 4;
 
+/// Whether it is certain which pulse an eye's image belongs to. 1 and 2 always mean that the clock is good.
+enum class PulseMark : std::uint8_t { not_stated = 0, certain = 1, not_certain = 2 };
+
+/// What a reader does with one eye of a sample.
+enum class Use : std::uint8_t {
+  do_not_use = 0,
+  use = 1,
+  use_marked = 2,  ///< score it, and record it as marked: its time may be off by one or more pulses
+};
+
 /// One eye. As built it is an eye with no image: nothing is good until someone says so.
 struct EyeSample {
   Mark fine_mark = Mark::no_image;
@@ -57,7 +67,33 @@ struct EyeSample {
   float lid_lower_mm = kNaN;
   float torsion_deg = kNaN;
   std::array<float, 2> p1{kNaN, kNaN};  ///< px
+  PulseMark pulse_mark = PulseMark::not_stated;
 };
+
+/// What decides an eye's `pulse_mark`. **Give each by its name** (`{.box = true, ...}`): five bools in a row are easily
+/// swapped. One left out counts as the worse, so it never makes an eye certain.
+struct PulseCauses {
+  bool box = false;          ///< the tracker was run with an eye box, silent or not
+  /// Flag bit 1 would be on if no pulse were in doubt, the limit on the error included. NOT bit 1 itself, which is off
+  /// for a pulse in doubt too.
+  bool clock_good = false;
+  bool arrival_time = true;  ///< the sample's time is an arrival
+  bool image = false;        ///< this eye's image is in the sample
+  bool in_doubt = true;      ///< it is not certain which pulse that image belongs to
+};
+
+/// What one eye of a sample says of its pulse.
+constexpr PulseMark pulse_mark(const PulseCauses& of) noexcept {
+  if (!of.box || !of.clock_good || of.arrival_time || !of.image) return PulseMark::not_stated;
+  return of.in_doubt ? PulseMark::not_certain : PulseMark::certain;
+}
+
+/// What a reader does with an eye whose `pulse_mark` is `mark`, in a sample with these `flags`. About the time only:
+/// whether the eye has a position is its two marks' to say.
+constexpr Use use_of(std::uint8_t flags, PulseMark mark) noexcept {
+  if ((flags & kClockTrusted) != 0 || mark == PulseMark::certain) return Use::use;
+  return mark == PulseMark::not_certain ? Use::use_marked : Use::do_not_use;
+}
 
 struct Sample {
   std::uint64_t pulse = 0;

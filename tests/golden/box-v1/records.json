@@ -1,0 +1,17 @@
+[
+{"name": "both-exposed", "word": 15074072, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "barcode-high", "word": 15074073, "fields": {"barcode": 1, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "face", "word": 15074074, "fields": {"barcode": 0, "face": 1, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "face-and-body", "word": 15074078, "fields": {"barcode": 0, "face": 1, "body": 1, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "left-missed", "word": 15204296, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 0, "left_delay": 2047, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "right-missed", "word": 2146566936, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 0, "right_delay": 2047}},
+{"name": "left-held", "word": 15204288, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 0, "left_exposures": 0, "left_delay": 2047, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "left-held-but-exposed", "word": 15074064, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 0, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 1, "right_delay": 14}},
+{"name": "right-twice", "word": 15336216, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 2, "right_delay": 14}},
+{"name": "right-three-or-more", "word": 15598360, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 12, "right_sent": 1, "right_exposures": 3, "right_delay": 14}},
+{"name": "at-once", "word": 393240, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 0, "right_sent": 1, "right_exposures": 1, "right_delay": 0}},
+{"name": "latest-that-is-counted", "word": 2144862040, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 2045, "right_sent": 1, "right_exposures": 1, "right_delay": 2045}},
+{"name": "later-than-that", "word": 2145910680, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 1, "left_exposures": 1, "left_delay": 2046, "right_sent": 1, "right_exposures": 1, "right_delay": 2046}},
+{"name": "both-off", "word": 2146566080, "fields": {"barcode": 0, "face": 0, "body": 0, "left_sent": 0, "left_exposures": 0, "left_delay": 2047, "right_sent": 0, "right_exposures": 0, "right_delay": 2047}},
+{"name": "largest", "word": 2146435007, "fields": {"barcode": 1, "face": 1, "body": 1, "left_sent": 1, "left_exposures": 3, "left_delay": 2046, "right_sent": 1, "right_exposures": 3, "right_delay": 2046}}
+]

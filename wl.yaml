@@ -85,6 +85,11 @@ third_party:
       The eye box's firmware and its tests, in firmware/. One version, in
       rust-toolchain.toml, so that every machine builds the same firmware.
       rustup fetches it. Never on the tracker's path.
+  - name: serde_json
+    constraint: ">=1,<2"
+    why: >-
+      Reads the golden files in the Rust tests of firmware/. Tests only: nothing
+      of it goes into the box.
   - name: python
     constraint: ">=3.13"
     why: >-
@@ -179,6 +184,17 @@ publishes:
       change between trials only, suggested settings a person accepts, and how
       it goes; and the few small pictures a second of each eye. ZeroMQ and
       msgpack, version 1. Golden pairs in tests/golden/control-v1/.
+  - name: eye-box-control
+    kind: document
+    at: docs/contracts/eye-box.md
+    stability: provisional
+    what: >-
+      What the eye tracker and the eye box in the booth say to each other over
+      the control fibers, byte by byte: the triggers, a record of every pulse,
+      the head's state and the lamps, the slides' relay. Version 1. Golden files
+      in tests/golden/box-v1/ and a reference in wl_xgaze/eyebox.py. Welfare
+      items 2 and 4: the PI reviews both sides, as built, before any animal.
+      Provisional until the first board answers.
   - name: eye-faults
     kind: document
     at: docs/contracts/faults.md
@@ -204,9 +220,10 @@ publishes:
     what: >-
       How wl-xcon joins an eye's fine gaze (P1 - P4) and its coarse gaze (pupil
       - P1) without a jump, and the fast rules that say a saccade has started.
-      Version 1, with golden traces in tests/golden/join-v1/ and a reference in
-      wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns it once it
-      adopts it (docs/asks/wl-xcon.md); provisional until then.
+      While fine still swings after a saccade, which wl-xcon tells, coarse is
+      given. Version 1, with golden traces in tests/golden/join-v1/ and a
+      reference in wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns
+      it once it adopts it (docs/asks/wl-xcon.md); provisional until then.
 
 tools:
   - name: console-look

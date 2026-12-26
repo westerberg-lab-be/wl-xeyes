@@ -1,6 +1,6 @@
 """A test that needs an outside tool never passes by being skipped where that tool must be there.
 
-`require_tool` and the markers `kicad` and `ngspice` are `tests/conftest.py`'s. The markers are tried in a pytest of
+`require_tool` and the markers `kicad`, `ngspice` and `cargo` are `tests/conftest.py`'s. The markers are tried in a pytest of
 their own, on a file that they mark, for that is where a skip would hide."""
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def test_a_tool_that_is_there_is_given_by_its_path(monkeypatch, tmp_path):
     assert require_tool("ngspice") == tool
 
 
-@pytest.mark.parametrize(("marker", "tool"), [("kicad", "kicad-cli"), ("ngspice", "ngspice")])
+@pytest.mark.parametrize(("marker", "tool"), [("kicad", "kicad-cli"), ("ngspice", "ngspice"), ("cargo", "cargo")])
 @pytest.mark.parametrize(("there", "required", "outcome"), [
     (False, True, "1 error"), (False, False, "1 skipped"), (True, True, "1 passed")])
 def test_a_marked_test_runs_only_with_its_tool(tmp_path, marker, tool, there, required, outcome):

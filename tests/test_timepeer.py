@@ -16,6 +16,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import live_before
 import pytest
 from pictures import ROOT, program
 
@@ -57,6 +58,13 @@ def test_an_answer_is_the_question_with_two_times_filled_in():
 ], ids=["nothing", "short", "long", "other magic", "an answer", "received only", "answered only"])
 def test_what_is_no_question_has_no_answer(data):
     assert timepeer.answer(data, 1, lambda: 2) is None
+
+
+def test_closed_it_answers_no_more_and_gives_its_port_back():
+    peer = timepeer.TimePeer()
+    peer.close()
+    assert not peer._thread.is_alive()
+    timepeer.TimePeer(peer.listen).close()  # refused while the first still holds the port
 
 
 def test_the_stand_in_runs_by_itself():
@@ -149,7 +157,10 @@ class Tracked:
 
     def next(self) -> live.Sample:
         """The next sample, held to what is true of every one."""
-        message = live.unpack(self._end.recv(2048))
+        data = self._end.recv(2048)
+        # No eye box: every byte is what the tracker wrote before `pulse_mark`, with the clock trusted too.
+        assert live_before.pack(live_before.unpack(data)) == data
+        message = live.unpack(data)
         sample, flags = message.samples[0], message.samples[0].flags
         assert not (flags & Flag.CLOCK_TRUSTED and flags & Flag.ARRIVAL_TIME)
         assert bool(flags & Flag.ARRIVAL_TIME) == (sample.error_ns == live.ERROR_UNKNOWN)
@@ -177,7 +188,10 @@ class Tracked:
     def close(self) -> str:
         self.cameras.stopping = True
         self.cameras.thread.join(PATIENCE_S)
-        assert self.run.wait(PATIENCE_S) == 0, self.said()
+        try:
+            assert self.run.wait(PATIENCE_S) == 0, self.said()
+        finally:
+            self.run.kill()  # does nothing to one that has ended
         self._end.close()
         said = self.said()
         self.log.close()

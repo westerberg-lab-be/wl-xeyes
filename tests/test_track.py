@@ -7,6 +7,7 @@ import signal
 import socket
 import subprocess
 
+import live_before
 import numpy as np
 import pytest
 from pictures import ROOT, camera, program
@@ -47,7 +48,10 @@ class Listener:
     def messages(self, wait_s: float = 0.0) -> list[live.Message]:
         got = []
         while select.select([self.end], [], [], wait_s)[0]:
-            got.append(live.unpack(self.end.recv(65535)))
+            data = self.end.recv(65535)
+            # No eye box: every byte is what the tracker wrote before `pulse_mark`, a 0 for each eye's.
+            assert live_before.pack(live_before.unpack(data)) == data
+            got.append(live.unpack(data))
             wait_s = 0.0
         return got
 
@@ -127,13 +131,17 @@ def test_on_the_real_clock_a_sample_says_when_its_image_came(folder, listener):
 @pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
 def test_simulated_cameras_run_until_told_to_stop(folder, listener, stop):
     run = subprocess.Popen(command(folder, listener.to, "sim", clock="real"), stderr=subprocess.PIPE, text=True)
-    pulse = -1
-    while pulse <= 2 * IMAGES:  # past the end of the video: it goes round
-        messages = listener.messages(wait_s=30)
-        assert messages, "it stopped by itself"
-        pulse = messages[-1].samples[0].pulse
-    run.send_signal(stop)
-    _, said = run.communicate(timeout=30)
+    try:
+        pulse = -1
+        while pulse <= 2 * IMAGES:  # past the end of the video: it goes round
+            messages = listener.messages(wait_s=30)
+            assert messages, "it stopped by itself"
+            pulse = messages[-1].samples[0].pulse
+        run.send_signal(stop)
+        _, said = run.communicate(timeout=30)
+    finally:  # simulated cameras never end by themselves: a test that fails before this would leave it running
+        run.kill()
+        run.wait()
     assert run.returncode == 0 and "left eye: stopped" in said
 
 

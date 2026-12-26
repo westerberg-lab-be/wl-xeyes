@@ -20,7 +20,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   pixel of the picture at hand, so at one `p4_snr` the light differs a little from place to place.
 - **P16. The pupil moves without the eye.** Its center shifts as it changes size, about 0.6° of gaze for 1 mm in an
   average person and 1.4° in the worst of ten. *We:* coarse is marked coarse, its shift is set at the moment fine
-  goes, and holds use fine only. The joining reference takes the shift out once it is told the pupil's size, which wl-xcon does not do yet (XY-118).
+  goes, and a hold is judged on it, where fine is missing, in a window widened by that eye's coarse noise, past 10° too, where small drifts may go unnoticed (`docs/contracts/joining.md`). The joining reference takes the shift out once it is told the pupil's size, which wl-xcon does not do yet (XY-118).
 - **P18. An uneven iris moves the pupil's edge.** On simulated eyes the iris's own pattern, not the camera's noise,
   sets how well the pupil's center is placed: about 0.06 pixel against 0.01, and at worst 0.16. Averaging more images
   does not help, since the pattern moves with the eye. *We:* the precise signal has no pupil in it.

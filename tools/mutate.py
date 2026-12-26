@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# wl-xcon's, at its commit a5f1b819, with the package's name changed. Its comments speak
+# wl-xcon's, at its commit a5f1b819, with the package's name changed and a module's own
+# tests put first (`_mutate_selected`). Its comments speak
 # of wl-xcon: its tests, its runs and its XC- items.
 """Prove a test can fail, by breaking the code it claims to cover.
 
@@ -1156,7 +1157,12 @@ def _mutate_selected(
     quick: float,
 ) -> tuple[bool | str, str]:
     """`mutate` with a selection: §4.3's steps 2-5, as `mutate`'s docstring gives them.
-    `quick` limits the selected run and the confirmation, `limit` the full run."""
+    `quick` limits the selected run and the confirmation, `limit` the full run.
+
+    Ours: the module's own test file goes first, so that a test elsewhere that a mutant
+    makes hang does not hide the ones that catch it at once (XY-140)."""
+    own = f"tests/test_{path.stem}.py::"
+    selection = tuple(sorted(selection, key=lambda test_id: not test_id.startswith(own)))
     spent = 0.0
     picked: SuiteRun | None = None
 
