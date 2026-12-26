@@ -169,6 +169,17 @@ publishes:
       change between trials only, suggested settings a person accepts, and how
       it goes; and the few small pictures a second of each eye. ZeroMQ and
       msgpack, version 1. Golden pairs in tests/golden/control-v1/.
+  - name: eye-box-control
+    kind: document
+    at: docs/contracts/eye-box.md
+    stability: provisional
+    what: >-
+      What the eye tracker and the eye box in the booth say to each other over
+      the control fibers, byte by byte: the triggers, a record of every pulse,
+      the head's state and the lamps, the slides' relay. Version 1. Golden files
+      in tests/golden/box-v1/ and a reference in wl_xgaze/eyebox.py. Welfare
+      items 2 and 4: the PI reviews both sides, as built, before any animal.
+      Provisional until the first board answers.
   - name: eye-faults
     kind: document
     at: docs/contracts/faults.md

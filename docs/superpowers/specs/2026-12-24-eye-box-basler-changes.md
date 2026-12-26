@@ -234,12 +234,23 @@ lamp could go on shining on an animal whose head was released after its session.
   confirmation, which the restarter keeps for that session alone. **If it does not, it sends 0 at once.** The box does the same if the
   session named is not the one it has.
 - After a restart of the box, the lamp is dark until the tracker opens the same session again, with the same confirmation, if that is still
-  valid by the next rule and the programs below are alive (2026-12-25).
-- **After 60 seconds of silence all lamps are dark, and no program can light them again.** (PI, §12.) The time counts at both ends. If the
+  valid by the next rule and the programs below are alive (2026-12-25). **Amended 2026-12-25 (PI: "Back on by itself, with memory"): the box itself must agree.** It
+  keeps a permanent note of the session and of what was last confirmed in it, and lights only if that still holds: the same session, the same confirmation, the same
+  level, within 60 seconds of its start. A head said to be free, a close, going dark or 60 seconds of silence end that in the note before they are answered. A note that
+  is missing, damaged, half written or of another version lights nothing. A lamp lights only after its note has been written and read back. So a
+  tracker or a restarter that forgets wrongly cannot light the eye lamp on a head that was said to be free, once the box has answered that and as long as its note can be read. **Amended again the same day (PI: "Only after a restart"; "After 3 in 10 minutes").**
+  This holds only for a restart of the box's own program. After a loss of power, or for a cause that the box cannot tell, it ends the confirmation itself, and the lamps stay dark until a
+  person confirms again; the session stays open. And two restarts within 10 minutes are bridged, the third is not: the lamps stay dark with a warning until a person confirms, which begins the count anew.
+  **Amended a third time that day (PI: "Behavior lamps come back alone").** "In an open session the behavior lamps come back by themselves after a power cut, and only the eye lamp waits for a person. The behavior video then has only a short dark gap, but lamps light up without anyone having looked." The box lights nothing by itself: a
+  tracker that holds this very session open asks for it. The behavior lamps then have the mode that the session was opened with, if it is
+  released, and a person's 0 stays 0. No head is confirmed by it, and the eye lamp stays dark until a person confirms.
+  **Amended a fourth time that day (PI: "Come back at any time"; "Come back in these cases too").** "As long as the session is open, the behavior lamps come back by themselves, even after an hour without power." "The behavior lamps come back by themselves after every restart in an open session. Only the eye lamp waits for a person." So for these lamps neither the time without power, nor the cause, nor the number of restarts counts, only that the box's note is whole and names this session, and that nobody had put them out.
+  **Amended a fifth time that day (PI: "Behavior lamps come back too").** "When the PC program is running again and the session is still open, the behavior lamps come on by themselves. Only the eye lamp waits for a person." It was asked of our PC program itself being away for 60 seconds or more. The box cannot tell that from a cable that was cut, so the rule is one for every silence; asked of the cable alone, the PI said "Yes, the same rule", and of sessions that nobody closed, "Yes, no limit".
+- **After 60 seconds of silence all lamps are dark, and no program can light the eye lamp again.** (PI, §12; the behavior lamps by the amendment above.) The time counts at both ends. If the
   box has had no valid message for 60 seconds, its state becomes unknown and all lamps go dark. If the tracker has had no valid answer
   for 60 seconds, it and its restarter throw the confirmation away; a restarter that cannot tell how long it was does so too. So a box that
-  was without power for ten minutes does not light a lamp when the power returns.
-- **After that a person confirms again, for the session that is open.** Only then does the box take that session's own level again, never
+  was without power for ten minutes does not light the eye lamp when the power returns; the behavior lamps come back when the tracker asks for them (amended 2026-12-25, above).
+- **After that a person confirms again for the eye lamp, for the session that is open.** Only then does the box take that session's own level again, never
   another. This is the one lamp command allowed during a session.
 - An ordinary restart of the tracker does not reach 60 seconds: by the restarter's settings, three failed ones in a row take about 42 (COMPUTED).
   This replaces the design's "keeps the lamps as they are" without end.
@@ -313,7 +324,7 @@ goes straight to each camera, as the USB cables did. The isolated 5 V that light
 6. The eye lamp at each level from 2 W/m² up: steady, and the same after a restart.
 7. **Dark in every case it must be:** no state, a free head (the eye lamp; changed 2026-12-25), no confirmation, after a close, after
    60 seconds of silence, another session's
-   name, a restart of the box, of the tracker and of both, the box without power for more than 60 seconds while the tracker runs, a level output stuck high, and the control fiber pulled.
+   name, a restart of the box, of the tracker and of both, the box without power for any time (2026-12-25), its third restart in 10 minutes, a level output stuck high, and the control fiber pulled.
 8. The behavior lamps: every single fault on the two lines, in both modes.
 9. The noise near the animal: with the coax connected and not, and with the lamps flashing 100 times a second and not.
 10. **The behavior lamps' light at the nearest place the eyes can reach**, computed and then measured, seen by the PI before they are lit in
@@ -353,6 +364,13 @@ Asked in a dialog, as a design. The first three are welfare item 2.
 | The behavior lamps and the head (§5; welfare item 2) | "Any open session", after the light at the nearest reachable place was brought to the PI |
 | wl-xcon stops during a session (§6.3; welfare item 2) | "Stay on until closed" |
 | The behavior lamps in an empty booth (§6.3; welfare item 2) | "Yes, same confirmation" |
+| The box itself restarts in a session (§6.3; welfare item 2) | "Back on by itself, with memory", between that, "a person confirms" and "keep the current plan" |
+| The same after a real power cut (§6.3; welfare item 2) | "Only after a restart" |
+| The behavior lamps after a real power cut (§6.3; welfare item 2) | "Behavior lamps come back alone" |
+| The same after a longer one (§6.3; welfare item 2) | "Come back at any time" |
+| The same at the third restart, for an unclear cause, or when the PC forced it (§6.3; welfare item 2) | "Come back in these cases too" |
+| The behavior lamps after our PC program was itself away for 60 seconds or more (§6.3; welfare item 2) | "Behavior lamps come back too" |
+| A box that restarts again and again (§6.3; welfare item 2) | "After 3 in 10 minutes" |
 | A pulse number in doubt for long (§3) | "Finish the trial, then restart" |
 | An eye cannot be started again in mid-session (§3; welfare item 1) | "Pause and call a person" |
 | When the eye lamp comes on (§6.3; welfare item 2) | "At opening" |
