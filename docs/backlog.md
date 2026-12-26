@@ -13,13 +13,13 @@ Every open idea and to-do for wl-xgaze, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-152.** (XY-120 to XY-122 and XY-149 to XY-151 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-153.** (XY-120 to XY-122 and XY-149 to XY-151 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
 
 ## Brainstorms queued for the PI
-- **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
 
 ## Features not yet planned
 
+- **XY-152** Mark the fine signal as settling in a saccade and for about 50 to 65 ms after it, live and in wl-xcon's files, and let live gaze windows go by the coarse signal until it ends (the PI, 2026-12-25): when it ends exactly, and whether the coarse signal, which rests on the pupil, lags in that time too (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-25, [the joining](contracts/joining.md) — waits on: wl-xcon, which finds the saccades and builds it; the PI's word on what a hold does with a coarse sample; a real eye for the time
 - **XY-001** Write the setup recipe for the tracker PC, with real-time priority, reserved cores and lab time. — 2026-12-12, [design §3.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#35-computer-network-model-eye) — waits on: the PC
 - **XY-032** Have the tracker PC start `xgaze-run` with the system, and start it again should it end. — 2026-12-13, [the faults](contracts/faults.md#the-settings-of-xgaze-run) — waits on: the PC
 - **XY-002** Build the first real camera back ends, outside this repository and built in by the way in, each of which fills an image's input lines, trigger count and gain as applied into its header (raw video version 2) and checks its camera's packed layouts against ours. — 2026-12-12, [camera back ends from elsewhere](xcore.md#camera-back-ends-from-elsewhere) — waits on: the way in merged, and one camera

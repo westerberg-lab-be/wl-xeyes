@@ -203,7 +203,7 @@ You answered all of it in writing on 2026-12-25 (as it stood at 4d678a9). **Ever
 down: what to do while the two figures of the count check are not measured (7.4, point 6), and `head` in a session without eyes (7.2b). `box_memory` and what the box does after a loss of power and after repeated restarts (7.2c; 7.3, points 4 and 9) came later the same day, and you agreed to
 them then.
 
-**New since your agreement (2026-12-25).** Agreed with you the same day: `order` and `highest_order` (7.8), the connection dropped after an unanswered request that lights (7.2b, 7.8), and the 0.5 s after which you warn (7.3, point 3). **Sent to you and not answered yet:** the word `box_restarting`, `lamps_dark` in the answer to `head` "free" (7.3, point 3), and the new sentence of `box_silent` (7.2). Marked **[new]** below.
+**New since your agreement (2026-12-25).** Agreed with you the same day: `order` and `highest_order` (7.8), the connection dropped after an unanswered request that lights (7.2b, 7.8), and the 0.5 s after which you warn (7.3, point 3). **Accepted by you at f3cba6b:** the word `box_restarting`, `lamps_dark` in the answer to `head` "free" (7.3, point 3), and the new sentence of `box_silent` (7.2).
 
 **"60 s of silence" is always the silence of our own programs towards the box:** the tracker or `xgaze-run` hangs, or the link to the box is cut. It is never yours. When wl-xcon falls silent, nothing goes
 dark (the PI, 2026-12-25; 7.3, point 8).
@@ -230,7 +230,7 @@ dark (the PI, 2026-12-25; 7.3, point 8).
 8. **The form can show the level that the eye lamp will open at**: ask `check` with `what` "opening" and the `animal`, and show `lamp_w_m2`. It is the level last set in setup, else the same animal's of
    that day, else the lowest start level, and it stays for the whole session. If `check` does not answer, your form says that the level is not known.
 
-### 7.2 When `open` is refused, or its answer is lost: **agreed**, the table's words too, but for what is marked [new]
+### 7.2 When `open` is refused, or its answer is lost: **agreed**, the table's words too
 
 **What you do.** The console shows our reason and two choices, and no run starts until a person has made one:
 - **choose the head's state again**, starting empty, and try once more. The old choice is never sent again;
@@ -269,8 +269,8 @@ until it answers; and `not_known`, or no answer at all. In the last case and for
 | `too_old` | The request waited too long to be safe, or one that you sent later was here first (7.8). Look at the head again, and choose again |
 | `no_lamp_level` | There is no measured voltage for this lamp level. Choose another level in setup, or call whoever keeps the light meter |
 | `not_watched` | The tracker was started without the program that watches it, so no lamp may be lit. Start it with `xgaze-run` |
-| `box_silent` | The eye box does not answer. The lamps may still be on: take the animal out as usual, or do not bring it in, and check the box's fiber and power. **[new]** |
-| `box_restarting` **[new]** | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |
+| `box_silent` | The eye box does not answer. The lamps may still be on: take the animal out as usual, or do not bring it in, and check the box's fiber and power. |
+| `box_restarting` | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |
 | `box_memory` | The eye box cannot store the confirmation, so the lamps stay dark. Go on without eye tracking, or end the session and restart the box |
 | `box_refused` | The eye box refused to open the session (its reason is named). Try once more, then call for help |
 | `tracker_starting` | The eye tracker is being started. Wait a few seconds and try again |
@@ -318,9 +318,9 @@ a head that was last said to be free.
    comes late never reaches the next session.
 2. **`close` is repeated until it is answered**, and until then the console says loudly that the lamps may be on. When the box has not answered us, our own answer says so too, in these
    words: "The lamps may still be on." **A session that nobody wants must be closed, also after a night without power:** else it counts as open, and the behavior lamps come on when the power is back. **`DONE` and `VIDEO_DONE` do not come at the `close`:** the copying to the lab's storage writes them, once all of it is there. Every closed session gets a `VIDEO_DONE` in the end, also one without video; it then says that there is none (corrected 2026-12-25).
-3. **When the head is released in a session, send `head` with "free"**, by a person's act. All lamps go dark, and a moment later the behavior lamps come back. No device of ours notices
+3. **When the head is released in a session, send `head` with "free"**, by a person's act. **You may also send it by yourself** some minutes after a restart of your own program, if nobody goes on with the session (how many, the PI decides in your review): then `who` is "wl-xcon", never a person's name. All lamps go dark, and a moment later the behavior lamps come back. No device of ours notices
    a released head. This is never refused, and needs no `confirmed`. **You build a button of its own for it, "The head is released"**, and repeat the command until it is answered; no run that needs eyes starts
-   after it. **Our answer comes only when the box has answered that the lamps are dark** (2026-12-25), with `lamps_dark` true **[new]**. **One exception [new]:** in a session that the box never took (dead or unplugged, 7.2b) we answer at once, with `lamps_dark` null for "not known", and our warning stands; you show that once and do not repeat the command for ever. Without an answer after 0.5 s [ours, not measured] you show "The lamps may still be on. Keep trying, or pull the box's plug." and repeat it. Two times are for your welfare review, and neither is measured yet: from your `head` "free" to the dark eye lamp (`tools/box_free_time.py`), and from the last contact to
+   after it. **Our answer comes only when the box has answered that the lamps are dark** (2026-12-25), with `lamps_dark` true. **One exception:** in a session that the box never took (dead or unplugged, 7.2b) we answer at once, with `lamps_dark` null for "not known", and our warning stands; you show that once and do not repeat the command for ever. Without an answer after 0.5 s [ours, not measured] you show "The lamps may still be on. Keep trying, or pull the box's plug." and repeat it. Two times are for your welfare review, and neither is measured yet: from your `head` "free" to the dark eye lamp (`tools/box_free_time.py`), and from the last contact to
    dark lamps when the link is cut, about 65 s by design (`tools/box_silence_time.py`; the plan's Task 30). You never say "dark" because of the second. Your record marks a release by itself when a run or a session ends: that is never sent to us as a person's act.
 4. **When all lamps went dark after 60 s of silence of our own programs towards the box (a hang, or the link cut; never wl-xcon's silence), a person must say how the head is before the eye lamp comes back:** `head` with "fixed" and `confirmed` true, or with "free". `state`'s
    `warnings` ask for it. `confirmed` is true only if a person has just confirmed that very thing; no program remembers it or fills it in.
@@ -347,7 +347,7 @@ a head that was last said to be free.
 
    After that one, `box_power_lost` and `box_restarts` the same text goes on with what our last report says of the behavior lamps: "The behavior lamps came back by themselves.", "The behavior lamps are dark." or "It is not known whether the behavior lamps are lit." We say that they came back only when the box reports them lit.
 
-   **Two more sentences for your page.** When you send `head` or `open` with a confirmation just while the box restarts, we refuse it with `box_restarting` **[new]**, and the reason that staff read is: "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again." Beside each control of yours that turns a lamp off, in a session with both lamps: "This turns off all lamps in this session. To light them again, confirm the head."
+   **Two more sentences for your page.** When you send `head` or `open` with a confirmation just while the box restarts, we refuse it with `box_restarting`, and the reason that staff read is: "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again." Beside each control of yours that turns a lamp off, in a session with both lamps: "This turns off all lamps in this session. To light them again, confirm the head."
 
    You agreed to `box_memory` by its name. The names of the other three are ours, and yours to object to.
 

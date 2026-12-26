@@ -32,6 +32,7 @@ A new decision is added here in the commit that acts on it, with its date.
 | Also measured: pupil size in mm, blinks, lid position. Torsion later; it is the only thing that can wait until after the first version | 2, 6 |
 | Mid-saccade changes start on saccade onset by speed, or on gaze crossing a line, chosen per task | 2 |
 | Two saccade rules, a sure one and a fast one, chosen per task. False starts are counted and shown. Answers are always scored by the sure rule | 4 |
+| **The fine signal in a saccade and for about 50 to 65 ms after it, while the lens still swings:** "Mark it, use coarse (Recommended)". "Everything is recorded, but the fine signal is marked as 'settling'. Until it ends, live gaze windows go by the coarse signal, which is less precise. Analyses can decide for themselves later." Not taken: a choice per task; using it as it is | 2026-12-25 |
 | Wait 50 ms before scoring an answer; if a blink follows, the trial is a blink. Screen changes are not delayed. It is a console setting | 4 |
 | One eye alone is an option, for true alignment. Normal days use both eyes | 6 |
 | A voltage copy: "yes, if it is not a lot of work. but it is low priority" | 5 |
@@ -89,6 +90,8 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 | **The behavior lamps after our PC program was itself away for 60 seconds or more, as when the power fails in the whole room (welfare item 2):** "Behavior lamps come back too". "When the PC program is running again and the session is still open, the behavior lamps come on by themselves. Only the eye lamp waits for a person." Not taken, and recommended as the darker choice: that all lamps wait for a person. The box cannot tell this from a cable that was cut, so it is one rule ([the contract](contracts/eye-box.md#the-behavior-lamps-after-a-restart-or-a-silence)); see the next row | 2026-12-25 |
 | **The behavior lamps after the cable alone was cut for a minute or more (welfare item 2):** "Yes, the same rule (Recommended)". "One rule for every interruption: the behavior lamps come back by themselves, and only the eye lamp waits for a person." | 2026-12-25 |
 | **A session that nobody closed (welfare item 2).** He was asked whether it is all right that the behavior lamps could come on by themselves at night after a power cut, in an empty room or next to an animal, and stay on until someone closes the session: "Yes, no limit". "As long as the session is open, the behavior lamps always come back. Staff must make sure every session is closed." Not taken, and recommended as the darker choice: that a person confirms first once the session was opened more than 12 hours ago | 2026-12-25 |
+| **A session open for very long:** "Message after 12 hours (Recommended)". "wl-xcon sends a message to the lab, for example by e-mail or Slack, saying which session is still open and since when. The lamps don't change because of it." | 2026-12-25 |
+| What is built first once the eye box's basic software is done: "New file format first", version 2 of the session files with the packed video, before the rest of the eye box and the labeling page. All of it gets built | 2026-12-25 |
 | **A box that restarts again and again (welfare item 2):** "After 3 in 10 minutes". Two restarts within 10 minutes are bridged by themselves; at the third the lamp stays off, a warning appears, and a person must confirm, which begins the count anew ([the contract, part 8](contracts/eye-box.md#8-what-the-tracker-keeps-to)) | 2026-12-25 |
 | **The eye lamp's levels, as built (welfare item 2):** "Yes, approve". 0, 2, 3, 4, 6, 8, 10, 12, 15, 20, then steps of 5 to 70 W/m², nothing else and nothing rounded; no change while recording; 2 is offered first; after a restart the level it had, else 0 with the reason shown until a person sets a level. Seen with simulated lamps only: the meter reading, the head's confirmation and the switching off come to the PI on their own, before any animal. `CLAUDE.md` now says 70 as well ("Yes, change it") | 2026-12-25 |
 | **No camera is chosen:** "cameras, i dont want to commit yet." *Replaces "Buy two now" (12) and "baumer is our standard at the moment" (13)* | 15 |
@@ -100,7 +103,7 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 |---|---|
 | "we will compress data after the session and store on nas. have a switch for saving full vs condensed data". *Replaces a disk group on the tracker PC (14)* | 15 |
 | Every full picture is kept until the tracker passes; then a few minutes a session plus every blink and every lost stretch | 3, 14 |
-| Plan for 4 hours of recording a day: "Not sure yet" | 14 |
+| How many hours a day one rig records eyes at most: "Up to 8 hours", "Several animals on one rig". Each day's video is packed overnight, so the eye computer and its drives are sized for it. (Before, asked about 4 hours: "Not sure yet", round 14) | 2026-12-25 |
 | The live trace never changes. An improved re-read is a separate, versioned file, and each analysis says which it used | 11 |
 
 ## Settings and the console

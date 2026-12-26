@@ -1727,7 +1727,7 @@ def test_staff_read_the_same_words_everywhere():
                      "Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again.",
                      "This turns off all lamps in this session. To light them again, confirm the head."):  # fmt: skip
         assert sentence in task and sentence in asks
-    assert "| `box_restarting` **[new]** | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |" in asks
+    assert "| `box_restarting` | Not confirmed: the eye box was restarting. All lamps are dark, the behavior lamps too. Confirm again. |" in asks
     assert "`box_restarting`" in task and "`highest_order`" in task and "`highest_order`" in asks
     assert f"| `box_memory` | {rows['box_memory']} |" in asks.replace("   | `box_memory`", "")
 
