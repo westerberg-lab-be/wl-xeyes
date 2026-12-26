@@ -60,6 +60,13 @@ def test_what_is_no_question_has_no_answer(data):
     assert timepeer.answer(data, 1, lambda: 2) is None
 
 
+def test_closed_it_answers_no_more_and_gives_its_port_back():
+    peer = timepeer.TimePeer()
+    peer.close()
+    assert not peer._thread.is_alive()
+    timepeer.TimePeer(peer.listen).close()  # refused while the first still holds the port
+
+
 def test_the_stand_in_runs_by_itself():
     run = subprocess.Popen([sys.executable, "-m", "wl_xgaze.timepeer", "--listen", "127.0.0.1:0"], stdout=subprocess.PIPE, text=True,
                            cwd=ROOT)
