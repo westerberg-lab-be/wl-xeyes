@@ -57,7 +57,7 @@ jobs:
       - run: cmake -S . -B build -G Ninja
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure --no-tests=error
-      - run: pytest -q
+      - run: pytest -q -m "not long and not cargo"  # what needs Rust comes below
         env:
           WLXE_REQUIRE_XCON: "1"
           WLXE_REQUIRE_BROWSER: "1"
@@ -73,6 +73,10 @@ jobs:
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
       - if: steps.firmware.outputs.changed == 'true'
         run: cargo test --locked --manifest-path firmware/Cargo.toml
+      - if: steps.firmware.outputs.changed == 'true'
+        run: pytest -q -m cargo
+        env:
+          WLXE_REQUIRE_TOOLS: "1"
 
   full:
     # Both compilers; the sanitizers on one of them; both ends of the Python range.

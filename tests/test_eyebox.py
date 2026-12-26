@@ -322,6 +322,36 @@ def test_no_two_fields_of_one_type_are_alike_in_one_report():
         assert len(set(values)) == len(values) >= 5
 
 
+@pytest.mark.cargo
+def test_rust_reproduces_every_golden_case():
+    """The box's own codec, through `firmware/proto/examples/echo.rs`: it encodes every case, and reads every wire as a stream."""
+    asked, expected = [], []
+    for case in CASES:
+        asked += [{key: case[key] for key in ("direction", "seq", "message")}]
+        asked += [{"reader": "box" if case["direction"] == "to box" else "tracker", "wire": case["wire"]}]
+        expected += [{"wire": case["wire"]}, {"found": [{"seq": case["seq"], "message": case["message"]}]}]
+    for case in BAD:
+        for reader in ("box", "tracker") if case["error"] in ("long", "cobs", "short", "crc", "version") else (_end(case["wire"]),):
+            asked += [{"reader": reader, "wire": case["wire"]}]
+            expected += [{"found": [case["error"]]}]
+    for case in STREAMS:
+        asked += [{"reader": case["reader"], "wire": case["wire"]}]
+        expected += [{"found": case["found"]}]
+    run = ["cargo", "run", "--quiet", "--locked", "--manifest-path", ROOT / "firmware" / "Cargo.toml", "-p", "eyebox-proto", "--example", "echo"]
+    # From the root, where rust-toolchain.toml says which Rust.
+    ran = subprocess.run(run, input="".join(json.dumps(line) + "\n" for line in asked), capture_output=True, text=True, cwd=ROOT, timeout=600)
+    assert ran.returncode == 0, ran.stderr
+    answers = [json.loads(line) for line in ran.stdout.splitlines()]
+    assert len(answers) == len(expected) > 2 * len(CASES)
+    for question, answer, right in zip(asked, answers, expected, strict=True):
+        assert answer == right, question
+
+
+def _end(wire: str) -> str:
+    """Who reads such a frame: its kind's bit 7 says so."""
+    return "tracker" if eyebox.cobs_decode(bytes.fromhex(wire)[:-1])[1] & 0x80 else "box"
+
+
 # One pulse's record ------------------------------------------------------------------------------------------------------------------
 
 

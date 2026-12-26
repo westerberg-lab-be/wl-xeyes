@@ -85,6 +85,11 @@ third_party:
       The eye box's firmware and its tests, in firmware/. One version, in
       rust-toolchain.toml, so that every machine builds the same firmware.
       rustup fetches it. Never on the tracker's path.
+  - name: serde_json
+    constraint: ">=1,<2"
+    why: >-
+      Reads the golden files in the Rust tests of firmware/. Tests only: nothing
+      of it goes into the box.
   - name: python
     constraint: ">=3.13"
     why: >-

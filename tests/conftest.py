@@ -3,7 +3,7 @@
 **wl-xcon**, for the tests that run its code against ours. The checkout is the one `WLXE_XCON` points at, or a folder `wl-xcon` inside this repository or beside it. Without
 one those tests are skipped; with `WLXE_REQUIRE_XCON=1`, as in CI, that is a failure. It is read, never changed.
 
-**A tool** (`require_tool`) is one on the `PATH`. A test marked `kicad` or `ngspice` needs `kicad-cli` or `ngspice`. Without it
+**A tool** (`require_tool`) is one on the `PATH`. A test marked `kicad`, `ngspice` or `cargo` needs `kicad-cli`, `ngspice` or `cargo`. Without it
 the test is skipped; with `WLXE_REQUIRE_TOOLS=1`, as before a commit and in CI's full check, that is a failure."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 #: Each marker, and the program that a test which carries it runs.
-TOOLS = {"kicad": "kicad-cli", "ngspice": "ngspice"}
+TOOLS = {"kicad": "kicad-cli", "ngspice": "ngspice", "cargo": "cargo"}
 
 
 def require_tool(name: str) -> Path:
