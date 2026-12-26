@@ -51,9 +51,12 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
    number. Keep the signal's name with every gaze sample, in the record too.
    **Tell it `settling`** on every step, true or false (added 2026-12-25, agreed; your XC-978, [the rules](../contracts/joining.md#while-fine-settles-stept-fine-coarse-pupil_mm-settling)): true from
    your detector's report of a saccade until a fixed time after its end, a setting of yours that has not been measured. Mark it in your files too. The traces are `settling_*.json`.
-2. **Holds go on counting on coarse while fine settles**, in a window widened by that eye's coarse noise ([the PI's rule and what we agreed](../contracts/joining.md#what-each-may-decide-the-pis-decisions-docsdecisionsmd),
-   2026-12-25; it replaces "holds use fine only"). Anything else that judges a small movement uses fine only. Past about 10°, coarse decides landings
-   only.
+   **Bound it by time yourselves.** If its end is never told, gaze stays on coarse for good and the joiner cannot notice. Show "settling" apart from "P4 lost", and warn when it lasts too long.
+   **Measure your detector's delay:** `settle_wait_s`, 20 ms, must be longer, and by the count in 6 (16 ms at 500/s) it is at the edge there.
+2. **A hold where only coarse holds is judged, whatever the reason that fine is missing**, in a window widened by that eye's coarse noise, sample by sample; a landing keeps its plain window. For each trial, record how much of the hold
+   rested on coarse and the widening used ([the PI's rule and what we agreed](../contracts/joining.md#what-each-may-decide-the-pis-decisions-docsdecisionsmd),
+   2026-12-19 and 2026-12-25; it replaces "holds use fine only"). Anything else that judges a small movement uses fine only. Past about 10°, coarse decides landings
+   and holds: one rule for the whole screen (the PI, 2026-12-25, "Yes, also far out").
 3. **Build both fast rules**, a choice in each task beside the sure one: 3 speeds running above 60°/s, or 2 samples
    past a line. All of these numbers are console settings. They may change the screen. **Score always by the sure rule.**
 4. **Count false starts and show them**: a firing at `t` with no sure saccade that began by `t` and had not ended before

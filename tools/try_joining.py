@@ -332,6 +332,92 @@ def _settling_and_losses() -> list[list]:
     return steps + [[t, f, c, n < 20] for n, (t, f, c, _) in enumerate(steps[:100])]  # the clock set back while settling
 
 
+def _in_turn(*parts: tuple, starts: float = 0.0, exact: bool = False) -> list[list]:
+    """Steps `[t, fine, coarse, settling]` at 1000/s of a still eye: `(samples, fine, coarse, told)` one part after the other. `fine` is True, None or a
+    false P4's place. A part of `(ms,)` is time without a step. `exact`: no noise."""
+    still = _still(sum(part[0] for part in parts) / 1000, 1000)
+    steps, n = [], 0
+    for many, *what in parts:
+        for t, fine, coarse in still[n:n + many] if what else []:
+            if exact:
+                fine, coarse = (3.0, 2.0), (3.0 + COARSE_OFF[0], 2.0 + COARSE_OFF[1])
+            steps.append([starts + t, fine if what[0] is True else what[0], coarse if what[1] else None, what[2]])
+        n += many
+    return steps
+
+
+FALSE_P4 = (9.0, 9.0)
+
+
+def _false_p4() -> list[list]:
+    return _in_turn((300, True, True, False), (20, None, True, False), (45, FALSE_P4, True, False), (20, None, True, False),
+                    (80, True, True, False), (20, None, True, False), exact=True)
+
+
+def _false_p4_pushes_out() -> list[list]:
+    return _in_turn((15, True, True, False), (601, None, True, False), (25, FALSE_P4, True, False), (5, None, True, False),
+                    (51, True, False, False), (20, None, True, False), exact=True)
+
+
+def _p4_proven_inside() -> list[list]:
+    """P4 is back for 51 ms, 31 of them before settling, and gone again; then for 50 ms, which is one sample short of proof."""
+    def once(good: int) -> tuple:
+        return ((100, True, True, False), (50, None, True, False), (31, (3.5, 1.5), True, False), (good - 31, True, True, True),
+                (10, None, True, True), (60, True, True, True), (1, True, True, False), (10, None, True, False), (60, True, True, False))
+    return _in_turn(*once(51), *once(50), (10, None, True, False))
+
+
+def _lost_image_before() -> list[list]:
+    return _in_turn((300, True, True, False), (1, None, False, False), (5, True, True, False), (10, True, True, True),
+                    (60, True, True, False), (20, None, True, False))
+
+
+def _what_waits() -> list[list]:
+    """The edges of the 20 ms. Which of these times lie just under 20 ms apart as floating-point numbers, and which just over, is chance: so three
+    losses, and three times that settling is told, a sample apart."""
+    parts = [(100, True, True, False), (6,), (30, True, True, True), (60, True, True, False), (20, None, True, False)]  # told after 6 ms without a step
+    for more in range(3):
+        parts += [(90 + more, True, True, False), (10, None, True, False)]
+        parts += [(90 + more, True, True, False), (10, True, True, True)]
+    # A flicker while the samples from before the loss still wait; then settling is told with P4 gone, when they have counted.
+    parts += [(80, True, True, False), (5, None, True, False), (5, FALSE_P4, True, False), (25, None, True, False), (10, None, True, True),
+              (70, True, True, False), (10, None, True, False)]
+    return _in_turn(*parts)
+
+
+def _clock_set_back() -> list[list]:
+    return [
+        *_in_turn((100, True, True, False), (10, True, True, True), starts=30.0),
+        *_in_turn((10, True, True, None), (60, None, True, None), (70, True, True, False), starts=20.0),  # the old word: settling
+        *_in_turn((10, True, True, None), (10, None, True, None), (60, True, True, False), starts=10.0),  # the old word: not; and what waited
+        *_in_turn((40, True, True, False), (10, None, True, False)),
+        [0.045, (3.0, 2.0), (1.5, 2.8), True],  # refused, so not told
+        *_in_turn((60, True, True, None), (10, None, True, None), starts=0.05),
+    ]
+
+
+def _pupil_and_settling() -> list[list]:
+    """Steps `[t, fine, coarse, pupil_mm, settling]`. Coarse moves by 0.6° across and −0.2° up for each mm. 50 ms apart at first, the most that
+    counts toward the 10 s that are learned from; then at 1000/s."""
+    def pupil(t: float) -> float:
+        return 3.0 + 0.4 * math.sin(2 * math.pi * t / 3)
+
+    slow = [n / 20 for n in range(240)]  # 12 s
+    # P4 gone at 9 s; at 10.1 s, when less than 10 s were learned from, a gap counting as 50 ms; and at 11 s, when more were.
+    given = [(t, None if n in (*range(180, 184), *range(202, 204), *range(220, 224)) else True, None) for n, t in enumerate(slow)]
+    t, fast = 12.0, [(100, True, False), (10, FALSE_P4, False), (70, FALSE_P4, True), (100, True, False), (60, None, False), (30, FALSE_P4, False),
+                     (20, None, False), (90, True, False), (60, True, True), (60, True, False), (60, None, False)]
+    for many, fine, told in fast:
+        given += [(t + n / 1000, fine, told) for n in range(many)]
+        t += many / 1000
+    steps = []
+    for n, (t, fine, told) in enumerate(given):
+        mm = pupil(t)
+        coarse = 3.0 + COARSE_OFF[0] + 0.6 * (mm - 3), 2.0 + COARSE_OFF[1] - 0.2 * (mm - 3)
+        steps.append([t, (3.0, 2.0) if fine is True else fine, coarse, None if n % 50 == 49 else mm, told])
+    return steps
+
+
 TRACES = {
     "p4_lost_and_back": (1000, "P4 goes at 0.6 s, flickers for 20 ms, and is back for good at 0.73 s",
                          lambda: _p4_lost_and_back(1000)),
@@ -349,6 +435,17 @@ TRACES = {
     "settling_saccades_500": (500, "the same at 500/s", lambda: swinging(500)[0]),
     "settling_and_losses": (1000, "settling from the first sample; fine, coarse or both lost inside it; P4 back late in it; told on some steps "
                             "only; begun again 10 ms after it ended; a sample refused; the clock set back while settling", _settling_and_losses),
+    "settling_false_p4": (1000, "a false P4 for 45 ms, then the true one, lost again: nothing of the false one is in the shift. No noise", _false_p4),
+    "settling_false_p4_pushes_out": (1000, "a false P4 half a second after the only good differences: they are gone, and so is the false one, so there is no "
+                                     "shift. No noise", _false_p4_pushes_out),
+    "settling_p4_proven_inside": (1000, "a P4 good for 50 ms inside settling and lost there, and one a sample short of that", _p4_proven_inside),
+    "settling_lost_image_before": (1000, "one image lost whole 5 ms before settling of 10 ms: the 50 ms begin after that image", _lost_image_before),
+    "settling_what_waits": (1000, "settling told after 6 ms without a step; P4 lost, and settling told, where differences are just 20 ms old; a flicker while "
+                            "good ones wait; settling told with P4 gone", _what_waits),
+    "settling_clock_set_back": (1000, "the clock set back while settling, and while differences wait, with nothing told on the new clock; settling told "
+                                "with a sample that is refused", _clock_set_back),
+    "settling_pupil": (1000, "the pupil's size told; 50 ms apart until 12 s, then 1000/s; settling not told, then told; P4 lost before and after 10 s were "
+                       "learned from; a false P4 before and in settling, and one that waits. No noise", _pupil_and_settling),
 }
 
 
@@ -365,19 +462,20 @@ def golden() -> dict[str, bytes]:
     files = {}
     for name, (rate, says, make) in TRACES.items():
         steps = make()
-        told = len(steps[0]) == 4  # the traces from before settling was told stay as they are, byte for byte
+        # What a step holds: the traces from before settling was told stay as they are, byte for byte.
+        more = {3: [], 4: ["settling"], 5: ["pupil_mm", "settling"]}[len(steps[0])]
         joiner, fast, crossed = join.Joiner(), join.Fast(), join.Crossed(join.Line(*LINE))
         head = {
             "format": 1, "says": says, "simulated": True, "rate_hz": rate, "keep_s": joiner.keep_s, "back_s": joiner.back_s,
-            **({"settle_wait_s": joiner.settle_wait_s} if told else {}), "speed_deg_s": fast.speed_deg_s, "speed_samples": fast.samples, "line": list(LINE),
-            "line_samples": crossed.samples,
-            "columns": ["t", "fine", "coarse", *(["settling"] if told else []), "x", "y", "signal", "fast", "crossed"],
+            **({"settle_wait_s": joiner.settle_wait_s} if more else {}),
+            "speed_deg_s": fast.speed_deg_s, "speed_samples": fast.samples, "line": list(LINE), "line_samples": crossed.samples,
+            "columns": ["t", "fine", "coarse", *more, "x", "y", "signal", "fast", "crossed"],
         }
         rows = []
         for step in steps:
-            t, fine, coarse, *settling = given = [_plain(v) for v in step]
+            t, fine, coarse, *rest = given = [_plain(v) for v in step]
             pairs = [None if p is None else tuple(map(float, p)) for p in (fine, coarse)]
-            x, y, signal = joiner.step(float(t), *pairs, settling=settling[0] if told else None)
+            x, y, signal = joiner.step(float(t), *pairs, **dict(zip(more, rest)))
             at = [None if math.isnan(v) else round(v, 9) for v in (x, y)]
             rows.append(json.dumps([*given, *at, signal, fast.step(float(t), x, y), crossed.step(float(t), x, y)],
                                    allow_nan=False))

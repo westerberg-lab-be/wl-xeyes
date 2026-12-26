@@ -28,7 +28,8 @@ and joins nothing. wl-xcon owns this contract once it adopts it; until then this
    `shift`. It then stands still until fine has come back and gone again.
 3. **Back to fine** on the first sample 50 ms (`back_s`) after the first of a run of good fine samples. A step
    without fine starts the 50 ms again, and what was compared meanwhile is dropped: a P4 that did not last may
-   have been a false one.
+   have been a false one. While it is there it also pushes out what is more than 0.5 s older than it, and that does not
+   come back when it is dropped: if nothing is left, `shift` stays what it was, None included.
 4. **The very first fine sample is given at once**, if no coarse one was given before it.
 5. **Fine never seen together with coarse:** coarse is given as it came, and `shift` is None. Show that on the
    console: such gaze may be off by any amount.
@@ -49,8 +50,10 @@ still version 1). `pupil_mm` is the sample's own. **wl-xcon does not send it yet
   ([Welford 1962](https://doi.org/10.1080/00401706.1962.10490022), its title checked on 2026-12-23), so in a fixed amount of work.
 - When fine goes, that slope is set, with the mean size over the same 0.5 s as `shift`. Coarse is then moved by the slope for every mm that the pupil
   has changed since. Both stand still until fine has come back and gone again. A step without a size has the last one's.
-- **No slope is used** (`slope` is None) before 10 s of both signals good, or while the sizes seen spread by less than 0.15 mm (SD), or if it comes out
+- **No slope is used** (`slope` is None) before 10 s were learned from, or while the sizes seen spread by less than 0.15 mm (SD), or if it comes out
   steeper than 3° for 1 mm, about twice the worst of ten people.
+- **How the 10 s are counted:** the time from each sample learned from to the next, but at most 50 ms (`back_s`) of it. So every gap, settling's too, adds up
+  to 50 ms in which nothing was seen.
 - It is a straight line fitted to one session. How straight a macaque's is has not been measured.
 
 ### While fine settles: `step(t, fine, coarse, pupil_mm, settling)`
@@ -60,6 +63,8 @@ does not make. The PI decided that live gaze then goes by coarse (`docs/decision
 
 - **`settling` is told, true or false, by wl-xcon**, which finds the saccades. It begins when wl-xcon's detector reports the saccade, and ends a
   fixed time after the saccade's end. That time is a setting of wl-xcon's and **has not been measured yet**. The joiner does not decide when it ends.
+- **Danger: an end that is never told.** Gaze then stays on coarse for good, and the joiner cannot notice. wl-xcon must bound settling by time itself, show
+  "settling" on the console apart from "P4 lost", and warn when it lasts too long.
 - **While it is true, fine is not used**, however good its mark. Coarse is given, moved as in 2, by the pupil's slope too where its size is told. Coarse
   missing as well: nothing is given. Rule 4 does not hold: the first fine sample is not given at once.
 - **Fine's own mark goes on being judged.** Fine is given again at the later of two: the first step told false, and 50 ms (`back_s`) after the first of
@@ -75,7 +80,7 @@ does not make. The PI decided that live gaze then goes by coarse (`docs/decision
 - A P4 good for 50 ms while settling lasted, though it was not given: what was compared of it before settling stays. One that breaks sooner is dropped as in 3.
 - **Settling told again before it ended** just goes on. Told again soon after, what waits is dropped and the shift is as it was.
 - **Never told, no answer changes**, and nothing waits. **Told on some steps only, the last word stands**, true or false, as a pupil's size does. So a
-  step left out while settling settles still: a wl-xcon that stops telling then stays on coarse, and shows it. What was compared before the first
+  step left out while settling settles still. What was compared before the first
   word has counted at once and stays. A refused sample tells nothing. A clock set anew forgets the word; the sample that sets it may tell a new one.
 
 Before the report nobody can know: the first samples of a saccade are given as fine, swing and all.
@@ -106,16 +111,20 @@ axis), 37 times at twice that, and about 74,000 times at four times. Coarse's no
 
 ## What each may decide (the PI's decisions, `docs/decisions.md`)
 
-- **Holds go on counting on coarse while fine settles** after an eye movement (2026-12-25, "Yes, keep counting", as wl-xcon reports it from its own
-  dialog). The window is then widened by that eye's coarse noise, measured at calibration, and the hold breaks if the eye clearly leaves it. This
-  replaces "holds: fine only".
-  - **Never both good together**, as right after a restart (`shift` is None): a coarse sample counts as missing, and the console says why.
-  - *Agreed between the sessions of wl-xcon and wl-xgaze, not shown to the PI:* an eye without a noise figure gets the plain window, and the console says so.
-  - **A hold where only coarse holds**, also without settling, is judged in the same widened window, shown on the console and recorded with the trial
-    (the PI, 2026-12-19; XY-084).
+- **A hold where only coarse holds is judged, whatever the reason that fine is missing:** settling, P4 lost, or the 50 ms of waiting. The window is then
+  widened by that eye's coarse noise, measured at calibration, and the hold breaks if the eye clearly leaves it. It is shown on the console and recorded
+  with each trial (the PI, 2026-12-19, XY-084; for settling again on 2026-12-25, "Yes, keep counting", as wl-xcon reports it from its own dialog). That it holds
+  whatever the reason is how wl-xcon reads the answer of 2026-12-19 and builds it (2026-12-25). It replaces "holds: fine only".
+  - **While `shift` is None** a coarse sample counts as a missing one, and the console says why. So it is until P4 goes, or settling is told, after the
+    two signals were good together long enough to count: right after a restart, and also after having been together only while settling or for under 20 ms.
+  - *Agreed between the sessions of wl-xcon and wl-xgaze on 2026-12-25, not shown to the PI:* it goes sample by sample, also within one hold: a fine sample
+    is held to the plain window, a coarse one to the widened. Only holds widen it: a landing keeps its plain window on either signal. Each trial records
+    how much of the hold rested on coarse, and the widening used. A sample that counts as missing falls under wl-xcon's usual limit for missing ones. An eye
+    without a noise figure gets the plain window, and the console says so.
   - wl-xcon builds the hold. Nothing of it is in the reference.
 - **Other small movements: fine only.** Whether any of them may use coarse was not asked.
-- **Past about 10°, coarse decides landings only.**
+- **Past about 10°, coarse decides landings and holds** (the PI, 2026-12-25, "Yes, also far out"): the rule for holds is one for the whole screen. The window
+  there is wider, so small drifts of the eye may go unnoticed. It replaces "landings only" (round 4). Other small movements need fine there too.
 - **The fast rules may change the screen, never score.** Answers are always scored by the sure rule, wl-xcon's
   own detector, fed every sample. A firing with no sure saccade around it is a false start, counted and shown.
 
@@ -130,7 +139,8 @@ axis), 37 times at twice that, and about 74,000 times at four times. Coarse's no
 | A time more than 0.5 s before the last | The clock was set anew: start over with this sample, the shift forgotten. So one wild time can stop gaze for 0.5 s at most |
 | Any time that goes forward, however far | Taken |
 
-Two times within 1 ns count as equal where a length of time is judged (50 ms, 0.5 s).
+Two times within 1 ns count as equal where a length of time is judged (20 ms, 50 ms, 0.5 s). **Seconds counted from 1970
+in floating point cannot tell that:** they lie 0.24 µs apart. So compare whole nanoseconds, or count the seconds from the session's start.
 
 **`refused` is to be shown.** It should be 0.
 
@@ -140,8 +150,8 @@ JSON, one step to a line: `t`, `fine`, `coarse`, then the answers `x`, `y`, `sig
 fired). `null` is missing; `"nan"`, `"inf"` and `"-inf"` are those numbers. The head gives the rules' settings. All
 the rules are fed in one chain, as in a session. An answer may differ from the reference's by 1e-8 degrees; a
 signal's name or a firing may not differ at all. **Read the columns by the names in the head:** the traces `settling_*` have one more, `settling`,
-after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in the head. The others were not told, and have not changed by a byte. Their
-swing is made up. No trace tells a pupil's size; `tests/test_join.py` does, with settling too. `tools/try_joining.py --golden` writes them, `--check` compares.
+after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in the head. `settling_pupil` has `pupil_mm` between the two
+(`null`: no size). The others were told neither, and have not changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--check` compares.
 
 ## Not here
 
@@ -155,7 +165,8 @@ swing is made up. No trace tells a pupil's size; `tests/test_join.py` does, with
 
 Any change to an answer takes a new version, new golden traces in a new directory, and wl-xcon's agreement.
 The settings (0.5 s, 50 ms, 20 ms, 60°/s, the counts) are starting values, to be set again on real recordings. The 20 ms are ours: a guess
-until the delay of wl-xcon's detector is measured, and they must be longer than it.
+until the delay of wl-xcon's detector is measured, and they must be longer than it. At 500 a second they are at the edge already: the sure rule needs 8
+samples, 16 ms, by the count in [the ask](../asks/wl-xcon.md#2-joining-fine-and-coarse-and-the-fast-saccade-rule-the-designs-45).
 
 **An input that may be left out, and changes nothing where it is, is no such change:** `pupil_mm` and `settling` were both added within version 1.
 So the traces for settling stand in `join-v1` beside the old ones. A new directory would say that an old answer had changed.

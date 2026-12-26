@@ -490,6 +490,59 @@ def test_a_flicker_shorter_than_the_wait_is_forgotten_too():
     assert joiner.shift == pytest.approx(OFF_BACK)
 
 
+def in_turn(joiner, *parts, start=0.0):
+    """`(samples, fine, coarse, told)` one after the other at 1000/s, fine True, None or a place. The last answer."""
+    n = 0
+    for many, fine, coarse, told in parts:
+        for _ in range(many):
+            answer = joiner.step(start + n / 1000, (3.0, 2.0) if fine is True else fine, coarse and off((3.0, 2.0)), settling=told)
+            n += 1
+    return answer
+
+
+def test_a_false_p4_over_the_wait_is_in_no_shift():
+    joiner = join.Joiner()
+    answer = in_turn(joiner, (300, True, True, False), (20, None, True, False), (45, (9.0, 9.0), True, False),
+                     (20, None, True, False), (80, True, True, False), (1, None, True, False))
+    assert joiner.shift == pytest.approx(OFF_BACK) and answer == AT
+
+
+def test_a_false_p4_pushes_out_what_is_older_and_leaves_nothing():
+    """What slid out of the 0.5 s while it was believed possible does not come back when it is dropped."""
+    joiner = join.Joiner()
+    answer = in_turn(joiner, (15, True, True, False), (601, None, True, False), (25, (9.0, 9.0), True, False),
+                     (5, None, True, False), (51, True, None, False), (1, None, True, False))
+    assert joiner.shift is None and answer == (1.5, 2.8, "coarse")
+    # The shift there was stays, if there was one.
+    joiner = join.Joiner()
+    in_turn(joiner, (100, True, True, False), (601, None, True, False), (25, (9.0, 9.0), True, False),
+            (5, None, True, False), (51, True, None, False), (1, None, True, False))
+    assert joiner.shift == pytest.approx(OFF_BACK) and not joiner._apart
+
+
+def _with_ten_that_wait(joiner, *then):
+    """100 good, the last 10 of them 3° further apart, then P4 gone."""
+    for n, t in enumerate(ticks(0, 0.1)):
+        joiner.step(t, (6.0 if n >= 90 else 3.0, 2.0), off((3.0, 2.0)), settling=False)
+    in_turn(joiner, *then, start=0.1)
+    return joiner
+
+
+def test_a_flicker_drops_only_its_own():
+    """The good differences from before the loss still wait when it comes and goes. They count."""
+    joiner = _with_ten_that_wait(join.Joiner(), (3, None, True, False), (3, (9.0, 9.0), True, False), (30, None, True, False),
+                                 (51, True, None, False), (1, None, True, False))
+    assert joiner.shift == pytest.approx((1.5 + 3.0 * 10 / 100, -0.8))
+
+
+def test_the_shift_stands_still_when_settling_is_told_with_p4_gone():
+    """What waited has counted meanwhile. It is for the next shift, not for this one."""
+    joiner = _with_ten_that_wait(join.Joiner(), (40, None, True, False))
+    assert joiner.shift == pytest.approx(OFF_BACK) and len(joiner._apart) == 100
+    in_turn(joiner, (20, None, True, True), start=0.14)
+    assert joiner.shift == pytest.approx(OFF_BACK)
+
+
 def test_a_clock_set_anew_while_settling():
     joiner = join.Joiner()
     tell(joiner, ticks(10, 0.6), False)
@@ -565,6 +618,34 @@ def test_what_settles_teaches_no_slope_and_the_slope_is_used_while_it_does():
     joiner = learn(False)
     joiner.step(20.0, None, off((3.0, 2.0)), 3.0, settling=False)
     assert joiner.slope[0] > -0.4, "unmarked, the swing leans the slope: this test can see it"
+
+
+@pytest.mark.parametrize("settles", [False, True])
+def test_a_gap_counts_as_50_ms_toward_the_10_s(settles):
+    """A second without fine, or of settling, is not one that was learned from."""
+    def learn(until):
+        joiner = join.Joiner()
+        for t in ticks(0, until, 200):
+            mm, gone = 3.0 + 0.5 * math.sin(t), 9.0 - 1e-9 < t < 10.0 - 1e-9
+            joiner.step(t, None if gone and not settles else (3.0, 2.0), off((3.0 + 0.6 * mm, 2.0)), mm, settling=gone and settles)
+        joiner.step(until, None, off((3.0, 2.0)), 3.0, settling=False)
+        return joiner.slope
+    assert learn(10.9) is None
+    assert learn(11.2) == (pytest.approx(-0.6), pytest.approx(0, abs=1e-9))
+
+
+def test_the_slope_stands_still_on_coarse():
+    """What waited when P4 went is learned from while coarse is in use. It is for the next slope."""
+    joiner = join.Joiner()
+    for t in ticks(0, 20.0, 200):
+        mm = 3.0 + 0.3 * math.sqrt(2) * math.sin(t)
+        joiner.step(t, (6.0 if t > 19.984 else 3.0, 2.0), off((3.0 + 0.6 * mm, 2.0)), mm, settling=False)
+    joiner.step(20.0, None, off((3.0, 2.0)), mm, settling=False)
+    slope, learned = joiner.slope, joiner._learned
+    for t in ticks(20.005, 0.05, 200):
+        joiner.step(t, None, off((3.0, 2.0)), mm, settling=False)
+        assert joiner.slope == slope
+    assert joiner._learned > learned
 
 
 def test_what_waits_is_bounded():
@@ -775,7 +856,7 @@ def test_the_golden_traces():
             step = dict(zip(trace["columns"], row))
             t, x, y, name, sped, past = (step[k] for k in ("t", "x", "y", "signal", "fast", "crossed"))
             pair = [None if p is None else tuple(map(float, p)) for p in (step["fine"], step["coarse"])]
-            answer = joiner.step(float(t), *pair, settling=step.get("settling"))
+            answer = joiner.step(float(t), *pair, pupil_mm=step.get("pupil_mm"), settling=step.get("settling"))
             assert answer[2] == name, (path.stem, t)
             assert answer[:2] == pytest.approx((_number(x), _number(y)), abs=1e-8, nan_ok=True), (path.stem, t)
             assert fast.step(float(t), *answer[:2]) == sped, (path.stem, t)
@@ -788,8 +869,10 @@ def test_the_settling_traces_hold_what_they_are_for():
     """Every word told and none, both signals while it settles, and fine good but not given."""
     seen = set()
     for path in GOLDEN.glob("settling_*.json"):
-        for _, fine, coarse, settling, _, _, name, _, _ in json.loads(path.read_text(encoding="utf-8"))["steps"]:
-            seen.add((settling, fine is not None, coarse is not None, name))
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        for row in trace["steps"]:
+            step = dict(zip(trace["columns"], row))
+            seen.add((step["settling"], step["fine"] is not None, step["coarse"] is not None, step["signal"]))
     assert {(True, True, True, "coarse"), (True, True, False, None), (True, False, True, "coarse"), (True, False, False, None),
             (False, True, True, "coarse"), (False, True, True, "fine"), (None, True, True, "coarse"), (None, True, True, "fine")} <= seen
     assert not {s for s in seen if s[0] and s[3] == "fine"}
