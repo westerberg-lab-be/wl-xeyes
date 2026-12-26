@@ -10,6 +10,7 @@
 //     swap                  XGAZE_ONE is taken away, and XGAZE_OTHER comes in under its name (a storage that went and came back)
 //     touch                 one byte of XGAZE_ONE is changed, and its times are set back
 //     misread               the first time XGAZE_ONE is read, one bit comes wrong; at no call in particular
+//     unread                XGAZE_ONE cannot be read, as when a network storage stumbles; at no call in particular
 //     lock                  the folder XGAZE_ONE is being recorded to from now on
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -118,6 +119,11 @@ ssize_t write(int fd, const void* data, size_t size) {
 }
 
 ssize_t read(int fd, void* data, size_t size) {
+  static const bool unread = word("XGAZE_DO") == "unread";
+  if (unread && path_of(fd) == word("XGAZE_ONE")) {
+    errno = EIO;
+    return -1;
+  }
   const ssize_t got = real<ssize_t (*)(int, void*, size_t)>("read")(fd, data, size);
   static bool done = word("XGAZE_DO") != "misread";
   if (!done && got > 0 && path_of(fd) == word("XGAZE_ONE")) {

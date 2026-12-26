@@ -13,7 +13,7 @@ summary: >-
   cameras, finds each eye's pupil and two lamp reflections (P1 and P4) in every
   image, and sends every result to wl-xcon with its time and an honest "good"
   or "not good, because". It also records the measurements and the video for
-  wl-xpreproc. Written from published papers only.
+  wl-xsavefile. Written from published papers only.
 
 status:
   phase: >-
@@ -115,6 +115,16 @@ third_party:
     why: >-
       Opens the console mock-ups and the comparison's page in a browser and
       measures them. Tests only.
+  - name: svt-av1
+    constraint: ">=4.3"
+    why: >-
+      A developer's program: tools/measure_after.py times the making of small
+      eye videos with it. 4.3.0 is the only version tried; Ubuntu's own are older.
+  - name: dav1d
+    constraint: ">=1.5.5"
+    why: >-
+      A developer's program: tools/measure_after.py decodes those videos with it.
+      1.5.5 is the only version tried; Ubuntu's own are older.
 
 requires: []
 
@@ -126,7 +136,7 @@ consumes:
   - name: barcode-codec
     why: >-
       Every frame carries the state of the sync box's barcode line, which is how
-      wl-xpreproc places the eye file on the session's clock. This package
+      wl-xsavefile places the eye file on the session's clock. This package
       records the line and decodes it only to check it.
 
 publishes:
@@ -152,7 +162,7 @@ publishes:
       recording of a session. The files describe their own columns. Format
       version 1, frozen 2026-12-21: a change to its bytes is version 2. Golden
       sessions at 1000 and 500 images a second, one whose program was killed,
-      and the cases wl-xpreproc's reader is checked against, in
+      and the cases wl-xsavefile's reader is checked against, in
       tests/golden/files-v1/.
   - name: xeyes-improved
     kind: document
@@ -162,7 +172,7 @@ publishes:
       A recording read again after the session, with its own settings or better
       ones: the rows of xeyes-files, and for each eye whether it was read from
       the video, from the kept pixels, or not at all. Beside the video; nothing
-      recorded is changed. Format version 0 until wl-xpreproc agrees to it
+      recorded is changed. Format version 0 until wl-xsavefile agrees to it
       (docs/asks/wl-xpreproc.md).
   - name: eye-control
     kind: document
@@ -214,3 +224,29 @@ publishes:
       given. Version 1, with golden traces in tests/golden/join-v1/ and a
       reference in wl_xgaze/join.py. Tried on simulated eyes only. wl-xcon owns
       it once it adopts it (docs/asks/wl-xcon.md); provisional until then.
+
+tools:
+  - name: console-look
+    at: docs/mockups/console.css
+    topics: [brand, console, style, mockup]
+    what: >-
+      The lab console's colors, type and parts as one style sheet, dark only,
+      for mock-ups of its pages. Written here after wl-xcon's console.
+  - name: console-fonts
+    at: docs/mockups/fonts
+    topics: [brand, console, style, fonts]
+    what: >-
+      The console's fonts as files, with their licenses, so that a page asks
+      nothing of the internet. The font files are wl-xcon's, unchanged, in one
+      folder; the license texts are named after the fonts.
+    forked_from:
+      package: wl-xcon
+      at: wl_xcon/fonts
+      commit: 1d79a5584285f3029ed386618009d149cf0a10b2
+  - name: page-layout-test
+    at: tests/test_mockups.py
+    topics: [testing, console, mockup]
+    what: >-
+      Opens each mock-up in a real browser at two widths and finds text that
+      overlaps, is cut or is crowded. The rest of the file tests this package's
+      own pages.

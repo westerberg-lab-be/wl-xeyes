@@ -62,7 +62,7 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
 4. **Count false starts and show them**: a firing at `t` with no sure saccade that began by `t` and had not ended before
    the first of the samples it fired on. Judge that at the trial's end, when the sure rule has seen all it needs.
 5. **Feed the sure rule every sample,** in order. Today it is fed one for each displayed frame.
-6. **Set the sure rule's sample counts again, with wl-xpreproc**, so both detect alike. It needs 8 samples (`HALF_WINDOW`
+6. **Set the sure rule's sample counts again, with wl-xsavefile**, so both detect alike. It needs 8 samples (`HALF_WINDOW`
    2 and `min_duration_samples` 6): 16 ms at 500/s but 8 ms at 1000/s, half of what it was set for. `warmup_samples` 50,
    `refresh_every` 50 and `history` 1000 halve as well. Better in ms than in samples.
    **Keep `min_duration_samples` above 4:** when gaze goes back to fine it can jump, and one jump is in 4 of that rule's

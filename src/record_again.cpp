@@ -914,8 +914,8 @@ RetrackCounts read_all(const RetrackOptions& options) {
     if (options.say) options.say(line);
   };
   const Json about = json_of(session / "live.json"), stored = json_of(storage / "storage.json");
-  if (about.value("format", "") != "xeyes-files" || about.value("version", -1) != 1) no("live.json: not xeyes-files version 1");
-  if (stored.value("format", "") != "xeyes-storage" || stored.value("version", -1) != 1) no("storage.json: not xeyes-storage version 1");
+  if (about.value("format", "") != "xeyes-files" || about.value("version", Json()) != 1) no("live.json: not xeyes-files version 1");
+  if (stored.value("format", "") != "xeyes-storage" || stored.value("version", Json()) != 1) no("storage.json: not xeyes-storage version 1");
   const std::string id = about.at("recording");
   if (stored.at("recording") != id) no("these two folders are of two different recordings");
   const Descriptor held = held_to_read(storage, stored);

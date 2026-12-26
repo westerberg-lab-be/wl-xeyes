@@ -30,7 +30,7 @@ from wl_xgaze.live import Flag, Mark
 from wl_xgaze.rawvideo import Eye, Record
 
 FORMAT = "xeyes-files"
-#: 0 until wl-xpreproc has agreed to the format (`docs/asks/wl-xpreproc.md`).
+#: 0 until wl-xsavefile has agreed to the format (`docs/asks/wl-xpreproc.md`).
 FORMAT_VERSION = 1
 #: What two cameras on one trigger may differ by (`kTogetherNs`), and what a camera's clock may gain on this PC's in 1 s
 #: (`ClockPair::kFastest` and `kWander`): for `Session.middles`.
@@ -720,7 +720,7 @@ def _differs(name: str, size: int, crc: int, said: dict) -> list[str]:
 
 
 def done(session: str | Path) -> dict | None:
-    """What `<session>/xeyes/DONE` says, or None while there is none: wl-xpreproc's DoneMarker, version 1, YAML, which `xgaze-copy --session`
+    """What `<session>/xeyes/DONE` says, or None while there is none: wl-xsavefile's DoneMarker, version 1, YAML, which `xgaze-copy --session`
     writes last, once the session is over and each recording is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE")."""
     import yaml  # tests and tools only: nothing in a session reads DONE
 
