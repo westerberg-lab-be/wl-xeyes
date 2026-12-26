@@ -15,7 +15,7 @@ it is on `main`, and nothing is ordered.
 - **Task 18a is built and reviewed, its review's fixes made:** `pulse_mark`, whether each eye's pulse is certain, is in the live sample (`docs/contracts/live-sample.md`), in both languages, with three golden files. The
   format is still version 1, and what the tracker sends has not changed by a byte: it writes 0, not stated, until Task 18.
 - **Task 3 is built, not reviewed (branch `eye-box-proto`):** `eyebox-proto`, the wire format in Rust, `no_std`, held to `tests/golden/box-v1/` from Rust and from Python (`examples/echo.rs`). It decides nothing; what
-  it gives the later tasks is in the plan's Task 3, as built. The reference names one fault otherwise than the contract (XY-152).
+  it gives the later tasks is in the plan's Task 3, as built. The reference names one fault otherwise than the contract (XY-153).
 - **Next: Tasks 4 and 8**; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
 - **The neighbors** (`docs/asks/`): wl-xcon agreed to all of its part 7 in writing on 2026-12-25 (4181c49). New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader; wl-xcon can build against it. What we owe

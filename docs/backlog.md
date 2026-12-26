@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xgaze, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-153.** (XY-120 to XY-122 and XY-149 to XY-151 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-154.** (XY-120 to XY-122 and XY-149 to XY-151 are taken by branch `files-v2`; XY-126 to XY-130 were set aside and not used.)
 
 ## Brainstorms queued for the PI
 - **XY-036** Decide how the fine signal is used in a saccade and the 50 to 65 ms after it, when the lens swings and P4 and the pupil lag and overshoot while P1 stays calm (Tabernero and Artal 2014, doi 10.1371/journal.pone.0095764; Nyström et al. 2025, doi 10.3758/s13428-025-02862-5). — 2026-12-13, [design §4.5](superpowers/specs/2026-12-12-wl-xeyes-design.md#45-coarse-signal-saccades-settings) — waits on: the PI
@@ -76,7 +76,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Deferred defects
 
-- **XY-152** `wl_xgaze.eyebox.read_stream` says `length` or `status` of a frame that went the wrong way and is also wrong in that; the contract's order puts `kind` first, as `eyebox-proto` does. Either way it is one bad frame. Give `stream.json` a case of it with the mend. — 2026-12-25, [the contract](contracts/eye-box.md#1-the-line-and-its-frames) — waits on: nothing
+- **XY-153** `wl_xgaze.eyebox.read_stream` says `length` or `status` of a frame that went the wrong way and is also wrong in that; the contract's order puts `kind` first, as `eyebox-proto` does. Either way it is one bad frame. Give `stream.json` a case of it with the mend. — 2026-12-25, [the contract](contracts/eye-box.md#1-the-line-and-its-frames) — waits on: nothing
 - **XY-049** Use the measured µm per pixel (`optics.um_per_px`) for every mm the tracker gives, or say why not: today it is recorded and the camera file's nominal scale is used. — 2026-12-13, [the files](contracts/xeyes-files.md#what-livejson-says-of-the-program-and-the-rig) — waits on: a measured scale on the rig
 - **XY-051** `Tracker.one_wrong_count_does_not_cost_the_other_eye_for_good` fails under load, its 100th message not in 10 s: 2 of 5 full ctest runs on `build-1` while another build ran. — 2026-12-13, [the test](../tests/cpp/track_test.cpp) — waits on: nothing
 - **XY-057** Under the thread sanitizer on a development Mac `ChangingFast.no_sample_is_measured_with_one_and_says_the_other` (125 samples seen, not over 200) and both `Preview/PicturesStandStill.pictures_never_slow_the_path` (the tracker not done in time) fail every run, alone too, at `b1717d5` as after Task 12b; the plain build passes them. — 2026-12-13, [the preview test](../tests/cpp/preview_test.cpp) — waits on: nothing

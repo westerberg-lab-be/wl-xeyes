@@ -60,6 +60,13 @@ impl Dice {
 // The golden files -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
+fn the_line_runs_at_the_contracts_speed() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/contracts/eye-box.md")).unwrap();
+    let baud = text.split_once("1 stop bit, ").unwrap().1.split_once(" baud").unwrap().0;
+    assert_eq!(baud.replace(' ', "").parse(), Ok(BOX_BAUD));
+}
+
+#[test]
 fn golden_cases_round_trip() {
     for case in golden("cases") {
         let made = json::encode(&case).unwrap_or_else(|| panic!("{} is not encoded", case["name"]));

@@ -265,6 +265,7 @@ statuses! {
 macro_rules! report {
     ($($field:ident: $type:ty),* $(,)?) => {
         /// The 74 bytes that answer `report`: the contract's part 4, by its fields' names and in their order.
+        /// Its numbers are as they came: a `head` that the contract does not name is never to be taken for the one expected.
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct Report {
             $(pub $field: $type,)*
