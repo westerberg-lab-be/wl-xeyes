@@ -1,6 +1,6 @@
 # CHECKPOINT — wl-xgaze
 
-Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-25, branch `eye-box-proto`, off `eye-box-build` at f3cba6b.
+Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-25, branch `eye-box-build`.
 
 ## Now: the eye box, on `eye-box-build`
 
@@ -14,9 +14,12 @@ it is on `main`, and nothing is ordered.
   2026-12-25 what a restart of the box does: "Back on by itself, with memory", but "only after a restart" of its own program, not at the third in 10 minutes, and that the behavior lamps come back alone after every restart in an open session, "at any time", and after our own programs' silence (part 6; Call 21). `traces.json` and `restarts.json` are what the firmware, `eyebox-sim` and the tracker are held to. He has answered on the cable alone (the same rule) and on sessions that nobody closed (no limit). For his next review: the choices marked [dark]. New with wl-xcon: `order` (Call 42; the ask's 7.8).
 - **Task 18a is built and reviewed, its review's fixes made:** `pulse_mark`, whether each eye's pulse is certain, is in the live sample (`docs/contracts/live-sample.md`), in both languages, with three golden files. The
   format is still version 1, and what the tracker sends has not changed by a byte: it writes 0, not stated, until Task 18.
-- **Task 3 is built, not reviewed (branch `eye-box-proto`):** `eyebox-proto`, the wire format in Rust, `no_std`, held to `tests/golden/box-v1/` from Rust and from Python (`examples/echo.rs`). It decides nothing; what
+- **Task 3 is built and reviewed, no defect found in the format:** `eyebox-proto`, the wire format in Rust, `no_std`, held to `tests/golden/box-v1/` from Rust and from Python (`examples/echo.rs`). It decides nothing; what
   it gives the later tasks is in the plan's Task 3, as built. The reference names one fault otherwise than the contract (XY-153).
-- **Next: Tasks 4 and 8**; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
+- **Settling is built and reviewed** (`docs/contracts/joining.md`): after a saccade the joined gaze goes by the coarse signal until the fine one has settled, and holds go on counting on it, past 10° too (the PI,
+  2026-12-25). wl-xcon builds the live half (its XC-978) against it; how long settling lasts waits for a real eye (XY-152).
+- **The PI's order (2026-12-25): version 2 of the files comes first**, by its plan on branch `files-v2-first`, then the rest of this box.
+- **Then, for the box: Tasks 4 and 8**; 5, 6 and 7; 6a, the box's note in its flash; 9; 10. Tasks 12 and 13 can start now too, since `xcore/` is on `main`. Every welfare task goes to the PI as built before it goes to `main`.
 - **The cameras are tentative:** a Basler pair (the PI, 2026-12-23). It replaces nothing for good yet: 12 February 2027 is the last date to order the Blackfly pair of 2026-12-19. No real camera has run.
 - **The neighbors** (`docs/asks/`): wl-xcon agreed to all of its part 7 in writing on 2026-12-25 (4181c49). New from it: `without_eyes`, and `pulse_mark`, a mark for each eye in the live sample, agreed with every reader; wl-xcon can build against it. What we owe
   it is in Tasks 15 and 16. wl-sync, wl-xspectator and wl-xpreproc have not been sent their parts of that day; nor have wl-xpreproc's items 13 to 15 and wl-stack's.
