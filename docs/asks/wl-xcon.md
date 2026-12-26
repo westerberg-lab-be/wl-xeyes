@@ -49,7 +49,10 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
 1. **Build the joining**, one for each eye, and hand it the pupil's size (`pupil_mm`, from the same sample; added 2026-12-23, [why](../contracts/joining.md)), after the maps. Pupil − P1 needs a map of its own for that. Give it one
    step for each pulse, a step with neither signal where `pulse` or `gap` shows one missing, and start over at a new run
    number. Keep the signal's name with every gaze sample, in the record too.
-2. **Holds use fine only**, and so does anything that judges a small movement. Past about 10°, coarse decides landings
+   **Tell it `settling`** on every step, true or false (added 2026-12-25, agreed; your XC-978, [the rules](../contracts/joining.md#while-fine-settles-stept-fine-coarse-pupil_mm-settling)): true from
+   your detector's report of a saccade until a fixed time after its end, a setting of yours that has not been measured. Mark it in your files too. The traces are `settling_*.json`.
+2. **Holds go on counting on coarse while fine settles**, in a window widened by that eye's coarse noise ([the PI's rule and what we agreed](../contracts/joining.md#what-each-may-decide-the-pis-decisions-docsdecisionsmd),
+   2026-12-25; it replaces "holds use fine only"). Anything else that judges a small movement uses fine only. Past about 10°, coarse decides landings
    only.
 3. **Build both fast rules**, a choice in each task beside the sure one: 3 speeds running above 60°/s, or 2 samples
    past a line. All of these numbers are console settings. They may change the screen. **Score always by the sure rule.**
@@ -61,7 +64,7 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
    `refresh_every` 50 and `history` 1000 halve as well. Better in ms than in samples.
    **Keep `min_duration_samples` above 4:** when gaze goes back to fine it can jump, and one jump is in 4 of that rule's
    velocities running. With 6, as now, a jump alone makes no saccade.
-7. **Show on the console:** fine or coarse; coarse "not shifted" while `shift` is None; `refused` if it is not 0.
+7. **Show on the console:** fine or coarse; coarse "not shifted" while `shift` is None, and that a hold then counts it as missing; an eye without a coarse noise figure; `refused` if it is not 0.
 
 **The 50 ms wait before an answer is scored is welfare item 3** (the design, §7): reward comes 50 ms later, and a trial can
 end as "blink" with neither reward nor error. wl-xcon builds it, in its welfare-reviewed code, and **the PI reviews it before

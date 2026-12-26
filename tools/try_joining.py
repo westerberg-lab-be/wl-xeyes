@@ -207,8 +207,8 @@ def record(date: str) -> str:
         "",
         "## What a P4 missed now and then costs",
         "",
-        "Each miss means 50 ms on coarse, so misses scattered one at a time cost far more than their number. Holds use fine",
-        "only and would break that often. A whole image lost, both signals with it, costs only itself.",
+        "Each miss means 50 ms on coarse, so misses scattered one at a time cost far more than their number. A whole",
+        "image lost, both signals with it, costs only itself.",
         "",
         *lost_table(),
         "",
@@ -226,10 +226,10 @@ COARSE_OFF = (-1.5, 0.8)
 LINE = (5.0, 0.0, 1.0, 0.0)
 
 
-def _still(seconds: float, rate: int, seed: int = 1, at=(3.0, 2.0)) -> list[list]:
+def _still(seconds: float, rate: int, seed: int = 1, at=(3.0, 2.0), noise_deg: float = NOISE_DEG) -> list[list]:
     """Steps `[t, fine, coarse]` of an eye in fixation, coarse off by a fixed amount and noisier."""
-    fine = np.array(fixation(seconds, rate, NOISE_DEG, seed)) + at
-    noise = np.random.default_rng(seed + 100).normal(0, 2 * NOISE_DEG, fine.shape)
+    fine = np.array(fixation(seconds, rate, noise_deg, seed)) + at
+    noise = np.random.default_rng(seed + 100).normal(0, 2 * noise_deg, fine.shape)
     return [[n / rate, tuple(f), tuple(c)] for n, (f, c) in enumerate(zip(fine.tolist(), (fine + COARSE_OFF + noise).tolist()))]
 
 
@@ -293,6 +293,45 @@ def _bad_times_and_numbers() -> list[list]:
     return steps + [[0.5 + t, f, c] for t, f, c in steps[:3]] + steps[:3]  # the clock set back by 0.5 s and more
 
 
+def swinging(rate: int, noise_deg: float = NOISE_DEG) -> tuple[list[list], list[tuple[float, float]]]:
+    """Steps `[t, fine, coarse, settling]` of 10° right at 0.2 s and back at 0.45 s, and where the eye was. **The swing is made up** (ours):
+    in a saccade of 45 ms fine lags by up to 0.8°, and then it rings, 1° at 40 a second, a third of it left every 15 ms. Coarse has none.
+    Settling is told 8 ms after a saccade began, as a detector would, until 60 ms after its end."""
+    steps, truth = _still(0.7, rate, at=(0.0, 0.0), noise_deg=noise_deg), []
+    for step in steps:
+        x, swing, settling = 0.0, 0.0, False
+        for begins, way in ((0.2, 1), (0.45, -1)):
+            since = step[0] - begins
+            s = min(max(since / 0.045, 0.0), 1.0)
+            x += way * 10 * s**3 * (10 - 15 * s + 6 * s**2)
+            swing -= way * 0.8 * 16 * s**2 * (1 - s) ** 2
+            if since > 0.045:
+                swing += way * math.exp(-(since - 0.045) / 0.015) * math.sin(2 * math.pi * 40 * (since - 0.045))
+            settling = settling or 0.008 - 1e-9 < since < 0.105 - 1e-9
+        truth.append((step[1][0] + x, step[1][1]))
+        step[1], step[2] = (truth[-1][0] + swing, truth[-1][1]), (step[2][0] + x, step[2][1])
+        step.append(settling)
+    return steps, truth
+
+
+def _settling_and_losses() -> list[list]:
+    """The losses, left-out words and new clock that `TRACES` names."""
+    steps = _still(0.8, 1000)
+    _lose(steps, 0.002, 0.005, fine=False, coarse=True)
+    _lose(steps, 0.150, 0.170)
+    _lose(steps, 0.300, 0.302, coarse=True)
+    _lose(steps, 0.380, 0.390)
+    _lose(steps, 0.560, 0.600)
+    told = [(0, 0.010, True), (0.010, 0.140, False), (0.140, 0.200, True), (0.200, 0.290, False), (0.290, 0.390, True),
+            (0.390, 0.450, False), (0.450, 0.451, True), (0.451, 0.470, None), (0.470, 0.480, False), (0.480, 0.490, True),
+            (0.490, 0.500, False), (0.500, 0.550, None), (0.550, 0.620, False), (0.620, 0.630, True), (0.630, 0.780, False),
+            (0.780, 0.801, True)]
+    for step in steps:
+        step.append(next(word for start, end, word in told if start <= step[0] < end))
+    steps[700] = [0.690, (9.0, 9.0), (9.0, 9.0), True]  # refused, so nothing of it is told
+    return steps + [[t, f, c, n < 20] for n, (t, f, c, _) in enumerate(steps[:100])]  # the clock set back while settling
+
+
 TRACES = {
     "p4_lost_and_back": (1000, "P4 goes at 0.6 s, flickers for 20 ms, and is back for good at 0.73 s",
                          lambda: _p4_lost_and_back(1000)),
@@ -305,6 +344,11 @@ TRACES = {
     "saccades_500": (500, "the same at 500/s", lambda: _saccades(500)),
     "bad_times_and_numbers": (1000, "times that repeat, go back or are none; numbers that are none; a clock set back",
                               _bad_times_and_numbers),
+    "settling_saccades": (1000, "10° right at 0.2 s and back at 0.45 s; fine swings in each and after it (made up), settling told from 8 ms "
+                          "after its start to 60 ms after its end", lambda: swinging(1000)[0]),
+    "settling_saccades_500": (500, "the same at 500/s", lambda: swinging(500)[0]),
+    "settling_and_losses": (1000, "settling from the first sample; fine, coarse or both lost inside it; P4 back late in it; told on some steps "
+                            "only; begun again 10 ms after it ended; a sample refused; the clock set back while settling", _settling_and_losses),
 }
 
 
@@ -320,18 +364,20 @@ def _plain(value):
 def golden() -> dict[str, bytes]:
     files = {}
     for name, (rate, says, make) in TRACES.items():
+        steps = make()
+        told = len(steps[0]) == 4  # the traces from before settling was told stay as they are, byte for byte
         joiner, fast, crossed = join.Joiner(), join.Fast(), join.Crossed(join.Line(*LINE))
         head = {
             "format": 1, "says": says, "simulated": True, "rate_hz": rate, "keep_s": joiner.keep_s, "back_s": joiner.back_s,
-            "speed_deg_s": fast.speed_deg_s, "speed_samples": fast.samples, "line": list(LINE),
+            **({"settle_wait_s": joiner.settle_wait_s} if told else {}), "speed_deg_s": fast.speed_deg_s, "speed_samples": fast.samples, "line": list(LINE),
             "line_samples": crossed.samples,
-            "columns": ["t", "fine", "coarse", "x", "y", "signal", "fast", "crossed"],
+            "columns": ["t", "fine", "coarse", *(["settling"] if told else []), "x", "y", "signal", "fast", "crossed"],
         }
         rows = []
-        for step in make():
-            t, fine, coarse = given = [_plain(v) for v in step]
+        for step in steps:
+            t, fine, coarse, *settling = given = [_plain(v) for v in step]
             pairs = [None if p is None else tuple(map(float, p)) for p in (fine, coarse)]
-            x, y, signal = joiner.step(float(t), *pairs)
+            x, y, signal = joiner.step(float(t), *pairs, settling=settling[0] if told else None)
             at = [None if math.isnan(v) else round(v, 9) for v in (x, y)]
             rows.append(json.dumps([*given, *at, signal, fast.step(float(t), x, y), crossed.step(float(t), x, y)],
                                    allow_nan=False))

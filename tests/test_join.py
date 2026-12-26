@@ -271,7 +271,8 @@ def test_a_clock_set_back_starts_everything_over():
 
 
 def test_settings_that_mean_nothing_are_refused():
-    for bad in ({"keep_s": 0}, {"keep_s": NAN}, {"keep_s": INF}, {"back_s": -0.001}, {"back_s": NAN}, {"back_s": INF}):
+    for bad in ({"keep_s": 0}, {"keep_s": NAN}, {"keep_s": INF}, {"back_s": -0.001}, {"back_s": NAN}, {"back_s": INF},
+                {"settle_wait_s": -0.001}, {"settle_wait_s": NAN}, {"settle_wait_s": INF}):
         with pytest.raises(ValueError):
             join.Joiner(**bad)
     for bad in ({"speed_deg_s": 0}, {"speed_deg_s": NAN}, {"speed_deg_s": INF}, {"samples": 0}, {"samples": 2.5}):
@@ -282,6 +283,320 @@ def test_settings_that_mean_nothing_are_refused():
             join.Line(*bad)
     with pytest.raises(ValueError):
         join.Crossed(join.Line(0, 0, 1, 0), samples=0)
+
+
+# ------------------------------------------------------------------------------------- settling
+
+
+def tell(joiner, times, settling, fine=True, coarse=True, at=(3.0, 2.0)):
+    """`feed`, told `settling`."""
+    answer, names = None, []
+    for t in times:
+        answer = joiner.step(t, at if fine else None, off(at) if coarse else None, settling=settling)
+        names.append(answer[2])
+    return answer, names
+
+
+OFF_BACK = (1.5, -0.8)  # the shift that undoes `OFF`
+AT = (pytest.approx(3.0), pytest.approx(2.0), "coarse")
+
+
+@RATES
+def test_while_settling_coarse_is_given_however_good_fine_is(rate):
+    joiner = join.Joiner()
+    assert set(tell(joiner, ticks(0, 0.6, rate), False)[1]) == {"fine"}
+    for t in ticks(0.6, 0.2, rate):  # far longer than `back_s`, with fine good and far off
+        assert joiner.step(t, (9.0, 9.0), off((3.0, 2.0)), settling=True) == AT
+    assert nowhere(joiner.step(0.8, (3.0, 2.0), None, settling=True)), "coarse missing too: fine is no stand-in"
+    assert nowhere(joiner.step(0.8 + 1 / rate, None, None, settling=True))
+    assert joiner.step(0.8 + 2 / rate, None, off((3.0, 2.0)), settling=True) == AT
+
+
+@RATES
+@pytest.mark.parametrize("p4_back,ends,given", [
+    (None, 0.010, 0.010),  # never lost, and good for long before: at the end of settling
+    (0.010, 0.100, 0.100),  # the 50 ms were over inside settling
+    (0.010, 0.060, 0.060),  # both at once
+    (0.012, 0.060, 0.062),  # one sample at 500/s, two at 1000/s, are still wanting
+    (0.030, 0.060, 0.080),
+    (0.070, 0.060, 0.120),
+])
+def test_fine_is_back_at_the_later_of_the_end_of_settling_and_50_ms_of_good(rate, p4_back, ends, given):
+    for start in (0.6, 86_400.1):
+        joiner = join.Joiner()
+        tell(joiner, ticks(start - 0.6, 0.6, rate), False)
+        came = []
+        for n in range(round(0.2 * rate)):
+            after = n / rate
+            good = p4_back is None or after > p4_back - 1e-9
+            came.append(joiner.step(start + after, (3.0, 2.0) if good else None, off((3.0, 2.0)), settling=after < ends - 1e-9)[2])
+        first = round(given * rate)
+        assert came == ["coarse"] * first + ["fine"] * (len(came) - first)
+
+
+@RATES
+@pytest.mark.parametrize("with_coarse", [True, False])
+def test_fine_lost_inside_settling_starts_the_50_ms_again(rate, with_coarse):
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.6, rate), False)
+    tell(joiner, ticks(0.6, 0.04, rate), True)
+    tell(joiner, [0.64], True, fine=False, coarse=with_coarse)
+    back = 0.64 + 1 / rate
+    tell(joiner, ticks(back, 0.02, rate), True)
+    _, names = tell(joiner, ticks(back + 0.02, 0.05, rate), False)
+    assert names == ["coarse"] * round(0.03 * rate) + ["fine"] * round(0.02 * rate)
+
+
+def test_the_run_of_good_fine_begins_after_the_last_step_without_it():
+    """Also where that step came before settling, and was an image lost whole, which did not end fine."""
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.6), False)
+    tell(joiner, [0.6], False, fine=False, coarse=False)
+    assert tell(joiner, ticks(0.601, 0.005), False)[1] == ["fine"] * 5
+    tell(joiner, ticks(0.606, 0.01), True)
+    assert tell(joiner, ticks(0.616, 0.05), False)[1] == ["coarse"] * 35 + ["fine"] * 15
+
+
+@RATES
+def test_the_first_sample_of_a_session_while_settling(rate):
+    """Fine is not given at once, and coarse is unshifted and says so."""
+    joiner = join.Joiner()
+    assert joiner.step(0.0, (3.0, 2.0), (1.0, 1.0), settling=True) == (1.0, 1.0, "coarse")
+    assert joiner.shift is None
+    tell(joiner, ticks(1 / rate, 0.03, rate), True)
+    assert joiner.shift is None, "seen together only while settling"
+    names = tell(joiner, ticks(0.03 + 1 / rate, 0.04, rate), False)[1]
+    assert names.index("fine") == round(0.02 * rate) - 1 and set(names) == {"coarse", "fine"}
+    joiner = join.Joiner()
+    assert nowhere(joiner.step(0.0, (3.0, 2.0), None, settling=True))
+    assert tell(joiner, ticks(1 / rate, 0.06, rate), False, coarse=False)[1].index("fine") == round(0.05 * rate) - 1
+
+
+def _counting(rate, start=0.0, seconds=1.0, **kw):
+    """Fine − coarse is the sample's own number, so the shift tells which ones it is the mean of."""
+    joiner = join.Joiner(**kw)
+    for n in range(round(seconds * rate)):
+        joiner.step(start + n / rate, (0.0, 0.0), (-n, 0.0), settling=False)
+    return joiner
+
+
+@RATES
+@pytest.mark.parametrize("start", [0.0, 86_400.1])
+def test_what_waits_for_20_ms_is_not_in_the_shift(rate, start):
+    """0.5 s of differences that counted, the wait on top. Exactly 20 ms old counts, but not if settling is told on that very step."""
+    kept, wait = round(0.5 * rate), round(0.02 * rate)
+    joiner = _counting(rate, start)
+    joiner.step(start + 1.0, None, (0.0, 0.0), settling=False)
+    newest = rate - wait
+    assert joiner.shift[0] == pytest.approx(newest - (kept - 1) / 2, abs=1e-9)
+    joiner = _counting(rate, start)
+    joiner.step(start + 1.0, (0.0, 0.0), (0.0, 0.0), settling=True)
+    assert joiner.shift[0] == pytest.approx(newest - 1 - (kept - 1) / 2, abs=1e-9)
+
+
+def test_the_age_of_a_difference_goes_by_time_not_by_steps():
+    for told, shift in ((0.0200, None), (0.0205, (1.5, -0.8))):
+        joiner = join.Joiner()
+        tell(joiner, [0.0], False)
+        tell(joiner, [told], True)
+        assert joiner.shift == (shift and pytest.approx(shift))
+    for lost, shift in ((0.0195, None), (0.0200, (1.5, -0.8))):
+        joiner = join.Joiner()
+        tell(joiner, [0.0], False)
+        tell(joiner, [lost], False, fine=False)
+        assert joiner.shift == (shift and pytest.approx(shift))
+
+
+@RATES
+def test_the_wait_is_a_setting(rate):
+    joiner = _counting(rate, settle_wait_s=0.0)
+    joiner.step(1.0, None, (0.0, 0.0), settling=True)
+    assert joiner.shift[0] == pytest.approx(rate - 1 - (rate / 2 - 1) / 2), "none waits"
+    joiner = _counting(rate, settle_wait_s=0.1)
+    joiner.step(1.0, None, (0.0, 0.0), settling=True)
+    assert joiner.shift[0] == pytest.approx(0.9 * rate - 1 - (rate / 2 - 1) / 2)
+
+
+@RATES
+def test_differences_of_settling_enter_no_shift(rate):
+    """Neither do those of the time just before it was told, however often it is told."""
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.3, rate), False)
+    for start in (0.3, 0.42, 0.54):
+        for t in ticks(start, 0.12, rate):
+            since = t - start
+            swings = since < 0.079
+            joiner.step(t, (8.0, -8.0) if swings else (3.0, 2.0), off((3.0, 2.0)), settling=0.019 < since < 0.079)
+        assert joiner.shift == pytest.approx((1.5, -0.8))
+    joiner.step(0.66, None, off((3.0, 2.0)), settling=False)
+    assert joiner.shift == pytest.approx((1.5, -0.8))
+
+
+@RATES
+def test_settling_that_begins_again(rate):
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.3, rate), False)
+    # Before it ended: it goes on, and so does the run of good fine.
+    assert set(tell(joiner, ticks(0.3, 0.09, rate), True)[1]) == {"coarse"}
+    # 10 ms after it ended: what waited is dropped, the shift is the old one, and fine is given again as soon as it ends.
+    for t in ticks(0.39, 0.01, rate):
+        assert joiner.step(t, (9.0, 9.0), off((3.0, 2.0)), settling=False)[2] == "fine"
+    for t in ticks(0.40, 0.03, rate):
+        assert joiner.step(t, (9.0, 9.0), off((3.0, 2.0)), settling=True) == AT
+    assert tell(joiner, ticks(0.43, 0.01, rate), False)[1] == ["fine"] * round(0.01 * rate)
+    assert tell(joiner, [0.44], True)[0] == AT
+
+
+def test_p4_lost_just_after_settling_finds_the_shift_from_before_it():
+    """What still waits is not lost: once old enough it is in the next shift."""
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.1), False)
+    tell(joiner, ticks(0.1, 0.06), True)
+    for t in ticks(0.16, 0.01):
+        joiner.step(t, (3.0, 2.0), (3.0, 2.0), settling=False)
+    tell(joiner, ticks(0.17, 0.05), False, fine=False)
+    assert joiner.shift == pytest.approx((1.5, -0.8)), "it stands still"
+    tell(joiner, ticks(0.22, 0.051), False)
+    tell(joiner, [0.271], True)
+    # 80 from before, 10 that waited while P4 was gone, and those from 0.22 s that are more than 20 ms old at 0.271 s.
+    assert joiner.shift == pytest.approx((1.5 * 111 / 121, -0.8 * 111 / 121))
+
+
+def test_a_p4_that_did_not_last_is_forgotten_with_settling_too():
+    """One that was good for 50 ms counts, though settling kept it from being given; one that was not does not."""
+    for lasts, wrong in ((0.050, 0), (0.051, 11)):  # the samples from 0 to 50 ms are 51
+        joiner = join.Joiner()
+        tell(joiner, ticks(0, 0.1), False)
+        tell(joiner, ticks(0.1, 0.05), False, fine=False)
+        for n, t in enumerate(ticks(0.15, lasts)):  # of the first 31, 11 are more than 20 ms old when settling is told
+            joiner.step(t, (9.0, 9.0), (0.0, 0.0), settling=n >= 31)
+        tell(joiner, ticks(0.21, 0.05), True, fine=False)
+        tell(joiner, ticks(0.3, 0.06), True)
+        assert tell(joiner, [0.36], False)[1] == ["fine"]
+        tell(joiner, [0.361], False, fine=False)
+        assert joiner.shift[0] == pytest.approx((1.5 * 100 + 9.0 * wrong) / (100 + wrong))
+
+
+def test_a_flicker_shorter_than_the_wait_is_forgotten_too():
+    """10 ms of a false P4: none of it had counted yet, and none of it may count later."""
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.1), False)
+    tell(joiner, ticks(0.1, 0.05), False, fine=False)
+    for t in ticks(0.15, 0.01):
+        joiner.step(t, (9.0, 9.0), (0.0, 0.0), settling=False)
+    tell(joiner, ticks(0.16, 0.05), False, fine=False)
+    assert tell(joiner, ticks(0.21, 0.051), False)[1][-1] == "fine"
+    tell(joiner, [0.261], False, fine=False)
+    assert joiner.shift == pytest.approx(OFF_BACK)
+
+
+def test_a_clock_set_anew_while_settling():
+    joiner = join.Joiner()
+    tell(joiner, ticks(10, 0.6), False)
+    tell(joiner, ticks(10.6, 0.02), True)
+    # Settling still, on the new clock: nothing is given that a first sample would be, and the shift is forgotten.
+    assert joiner.step(1.0, (3.0, 2.0), (1.0, 1.0), settling=True) == (1.0, 1.0, "coarse")
+    assert joiner.shift is None and joiner.refused == 0
+    tell(joiner, ticks(1.001, 0.02), True)
+    assert tell(joiner, ticks(1.021, 0.05), False)[1] == ["coarse"] * 29 + ["fine"] * 21
+    # What waited is forgotten too, and so is what was told.
+    joiner = join.Joiner()
+    tell(joiner, ticks(10, 0.6), False)
+    tell(joiner, [1.0], False, fine=False)
+    tell(joiner, [1.03], False, fine=False)
+    assert joiner.shift is None and not joiner._waiting
+    joiner = join.Joiner()
+    tell(joiner, [10.0], True)
+    assert joiner.step(1.0, (3.0, 2.0), None) == (3.0, 2.0, "fine")
+
+
+def test_a_refused_sample_tells_nothing():
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.1), False)
+    for t in (0.05, NAN):
+        assert nowhere(joiner.step(t, (3.0, 2.0), off((3.0, 2.0)), settling=True))
+    assert joiner.refused == 2
+    assert joiner.step(0.1, (3.0, 2.0), off((3.0, 2.0))) == (3.0, 2.0, "fine"), "what stands is what was told before"
+    joiner.step(0.101, None, off((3.0, 2.0)))
+    assert joiner.shift == pytest.approx((1.5, -0.8)), "nothing that waited was dropped"
+
+
+def test_told_on_some_steps_only_the_last_word_stands():
+    joiner = join.Joiner()
+    tell(joiner, ticks(0, 0.1), False)
+    tell(joiner, [0.1], True)
+    assert set(feed(joiner, ticks(0.101, 0.1))[1]) == {"coarse"}, "left out while settling: it settles still"
+    tell(joiner, [0.201], False)
+    assert set(feed(joiner, ticks(0.202, 0.1))[1]) == {"fine"}
+    # And left out while not: the 20 ms go on being waited for.
+    for t in ticks(0.302, 0.019):
+        joiner.step(t, (9.0, 9.0), (0.0, 0.0))
+    feed(joiner, [0.321], fine=False)
+    assert joiner.shift == pytest.approx((1.5, -0.8))
+
+
+def test_not_told_nothing_waits():
+    """The first word is not told back in time: what counted before it stays."""
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.01))
+    tell(joiner, [0.01], True)
+    assert joiner.shift == pytest.approx((1.5, -0.8))
+    joiner = join.Joiner()
+    feed(joiner, ticks(0, 0.01))
+    feed(joiner, [0.01], fine=False)
+    assert joiner.shift == pytest.approx((1.5, -0.8))
+
+
+def test_what_settles_teaches_no_slope_and_the_slope_is_used_while_it_does():
+    """Every half second fine swings by a degree that goes with the pupil: 10 ms before settling is told, and 90 ms while it is."""
+    def learn(mark, seconds=20.0):
+        joiner = join.Joiner()
+        for t in ticks(0, seconds, 200):
+            mm = 3.0 + 0.3 * math.sqrt(2) * math.sin(t)
+            into = t % 0.5
+            swing = 5.0 * (mm - 3.0) if 0.2 - 1e-9 < into < 0.3 - 1e-9 else 0.0
+            joiner.step(t, (3.0 + swing, 2.0), off((3.0 + 0.6 * mm, 2.0 - 0.2 * mm)), mm, mark and 0.21 - 1e-9 < into < 0.3 - 1e-9)
+        return joiner
+    joiner = learn(True)
+    for n, mm in enumerate((3.5, 5.0, 6.0)):
+        x, y, name = joiner.step(20.0 + n / 200, (9.0, 9.0), off((3.0 + 0.6 * mm, 2.0 - 0.2 * mm)), mm, settling=True)
+        assert name == "coarse" and abs(x - 3.0) < 0.02 and abs(y - 2.0) < 0.02
+    assert joiner.slope == (pytest.approx(-0.6), pytest.approx(0.2))
+    joiner = learn(False)
+    joiner.step(20.0, None, off((3.0, 2.0)), 3.0, settling=False)
+    assert joiner.slope[0] > -0.4, "unmarked, the swing leans the slope: this test can see it"
+
+
+def test_what_waits_is_bounded():
+    joiner = join.Joiner()
+    for t in ticks(0, 2.0):
+        joiner.step(t, (3.0, 2.0), off((3.0, 2.0)), settling=1.0 <= t < 1.1)
+        assert len(joiner._apart) <= 500 and len(joiner._waiting) <= 20
+    assert len(joiner._apart) == 500 and len(joiner._waiting) == 20
+
+
+@RATES
+def test_a_simulated_swing_after_a_saccade_is_not_in_gaze_nor_in_the_shift(rate):
+    """The swing is made up: a lens that lags in the saccade and rings for some tens of ms after it."""
+    steps, truth = trying.swinging(rate, noise_deg=0.0)
+
+    def join_them(until, told=True, **kw):
+        """The most that gaze is off from the first report until 60 ms after the saccade, and that the shift is once P4 is lost at `until`."""
+        joiner, worst = join.Joiner(**kw), 0.0
+        for (t, fine, coarse, settling), at in zip(steps, truth):
+            if t >= until - 1e-9:
+                break
+            x, y, _ = joiner.step(t, fine, coarse, settling=settling and told)
+            if settling:
+                worst = max(worst, math.dist((x, y), at))
+        joiner.step(until, None, coarse, settling=False)
+        return worst, math.dist(joiner.shift, OFF_BACK)
+    for until in (0.44, 0.7):  # after the first saccade, and after both
+        worst, leans = join_them(until)
+        assert worst < 0.01 and leans < 0.001
+    assert join_them(0.44, settle_wait_s=0.0)[1] > 0.001, "the samples from before the report"
+    worst, leans = join_them(0.44, told=False)
+    assert worst > 0.7 and leans > 0.02, "not marked, it shows: this test can see it"
 
 
 # ------------------------------------------------------------------------------------- the fast rules
@@ -451,18 +766,33 @@ def test_the_golden_traces():
     seen = set()
     for path in paths:
         trace = json.loads(path.read_text(encoding="utf-8"))
-        joiner = join.Joiner(trace["keep_s"], trace["back_s"])
+        joiner = join.Joiner(trace["keep_s"], trace["back_s"], trace.get("settle_wait_s", 0.02))
         fast = join.Fast(trace["speed_deg_s"], trace["speed_samples"])
         crossed = join.Crossed(join.Line(*trace["line"]), trace["line_samples"])
-        for t, fine, coarse, x, y, name, sped, past in trace["steps"]:
-            pair = [None if p is None else tuple(map(float, p)) for p in (fine, coarse)]
-            answer = joiner.step(float(t), *pair)
+        assert ("settling" in trace["columns"]) == ("settle_wait_s" in trace) == path.stem.startswith("settling_")
+        for row in trace["steps"]:
+            assert len(row) == len(trace["columns"])
+            step = dict(zip(trace["columns"], row))
+            t, x, y, name, sped, past = (step[k] for k in ("t", "x", "y", "signal", "fast", "crossed"))
+            pair = [None if p is None else tuple(map(float, p)) for p in (step["fine"], step["coarse"])]
+            answer = joiner.step(float(t), *pair, settling=step.get("settling"))
             assert answer[2] == name, (path.stem, t)
             assert answer[:2] == pytest.approx((_number(x), _number(y)), abs=1e-8, nan_ok=True), (path.stem, t)
             assert fast.step(float(t), *answer[:2]) == sped, (path.stem, t)
             assert crossed.step(float(t), *answer[:2]) == past, (path.stem, t)
             seen |= {name, *(["fast"] if sped is not None else []), *(["crossed"] if past is not None else [])}
     assert seen == {"fine", "coarse", None, "fast", "crossed"}
+
+
+def test_the_settling_traces_hold_what_they_are_for():
+    """Every word told and none, both signals while it settles, and fine good but not given."""
+    seen = set()
+    for path in GOLDEN.glob("settling_*.json"):
+        for _, fine, coarse, settling, _, _, name, _, _ in json.loads(path.read_text(encoding="utf-8"))["steps"]:
+            seen.add((settling, fine is not None, coarse is not None, name))
+    assert {(True, True, True, "coarse"), (True, True, False, None), (True, False, True, "coarse"), (True, False, False, None),
+            (False, True, True, "coarse"), (False, True, True, "fine"), (None, True, True, "coarse"), (None, True, True, "fine")} <= seen
+    assert not {s for s in seen if s[0] and s[3] == "fine"}
 
 
 def test_the_golden_files_are_the_tools_own(tmp_path):
