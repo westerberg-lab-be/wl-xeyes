@@ -150,7 +150,8 @@ JSON, one step to a line: `t`, `fine`, `coarse`, then the answers `x`, `y`, `sig
 fired). `null` is missing; `"nan"`, `"inf"` and `"-inf"` are those numbers. The head gives the rules' settings. All
 the rules are fed in one chain, as in a session. An answer may differ from the reference's by 1e-8 degrees; a
 signal's name or a firing may not differ at all. **Read the columns by the names in the head:** the traces `settling_*` have one more, `settling`,
-after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in the head. `settling_pupil` has `pupil_mm` between the two
+after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in the head. **Take that value from each trace's head:** it is a
+setting, 20 ms is only its starting value, and `settling_lost_image_before` has 35 ms. `settling_pupil` has `pupil_mm` between the two
 (`null`: no size). The others were told neither, and have not changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--check` compares.
 
 ## Not here

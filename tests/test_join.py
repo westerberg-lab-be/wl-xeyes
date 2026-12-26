@@ -878,6 +878,21 @@ def test_the_settling_traces_hold_what_they_are_for():
     assert not {s for s in seen if s[0] and s[3] == "fine"}
 
 
+def test_a_trace_fails_a_joiner_with_20_ms_built_in():
+    """`settle_wait_s` is a setting: one trace has another, and its answers show it."""
+    trace = json.loads((GOLDEN / "settling_lost_image_before.json").read_text(encoding="utf-8"))
+    assert trace["settle_wait_s"] == 0.035
+
+    def off_by(**kw):
+        joiner, worst = join.Joiner(**kw), 0.0
+        for row in trace["steps"]:
+            step = dict(zip(trace["columns"], row))
+            x, _, name = joiner.step(step["t"], step["fine"], step["coarse"], settling=step["settling"])
+            worst = max(worst, abs(x - step["x"]) if name else 0.0)
+        return worst
+    assert off_by(settle_wait_s=0.035) <= 1e-8 < 1e-6 < off_by()
+
+
 def test_the_golden_files_are_the_tools_own(tmp_path):
     def run(*args):
         return subprocess.run([sys.executable, TOOL, "--golden", *args], capture_output=True, text=True)

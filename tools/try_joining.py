@@ -439,7 +439,8 @@ TRACES = {
     "settling_false_p4_pushes_out": (1000, "a false P4 half a second after the only good differences: they are gone, and so is the false one, so there is no "
                                      "shift. No noise", _false_p4_pushes_out),
     "settling_p4_proven_inside": (1000, "a P4 good for 50 ms inside settling and lost there, and one a sample short of that", _p4_proven_inside),
-    "settling_lost_image_before": (1000, "one image lost whole 5 ms before settling of 10 ms: the 50 ms begin after that image", _lost_image_before),
+    "settling_lost_image_before": (1000, "one image lost whole 5 ms before settling of 10 ms: the 50 ms begin after that image. Its "
+                                   "settle_wait_s is 35 ms, not 20", _lost_image_before),
     "settling_what_waits": (1000, "settling told after 6 ms without a step; P4 lost, and settling told, where differences are just 20 ms old; a flicker while "
                             "good ones wait; settling told with P4 gone", _what_waits),
     "settling_clock_set_back": (1000, "the clock set back while settling, and while differences wait, with nothing told on the new clock; settling told "
@@ -447,6 +448,10 @@ TRACES = {
     "settling_pupil": (1000, "the pupil's size told; 50 ms apart until 12 s, then 1000/s; settling not told, then told; P4 lost before and after 10 s were "
                        "learned from; a false P4 before and in settling, and one that waits. No noise", _pupil_and_settling),
 }
+
+
+#: Another `settle_wait_s` than the reference's, s: a live version with 20 ms built in fails that trace.
+WAITS_S = {"settling_lost_image_before": 0.035}
 
 
 def _plain(value):
@@ -464,7 +469,8 @@ def golden() -> dict[str, bytes]:
         steps = make()
         # What a step holds: the traces from before settling was told stay as they are, byte for byte.
         more = {3: [], 4: ["settling"], 5: ["pupil_mm", "settling"]}[len(steps[0])]
-        joiner, fast, crossed = join.Joiner(), join.Fast(), join.Crossed(join.Line(*LINE))
+        joiner = join.Joiner(**({"settle_wait_s": WAITS_S[name]} if name in WAITS_S else {}))
+        fast, crossed = join.Fast(), join.Crossed(join.Line(*LINE))
         head = {
             "format": 1, "says": says, "simulated": True, "rate_hz": rate, "keep_s": joiner.keep_s, "back_s": joiner.back_s,
             **({"settle_wait_s": joiner.settle_wait_s} if more else {}),
