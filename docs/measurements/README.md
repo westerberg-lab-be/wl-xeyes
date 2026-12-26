@@ -41,9 +41,31 @@ python tools/measure_write.py --machine linux-two-drives --seconds 28800 \
 `tools/measure_copy.py` times `xgaze-copy` from one folder to another. For the real storage: `--machine linux-nas --here /mnt/drive-2/xgaze-test --there
 /mnt/nas/xgaze-test --what "the lab's storage" --seconds 60`.
 
+## The work after a session
+
+`tools/measure_after.py` says whether a PC gets through a day's work in the night after it: 8 hours of two eyes copied, packed, made small, checked and sent
+within 14 hours (TARGET). **This figure decides which tracker PC is bought.** It needs SVT-AV1 and dav1d ([dependencies](../dependencies.md)) and this
+repository built, optimized. On a PC that may become the tracker's, with nothing else running:
+
+```sh
+python tools/measure_after.py --machine linux-candidate --tracker-pc --at-once 4 \
+    --here /mnt/drive-2/xgaze-test --there /mnt/nas/xgaze-test
+```
+
+- Two minutes of images are drawn first, which can take longer than the rest, and need about 120 GB on the first folder and half of that on the second. Both folders are new ones, and are
+  removed at the end.
+- It draws one file of each eye for each minute, so `--at-once` helps only up to twice `--minutes`. More at once is what fills a PC with many cores: try some numbers.
+- **"Together, every 4th image packed too" is the figure held against the 14 hours.** So it is for every session until the one-time test has passed, and always for one at `original`. "Together, after the one-time test" is
+  the easier case later. Each step alone shows what to make quicker.
+- **Judge by a row with at least 5 kB an image**, the least that the design reckons with; the record marks the others. Simulated eyes change too little from image to image, so high quality numbers look better and quicker there than they will be.
+- Each choice is timed twice (`--repeat`), and the record has the least and the most. Before each timed step, what had been read is let go of from memory, on Linux.
+- `--tracker-pc` refuses a build that is not Release and less than two minutes, and says so if something else runs. **Don't start it through a queue that lowers its priority** (`nice`).
+- **Without `--tracker-pc` the record calls itself a trial of the tool**, and it is one. Put in `--note` whatever else ran, and how loaded the PC was.
+
 ## What there is
 
 **Nothing has been measured on a rig, a camera or an eye.** Numbers in the design are targets. `dev-mac/` times the
 finder on a development machine, on simulated pictures: it says nothing of the tracker PC. So do its records of writing at full rate (a minute, not hours), of
-the copying, and of the compressors, which were chosen there on simulated pictures. It also holds the three cable tools' loopback records, which say
-only that those tools work.
+the copying, and of the compressors, which were chosen there on simulated pictures. It also holds the three cable tools'
+loopback records, which say only that those tools work. `dev-mac-container/` has a trial of the tool for the work after a session, on 3 cores of a loaded
+laptop, at a lowered priority.

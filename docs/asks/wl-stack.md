@@ -6,7 +6,7 @@ time service for either PC of a rig.
 
 **What is not asked:** samples do not travel on lab time. The tracker asks the rig's own clock, over their cable
 ([the contract](../contracts/time-messages.md)), and needs no time service for that. Lab time is for the files: it is how a person, and
-wl-xpreproc where the barcode fails, knows which recording belongs to which hour.
+wl-xsavefile where the barcode fails, knows which recording belongs to which hour.
 
 ## On the tracker's PC, and on the rig's PC
 

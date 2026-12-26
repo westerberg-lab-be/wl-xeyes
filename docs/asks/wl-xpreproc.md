@@ -1,4 +1,7 @@
-# What wl-xgaze asks of wl-xpreproc, and what it answered
+# What wl-xgaze asks of wl-xsavefile, and what it answered
+
+**wl-xsavefile was called wl-xpreproc until December 2026.** This file keeps its old name, because the frozen contract of version 1 and
+the dated documents point to it.
 
 Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
 side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**
@@ -7,7 +10,7 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
 1. **The folder's name is `xeyes`.** It counts as an acquisition system there, because it carries the
    barcode, so it needs its own `DONE` marker. **Until their reader is merged, no real session may name
    `xeyes` in a manifest or a DONE:** it would be refused as unknown.
-2. **wl-xpreproc applies its own blink pads.** Its 50 and 80 ms were measured from the frame where the
+2. **wl-xsavefile applies its own blink pads.** Its 50 and 80 ms were measured from the frame where the
    pupil is lost; our blink starts earlier, when the lid begins to close, so the pads must be measured
    again on our recordings, perhaps separately for pupil − P1. **The file holds the blink mark without
    pads**, with each eye's reason on every sample. A padded mark, if written, is a column of its own.
@@ -23,7 +26,7 @@ side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's buil
    folder, or are listed by path, size and checksum. **The PI's decision, with the NAS plan.**
 2. **Nothing DONE lists may change afterward.** Compressing the minute files and adding `improved/<n>/`
    both would. Either DONE waits for the compression, or those files are not under it.
-   Our proposal, which wl-xpreproc accepts: `xeyes/` holds the measurements, closed and marked DONE when
+   Our proposal, which wl-xsavefile accepts: `xeyes/` holds the measurements, closed and marked DONE when
    the session ends. Video, patches and `improved/` live **outside the whole session folder**, since its
    archive copies every file under that folder, listed or not: a separate tree keyed by the same session
    id. `xeyes/` says where they are, as a path relative to a named storage root, never a machine's path.
@@ -295,6 +298,33 @@ The rules are `xeyes-files.md`, "Which pulse an image is", and its events table.
 meaning of `pulse` changed, as (a) and (b) say: it counts trigger periods by each camera's clock, so a pause in the box's triggers
 within a count is as many rows with `came` 0 in both eyes as the pause was periods long, not triggers sent. Both are in version 1. Each line of the
 two events has its run's first image's `lab_ns` and its count's `run`.
+
+## Version 2, Part 2: reviewed (2026-12-25, at 96abb7c)
+
+**You answered yes to all five questions below**, with changes. [What they changed](../superpowers/specs/2026-12-23-files-v2-design.md#26-what-wl-xsavefiles-review-of-part-2-changed-2026-12-25) is in the design's §26. Two things there are our additions, so please look at them: a moved eye gets no time where the other row's own time is of a wrong pulse (§22); and `improved/` beside `video/` (§17). Open on your side: the PI's yes on how two eyes are lined up.
+
+**After an independent review (2026-12-25; answered that day: yes to all, and nothing of yours removes anything at the rig)** some things changed that you read. The list is [§27](../superpowers/specs/2026-12-23-files-v2-design.md#27-what-the-independent-review-changed-2026-12-25). What concerns you:
+- **May the comparison of the two barcodes (§4.6) and the learned delay (§5) be put off?** The planned cameras do not read the line, and the eye box proves each image's pulse. `eyes_compared` and its reader stay; `by` is then `box`, and without a box the state is `not known`.
+- A listed file that is absent refuses only itself. The reader says "handed over; ask the lab storage's record", and takes that record as an argument. You will give a plain list: session, file as `VIDEO_DONE` lists it, when, why as a code. **We need its shape before our Task 26b.**
+- `VIDEO_DONE` without `DONE` means "wait", not "refuse".
+- New in `video.json`: the fates `damaged` and `lost`. At `minimal` the table of the 4th file is sent alone.
+- The one call decodes with dav1d's own program, so your machines need `dav1d`, and nothing of ours.
+- **Full-quality sessions keep every 4th image** (the PI, 2026-12-25). The rig does it for `original`, or for a hold set there before the session's `video.json` is written. **If you raise a closed session later, only its originals are left to keep.** So a suggestion helps only if it is confirmed before that. `video.json` has `fourth` and `settled_lab_ns`.
+- A new kind of file, `kept`: the 4th images near blinks and losses, unchanged. **Treat it as an original**: two weeks at `small`.
+- No program clears the session's folder at the rig. A person does, by your list, which waits for `VIDEO_DONE`.
+- The test's range of µm per pixel no longer reaches past what was tested.
+
+What was asked:
+
+[The design's sections 13 to 25](../superpowers/specs/2026-12-23-files-v2-design.md#part-2-new-since-the-agreement-2026-12-25), and the notes marked **[new 2026-12-25]** in sections 1 to 12. The rest is as you agreed on 2026-12-23. It follows your storage design of 2026-12-25.
+
+1. **`patches.bin` and the new `outline.bin` lie in the session's folder**, under `DONE`: about 9.5 GB an hour. May they? Version 1 kept patches outside, as too large for what archives that folder.
+2. **Video has its own marker, `VIDEO_DONE`**, in `video/<session>/xgaze/`, in the form of your DoneMarker. `DONE` no longer waits for video. Does that fit?
+3. **The outline** (§18): is it what you want to read, with its starting point and the used directions?
+4. **`pulse` as the eye box's number, `in_doubt` in the row, and `pulses_judged`** (§22): is that enough to mark such rows or leave them out?
+5. **`minimal` before the one-time test** keeps and sends originals, as we read your section 4. Is that what you mean?
+
+Where our numbers differ from yours: an 8-hour day is 7.06 TB an eye (yours 7.3); the outline is 1.07 GB an hour (yours 0.9, without the starting point and the used directions); and your 26 GB of memory holds only because the 4th images leave at once (every image for 30 s is 34.4 GB).
 
 ## The eye box's record of every pulse, for version 2 (2026-12-25; nothing of it is agreed)
 

@@ -1520,6 +1520,17 @@ def test_what_is_not_such_a_session_is_refused(copied):
         opened(copied).patches(0)
 
 
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+def test_a_version_2_recording_is_refused_by_the_reader(tmp_path, how):
+    folder = shutil.copytree(GOLDEN / "1000" / "xeyes", tmp_path / "xeyes")
+    shutil.copytree(GOLDEN / "1000" / "xeyes" / "1", folder / "2")
+    assert len(files.recordings(folder)) == len(files.whole(folder).recordings) == 2
+    sessions.of_another_version(folder / "2" / "live.json", how)
+    for read in (lambda: files.open(folder / "2"), lambda: files.recordings(folder), lambda: files.whole(folder)):
+        with pytest.raises(files.FormatError, match="2: not xeyes-files version 1"):
+            read()
+
+
 # The golden sessions ---------------------------------------------------------------------------------------
 
 

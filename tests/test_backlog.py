@@ -8,7 +8,7 @@ lines of items restated at length -- so what is checked here is the shape: six s
 and no others, one line per item, an ID nothing else has, an origin with a date and a
 link, and something said about what it waits on. Nothing else may sit in a section.
 
-Copied from wl-xonline's copy of wl-xcon's `tests/test_backlog.py` (wl-xonline `39d0d237`), with the
+Copied from wl-xlivefeed's copy of wl-xcon's `tests/test_backlog.py` (wl-xlivefeed `39d0d237`), with the
 ID prefix `XY-`.
 """
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import select
 import socket
@@ -180,3 +181,16 @@ def sample_of(row) -> live.Sample:
 
 def alone(message: live.Message, sample: live.Sample) -> bytes:
     return live.pack(replace(message, samples=(sample,)))
+
+
+#: What an old program can meet in version 2 of the files: the new `version` alone, the new `format` alone, both.
+OTHER_VERSIONS = ("version", "format", "both")
+
+
+def of_another_version(path: Path, how: str) -> None:
+    """`live.json` or `storage.json` of version 1 made one of version 2, in one of `OTHER_VERSIONS`' ways."""
+    said = json.loads(path.read_text(encoding="utf-8"))
+    was = {"live.json": "xeyes-files", "storage.json": "xeyes-storage"}[path.name]
+    assert (said["format"], said["version"]) == (was, 1)
+    change = {"version": 2, "format": was.replace("xeyes", "xgaze")}
+    path.write_text(json.dumps(said | (change if how == "both" else {how: change[how]})), encoding="utf-8")
